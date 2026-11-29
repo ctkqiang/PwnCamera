@@ -12,6 +12,8 @@
 - **`pages.yml`**：`docs/**` 变更时自动构建并发布 Pages；base 路径按仓库名自动推导，
   fork 后无需改代码。
 - **CI `docs build` job**：PR 阶段即验证文档站类型检查与构建。
+- 文档站页脚、`meta author/copyright`、`package.json` 标注版权归属：
+  © 哪吒网络安全 · 仅限已授权目标使用。
 
 ## [0.3.0] — 面向现场的 UI/UX
 

@@ -430,8 +430,10 @@ export const securityNotes = [
 ]
 
 export const footer = {
+  copyright: '哪吒网络安全',
   tagline: '面向 ONVIF / RTSP 摄像头的授权安全评估工具',
   license: 'GPLv3',
+  notice: '仅限已授权目标使用', 
   builtWith: '文档站使用 Vue 3 + TypeScript + Vite 构建，静态部署于 GitHub Pages。',
   columns: [
     {

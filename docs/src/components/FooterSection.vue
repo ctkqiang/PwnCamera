@@ -13,6 +13,13 @@ const year = new Date().getFullYear()
           pwncamera
         </p>
         <p class="tagline">{{ footer.tagline }}</p>
+
+        <p class="copyright">
+          © {{ year }} {{ footer.copyright }}
+          <span class="sep">·</span>
+          {{ footer.notice }}
+        </p>
+
         <p class="license">
           <span>{{ footer.license }}</span>
           <span class="sep">·</span>
@@ -33,7 +40,7 @@ const year = new Date().getFullYear()
     </div>
 
     <div class="wrap footer-base">
-      <p>© {{ year }} pwncamera · 仅限已授权目标</p>
+      <p>© {{ year }} {{ footer.copyright }} · {{ footer.license }}</p>
       <p>{{ footer.builtWith }}</p>
     </div>
   </footer>
@@ -71,6 +78,17 @@ const year = new Date().getFullYear()
   margin: 0 0 10px;
   color: var(--text-dim);
   font-size: 0.88rem;
+}
+
+.copyright {
+  margin: 0 0 8px;
+  font-size: 0.84rem;
+  color: var(--text);
+}
+
+.copyright .sep {
+  margin: 0 7px;
+  color: var(--border);
 }
 
 .license {
