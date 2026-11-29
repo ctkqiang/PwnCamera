@@ -19,12 +19,22 @@ import (
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
-// bannerArt 是 banner 左侧的眼睛：五行纯 ASCII，任何等宽终端渲染一致。
-const bannerArt = `   )))
-  ( (@@@
-   \|/|
-    | |
-  '-----'`
+// bannerWordmark 是启动 banner 的字标（PWN CAMERA 的 ASCII 字形）。
+//
+// 三条约束决定了它长这样：
+//   - 纯 ASCII：不依赖 Unicode 框线/块字符，CJK 宽度设置不同的终端也不会错位；
+//   - 定宽 67 列：80 列终端可完整显示，更窄时退回单行品牌；
+//   - 大写字形：小写 figlet 在 13px 字号与 SSH 低对比度下容易糊。
+var bannerWordmark = []string{
+	" ______        ___   _    ____    _    __  __ _____ ____      _",
+	"|  _ \\ \\      / / \\ | |  / ___|  / \\  |  \\/  | ____|  _ \\    / \\",
+	"| |_) \\ \\ /\\ / /|  \\| | | |     / _ \\ | |\\/| |  _| | |_) |  / _ \\",
+	"|  __/ \\ V  V / | |\\  | | |___ / ___ \\| |  | | |___|  _ <  / ___ \\",
+	"|_|     \\_/\\_/  |_| \\_|  \\____/_/   \\_\\_|  |_|_____|_| \\_\\/_/   \\_\\",
+}
+
+// bannerWordmarkWidth 是字标的显示宽（纯 ASCII，宽度即列数）。
+const bannerWordmarkWidth = 67
 
 // helpSignatureCap 限定签名列最大显示宽；超过的命令签名独占一行。
 const helpSignatureCap = 34
@@ -109,51 +119,93 @@ var examples = [][2]string{
 }
 
 // PrintBanner 输出启动 banner；由 app.Run 在交互场景调用一次。
+//
+// 布局：字标居中，下面两行说明（版本/代号、定位），宽屏再加一行许可证。
+// 终端窄到放不下字标时退回单行品牌，避免折行把 ASCII 字标打散。
 func PrintBanner() {
 	version := displayVersion()
-	size := utilities.SizeNow()
-
 	fmt.Println()
 
-	if size == utilities.SizeCompact {
+	artWidth := bannerWordmarkWidth
+	contentWidth := utilities.ContentWidth()
+
+	if utilities.SizeNow() == utilities.SizeCompact || (contentWidth > 0 && contentWidth-4 < artWidth) {
 		printCompactBanner(version)
 		return
 	}
 
-	lines := strings.Split(bannerArt, "\n")
-
-	artWidth := 0
-	for _, line := range lines {
-		if width := utilities.Width(line); width > artWidth {
-			artWidth = width
+	indent := 2
+	if contentWidth > 0 {
+		indent = (contentWidth - artWidth) / 2
+		if indent < 2 {
+			indent = 2
 		}
 	}
 
-	right := []string{
-		utilities.Bold(constants.TOOL_NAME) + "  " + utilities.Dim(version+" · "+constants.CODENAME),
-		"ONVIF / RTSP 摄像头评估工具",
-	}
+	gutter := strings.Repeat(" ", indent)
 
-	if size == utilities.SizeWide {
-		right = append(right,
-			"Go · 单文件二进制 · Termux 可用",
-			utilities.Dim("GPLv3 · 仅限已授权目标"),
-		)
-	}
-
-	for index, line := range lines {
-		annotation := ""
-		if index < len(right) {
-			annotation = "  " + right[index]
+	// 上下两行压暗、中间两行提亮：不做逐字渐变，避免每一行都换色反而花。
+	for index, line := range bannerWordmark {
+		// 顶部两行压暗、中间两行提亮、末行压暗：给字标一点纵深感，
+		// 又不至于逐行换色显得花。
+		paint := utilities.Cyan
+		switch {
+		case index < 2, index == len(bannerWordmark)-1:
+			paint = utilities.Dim
 		}
 
-		fmt.Printf("  %s%s%s%s\n",
-			utilities.Dim(line),
-			strings.Repeat(" ", artWidth-utilities.Width(line)),
-			"", annotation)
+		fmt.Println(paint(gutter + line))
+	}
+
+	headline := version + " · " + constants.CODENAME
+
+	subtitle := "ONVIF / RTSP 摄像头评估工具 · 单文件二进制"
+	if utilities.SizeNow() == utilities.SizeWide {
+		subtitle += " · 9 个平台"
+	}
+
+	fmt.Println(centered(indent, artWidth, utilities.Bold(headline)))
+	fmt.Println(centered(indent, artWidth, utilities.Dim(subtitle)))
+
+	if utilities.SizeNow() == utilities.SizeWide {
+		fmt.Println(centered(indent, artWidth, utilities.Dim("GPLv3 · 仅限已授权目标")))
 	}
 
 	fmt.Println()
+}
+
+// centered 在给定缩进与宽度内居中一行文本（按显示宽，CJK 占 2 列）。
+func centered(indent int, width int, text string) string {
+	padding := (width - utilities.Width(stripAnsi(text))) / 2
+	if padding < 0 {
+		padding = 0
+	}
+
+	return strings.Repeat(" ", indent+padding) + text
+}
+
+// stripAnsi 去掉 ANSI 转义，只用于计算显示宽（上色后的文本不能直接量宽）。
+func stripAnsi(text string) string {
+	if !strings.Contains(text, "\x1b[") {
+		return text
+	}
+
+	var builder strings.Builder
+	runes := []rune(text)
+
+	for index := 0; index < len(runes); index++ {
+		if runes[index] != 0x1b || index+1 >= len(runes) || runes[index+1] != '[' {
+			builder.WriteRune(runes[index])
+			continue
+		}
+
+		index += 2
+		for index < len(runes) && !(runes[index] >= 'a' && runes[index] <= 'z') {
+			index++
+		}
+	}
+
+	return builder.String()
 }
 
 // printCompactBanner 是窄屏 banner：一行品牌 + 一行定位，不占垂直空间。

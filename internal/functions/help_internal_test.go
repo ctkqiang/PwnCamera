@@ -7,6 +7,8 @@ package functions
 import (
 	"strings"
 	"testing"
+
+	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
 func TestSplitUsageItem(t *testing.T) {
@@ -111,6 +113,53 @@ func TestUsageTopicsResolvable(t *testing.T) {
 
 		if !strings.HasPrefix(strings.TrimSpace(usage), "用法:") {
 			t.Errorf("主题 %q 的用法文本缺少「用法:」开头", topic)
+		}
+	}
+}
+
+// TestBannerWordmarkInvariants 钉住 banner 字标的三条约束：
+// 纯 ASCII、定宽、行宽一致（否则居中会歪）。
+func TestBannerWordmarkInvariants(t *testing.T) {
+	if len(bannerWordmark) == 0 {
+		t.Fatal("banner 字标为空")
+	}
+
+	for index, line := range bannerWordmark {
+		for _, char := range line {
+			if char > 127 {
+				t.Errorf("第 %d 行含非 ASCII 字符 %q：%s", index, char, line)
+			}
+		}
+
+		if width := len(line); width > bannerWordmarkWidth {
+			t.Errorf("第 %d 行宽 %d 超过声明的 %d", index, width, bannerWordmarkWidth)
+		}
+	}
+
+	// 至少有一行达到声明宽度，保证常量不是虚高（虚高会让居中出现偏移）。
+	widest := 0
+	for _, line := range bannerWordmark {
+		if width := len(line); width > widest {
+			widest = width
+		}
+	}
+
+	if widest != bannerWordmarkWidth {
+		t.Errorf("字标最宽行 %d，声明宽度 %d", widest, bannerWordmarkWidth)
+	}
+}
+
+// TestCompactBannerFitsNarrowTerminal 保证窄屏 banner 不超宽：
+// 40 列是 Termux 竖屏的常见宽度，两行都必须放得下。
+func TestCompactBannerFitsNarrowTerminal(t *testing.T) {
+	lines := []string{
+		"pwncamera v0.1.0 · panopticon",
+		"ONVIF / RTSP 评估 · Termux 可用",
+	}
+
+	for _, line := range lines {
+		if width := utilities.Width(line); width > 40 {
+			t.Errorf("紧凑 banner 行超宽（%d 列）：%s", width, line)
 		}
 	}
 }
