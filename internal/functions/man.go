@@ -39,6 +39,11 @@ func Man(arguments []string) error {
 
 	page := strings.ToLower(strings.TrimSpace(arguments[0]))
 
+	if page == "-h" || page == "--help" {
+		printUsage(manUsage)
+		return nil
+	}
+
 	content, ok := man.Page(page)
 	if !ok {
 		available := man.Pages()

@@ -168,6 +168,11 @@ func Help(arguments []string) error {
 	if len(arguments) > 0 {
 		topic := strings.ToLower(strings.TrimSpace(arguments[0]))
 
+		if topic == "-h" || topic == "--help" || topic == "help" {
+			printUsage(helpUsage)
+			return nil
+		}
+
 		if usage, ok := topicUsage(topic); ok {
 			printUsage(usage)
 			return nil
@@ -390,8 +395,12 @@ func displayVersion() string {
 
 	version = strings.TrimPrefix(version, "v")
 
-	if index := strings.Index(version, "+"); index >= 0 {
-		version = version[:index]
+	// 构建注入值与 git describe 的后缀形态都去掉：
+	// "v0.1.0+dirty"、"v0.1.0-dirty"、"v0.1.0-3-gabc1234" 一律归一成 "v0.1.0"。
+	for _, separator := range []string{"+", "-"} {
+		if index := strings.Index(version, separator); index >= 0 {
+			version = version[:index]
+		}
 	}
 
 	if version == "dev" || version == "" {

@@ -27,7 +27,7 @@ func Version(arguments []string) error {
 	}
 
 	utilities.KeyValues([]utilities.KeyValue{
-		{Key: "版本", Value: constants.EffectiveVersion()},
+		{Key: "版本", Value: displayVersion()},
 		{Key: "代号", Value: constants.CODENAME},
 		{Key: "平台", Value: fmt.Sprintf("%s/%s", runtime.GOOS, runtime.GOARCH)},
 		{Key: "Go", Value: runtime.Version()},

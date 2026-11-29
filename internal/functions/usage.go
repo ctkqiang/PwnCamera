@@ -61,10 +61,10 @@ RTSP
   $ pwncamera scan 192.168.1.10 --record auto
   $ pwncamera scan 192.168.1.10 --skip-onvif --vendor Hikvision -cn /Streaming/Channels/101`
 
-const discoverUsage = `用法: pwncamera discover [网卡|all] [--no-cache]
+const discoverUsage = `用法: pwncamera discover [iface|all] [--no-cache]
 
 参数
-  <网卡>                           在指定网卡上发现（如 en0 / eth0 / wlan0）
+  <iface>                          在指定网卡上发现（如 en0 / eth0 / wlan0）
   all                              轮换全部 IPv4 网卡
   省略                             使用默认出口网卡
   --no-cache                       发现结果不写入缓存
@@ -142,7 +142,7 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
   $ pwncamera rtsp channels 192.168.1.10 --multi-channel
   $ pwncamera rtsp record 192.168.1.10 --out auto`
 
-const vendorsUsage = `用法: pwncamera vendors [关键词]
+const vendorsUsage = `用法: pwncamera vendors [keyword]
 
 参数
   [关键词]                         只列出名称包含该子串的厂商（大小写不敏感）
@@ -184,7 +184,7 @@ const updateUsage = `用法: pwncamera update [--check]
   $ pwncamera update --check
   $ pwncamera update`
 
-const manUsage = `用法: pwncamera man [页面]
+const manUsage = `用法: pwncamera man [page]
 
 参数
   [页面]                           页面名；省略时列出全部页面
@@ -218,7 +218,7 @@ const installUsage = `用法: pwncamera update --check | pwncamera update
   $ pwncamera update
   $ pwncamera man install`
 
-const helpUsage = `用法: pwncamera help [命令]
+const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览

@@ -158,6 +158,11 @@ func NewFlagSet(name string) *flag.FlagSet {
 	flagSet := flag.NewFlagSet(name, flag.ContinueOnError)
 	flagSet.SetOutput(os.Stdout)
 
+	// flag 包在 -h 时会先调用自身 Usage 打一份 "Usage of xxx:" 再返回
+	// ErrHelp；那份输出没有分组、没有中文，和本工具的帮助风格冲突。
+	// 置空后统一由 printUsage 渲染。
+	flagSet.Usage = func() {}
+
 	return flagSet
 }
 
