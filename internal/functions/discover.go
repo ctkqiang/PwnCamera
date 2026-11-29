@@ -28,18 +28,24 @@ func Discover(arguments []string) error {
 	interfaceName := ""
 	noCache := false
 
+	verbose := false
+
 	positional := make([]string, 0, 2)
 	for _, argument := range arguments {
 		switch {
 		case argument == "--no-cache":
 			noCache = true
+		case argument == "--verbose" || argument == "-v":
+			verbose = true
 		case argument == "-h" || argument == "--help":
-			fmt.Println(discoverUsage)
+			printUsage(discoverUsage)
 			return nil
 		default:
 			positional = append(positional, argument)
 		}
 	}
+
+	utilities.SetVerbose(verbose)
 
 	if len(positional) > 0 {
 		interfaceName = positional[0]

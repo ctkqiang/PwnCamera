@@ -181,15 +181,15 @@ func ProbeAndValidate(ctx context.Context, attempt model.RtspAttempt, timeout ti
 }
 
 // HandleRtspStream 是「找到可用流之后做什么」的分发点：
-// 录像、快照、预览、或通道枚举。
-func HandleRtspStream(ctx context.Context, options *model.ScanOptions, attempt model.RtspAttempt) error {
+// 录像、快照、预览或通道枚举。返回枚举到的通道数（未枚举时为 0）。
+func HandleRtspStream(ctx context.Context, options *model.ScanOptions, attempt model.RtspAttempt) (int, error) {
 	if options.Record != "" {
 		path, automatic := storage.ResolveRecordingPath(options.Target, normalizeRecordName(options.Record))
 		if automatic {
 			utilities.Info("未指定文件名，自动生成: %s", path)
 		}
 
-		return RecordStream(ctx, attempt, path)
+		return 0, RecordStream(ctx, attempt, path)
 	}
 
 	if options.Snapshot != "" {
@@ -198,12 +198,12 @@ func HandleRtspStream(ctx context.Context, options *model.ScanOptions, attempt m
 			utilities.Info("未指定文件名，自动生成: %s", path)
 		}
 
-		return SnapshotStream(ctx, attempt, path)
+		return 0, SnapshotStream(ctx, attempt, path)
 	}
 
 	if options.NoVideo {
-		utilities.Info("已禁用视频操作，跳过拉流")
-		return nil
+		utilities.Note("已禁用视频操作（--no-video），只输出结论")
+		return 0, nil
 	}
 
 	channels := DiscoverChannels(ctx, attempt, time.Duration(constants.RTSP_STREAM_TIMEOUT)*time.Second)
@@ -218,26 +218,27 @@ func HandleRtspStream(ctx context.Context, options *model.ScanOptions, attempt m
 
 		selected, err := utilities.SelectChannel(choices, "选择要预览的通道", "")
 		if err != nil {
-			return nil
+			return len(channels), nil
 		}
 
 		if selected != nil {
 			for _, channel := range channels {
 				if channel.Attempt.URL == selected.URL {
-					return PreviewStream(ctx, channel.Attempt)
+					return len(channels), PreviewStream(ctx, channel.Attempt)
 				}
 			}
 		}
 
-		return nil
+		return len(channels), nil
 	}
 
 	if options.Legacy {
-		return PreviewStream(ctx, attempt)
+		return len(channels), PreviewStream(ctx, attempt)
 	}
 
-	utilities.Info("串流可用。使用 rtsp play 观看，或加 --record / --snapshot 抓取")
-	return nil
+	utilities.Note("串流可用；用 rtsp play / --record / --snapshot 消费")
+
+	return len(channels), nil
 }
 
 // fileSizeMB 返回文件大小（MB），文件不存在时返回 0。

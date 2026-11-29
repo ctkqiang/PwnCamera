@@ -388,9 +388,12 @@ func TestRuntimePathsAreScoped(t *testing.T) {
 		t.Errorf("快照路径异常: %q", snapshot)
 	}
 
-	// 绝对路径应被尊重。
-	absolute, _ := storage.ResolveRecordingPath("cam.local", "/tmp/out.mp4")
-	if absolute != "/tmp/out.mp4" {
+	// 绝对路径应被尊重。用 TempDir 拼出来，Windows 上才是真正的绝对路径
+	// （"/tmp/x" 在 Windows 里没有盘符，filepath.IsAbs 返回 false）。
+	absoluteOutput := filepath.Join(t.TempDir(), "out.mp4")
+
+	absolute, _ := storage.ResolveRecordingPath("cam.local", absoluteOutput)
+	if absolute != absoluteOutput {
 		t.Errorf("绝对路径被改写: %q", absolute)
 	}
 }

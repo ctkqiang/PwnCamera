@@ -183,12 +183,14 @@ func ParseFlagSet(flagSet *flag.FlagSet, arguments []string, usage string) (done
 
 // printUsage 渲染用法文本。
 //
-// usage.go 里的文本只负责「内容」，列对齐交给这里做：把连续的
-// 「两项之间至少两个空格」的行识别成两列，按本段最长标签重新补齐。
-// 这样文本里的中文描述、ASCII 占位符、CJK 宽度都不影响对齐，改文案
-// 也不必手工数空格。
+// usage.go 里的文本只负责「内容」，列对齐与折行交给这里：
+//   - 两列行（"  标签    描述"）按本段最长标签对齐；
+//   - 窄屏（compact）改成「标签一行、描述缩进换行」；
+//   - 中等宽度下描述超长时在描述列内折行，保持悬挂缩进。
 func printUsage(usage string) {
 	lines := strings.Split(strings.TrimSpace(usage), "\n")
+	compact := utilities.SizeNow() == utilities.SizeCompact
+	contentWidth := utilities.ContentWidth()
 
 	for index := 0; index < len(lines); {
 		label, description, ok := splitUsageItem(lines[index])
@@ -199,7 +201,6 @@ func printUsage(usage string) {
 			continue
 		}
 
-		// 收集连续的两列行，按本段最大标签宽统一补齐。
 		type item struct{ label, description string }
 
 		items := []item{{label: label, description: description}}
@@ -223,7 +224,34 @@ func printUsage(usage string) {
 		}
 
 		for _, entry := range items {
+			if compact {
+				fmt.Printf("  %s\n", utilities.Green(entry.label))
+
+				budget := contentWidth - 6
+				for _, line := range utilities.Wrap(entry.description, budget) {
+					fmt.Printf("      %s\n", utilities.Dim(line))
+				}
+
+				continue
+			}
+
 			padding := strings.Repeat(" ", width-utilities.Width(entry.label))
+			budget := 0
+			if contentWidth > 0 {
+				budget = contentWidth - 2 - width - 2
+			}
+
+			if budget > 0 && utilities.Width(entry.description) > budget {
+				fmt.Printf("  %s%s\n", utilities.Green(entry.label), padding)
+				fmt.Printf("    %s\n", "")
+
+				for _, line := range utilities.Wrap(entry.description, contentWidth-4) {
+					fmt.Printf("    %s\n", utilities.Dim(line))
+				}
+
+				continue
+			}
+
 			fmt.Printf("  %s%s  %s\n",
 				utilities.Green(entry.label), padding,
 				utilities.Dim(entry.description))
@@ -235,8 +263,9 @@ func printUsage(usage string) {
 
 // splitUsageItem 把「  标签    描述」拆成两段；不匹配返回 ok=false。
 //
-// 判定条件刻意保守：必须以两个空格缩进，且标签与描述之间至少两个空格。
-// 这样 "用法:"、"ONVIF"、"示例:" 这类整行内容都会原样透传。
+// 判定条件刻意保守：必须以两个空格缩进，且标签与描述之间至少两个空格；
+// 三个空格缩进视为续行。这样 "用法:"、"ONVIF"、"示例:" 这类整行内容
+// 会原样透传，不会被误拆成两列。
 func splitUsageItem(line string) (string, string, bool) {
 	if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ") {
 		return "", "", false

@@ -95,3 +95,5 @@ pwncamera update            # 下载 → 校验 sha256 → 原子替换
 - `NO_COLOR=1` 关闭颜色（banner 仍会在交互终端显示为纯文本）。
 - `FORCE_COLOR=1` / `CLICOLOR_FORCE=1` 强制上色，便于 `| less -R` 或截屏。
 - 输出被重定向到文件/管道时不打 banner、不带转义序列。
+- `COLUMNS=<列数>` 强制排版宽度；窄屏自动切单列，宽屏才展开双列。
+- `PWNCAMERA_VERBOSE=1` 等价于在每个子命令上加 `-v`。

@@ -16,7 +16,7 @@
 package functions
 
 const scanUsage = `用法: pwncamera scan <target> [选项]
-      pwncamera <target>                 等价于 scan <target>
+  pwncamera <target>                等价于 scan <target>
 
 目标
   <target>                           IP 地址或主机名

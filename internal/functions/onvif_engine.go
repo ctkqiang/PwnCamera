@@ -66,38 +66,34 @@ func ResolveOnvifCredentials(options *model.ScanOptions, kb model.OnvifKnowledge
 	return uniqueStrings(usernames), uniqueStrings(passwords)
 }
 
-// RunOnvifScan 执行完整 ONVIF 流程（含缓存复用），并落盘成功结果。
-func RunOnvifScan(ctx context.Context, options *model.ScanOptions, kb model.OnvifKnowledgeBase, document *model.CacheDocument) OnvifScanResult {
-	result := OnvifScanResult{}
-
+// AuthenticateOnvif 只做「找端口 + 认证」这一步（含缓存复用与落盘）。
+//
+// 与枚举拆开的原因：scan 需要把「认证」和「枚举」作为两个独立步骤
+// 汇报耗时与结果；子命令（onvif info 等）也只关心能不能连上。
+func AuthenticateOnvif(ctx context.Context, options *model.ScanOptions, kb model.OnvifKnowledgeBase, document *model.CacheDocument) *onvif.DetectResult {
 	ports := ResolveOnvifPorts(options, kb)
 	usernames, passwords := ResolveOnvifCredentials(options, kb)
 
 	// 缓存命中优先：一对已验证过的凭据能省掉整张口令表的远程尝试，
-	// 这在真实评估里同时也降低了对设备的噪声。
+	// 也减少设备侧日志噪声。
 	if cached := storage.CachedOnvifAuth(document); cached != nil && options.OnvifUsername == "" && options.OnvifPassword == "" {
-		utilities.Info("检查缓存中的 ONVIF 凭据（端口 %d）...", cached.Port)
+		utilities.Info("复用缓存凭据（端口 %d）", cached.Port)
 
 		client, err := onvif.Authenticate(ctx, cached.Host, cached.Port, cached.Username, cached.Password, onvifAttemptTimeout())
 		if err == nil {
-			utilities.Success("缓存中的 ONVIF 凭据仍然有效")
+			utilities.Note("缓存凭据仍然有效（端口 %d）", cached.Port)
 
-			result.Session = &onvif.DetectResult{
+			return &onvif.DetectResult{
 				Client:          client,
 				Port:            cached.Port,
 				Username:        cached.Username,
 				Password:        cached.Password,
 				ResponsivePorts: []int{cached.Port},
 			}
-
-			return finishOnvifSession(ctx, options, result, document)
 		}
 
-		utilities.Warn("缓存中的 ONVIF 凭据已失效，重新尝试")
+		utilities.Warn("缓存凭据已失效，回退到完整字典")
 	}
-
-	utilities.Info("在 %s 上探测 ONVIF（%d 个端口 × %d 用户 × %d 口令）",
-		options.Target, len(ports), len(usernames), len(passwords))
 
 	detectOptions := onvif.DetectOptions{
 		Ports:     ports,
@@ -120,22 +116,21 @@ func RunOnvifScan(ctx context.Context, options *model.ScanOptions, kb model.Onvi
 	}
 
 	utilities.StartProgress("探测 ONVIF 服务...")
+	utilities.SetProgressStart()
+
 	session := onvif.Detect(ctx, options.Target, detectOptions)
+
 	utilities.StopProgress()
 
-	if session == nil {
-		utilities.Warn("未在 %s 上发现可用的 ONVIF 服务", options.Target)
-		return result
+	if session == nil || session.Client == nil {
+		if session != nil && len(session.ResponsivePorts) > 0 {
+			utilities.Warn("端口有 ONVIF 响应，但没有凭据通过认证（%d 个响应端口）", len(session.ResponsivePorts))
+		}
+
+		return nil
 	}
 
-	if session.Client == nil {
-		utilities.Warn("ONVIF 端口有响应，但未能通过认证（共 %d 个响应端口）", len(session.ResponsivePorts))
-		return result
-	}
-
-	result.Session = session
-
-	utilities.Success("ONVIF 认证成功: %s:%d (%s:%s)", options.Target, session.Port, session.Username, session.Password)
+	utilities.Note("认证成功：%s@%s:%d", session.Username, options.Target, session.Port)
 
 	if !options.NoCache {
 		storage.UpsertOnvifSuccess(options.Target, model.OnvifAuth{
@@ -144,8 +139,16 @@ func RunOnvifScan(ctx context.Context, options *model.ScanOptions, kb model.Onvi
 			Username: session.Username,
 			Password: session.Password,
 		}, "", nil)
-		utilities.Info2("已把 ONVIF 凭据写入缓存")
+
+		utilities.Note("凭据已写入缓存：%s", storage.CachePath(options.Target))
 	}
+
+	return session
+}
+
+// EnumerateOnvif 在已认证会话上做枚举，并按需执行 ONVIF 动作。
+func EnumerateOnvif(ctx context.Context, options *model.ScanOptions, session *onvif.DetectResult, document *model.CacheDocument) OnvifScanResult {
+	result := OnvifScanResult{Session: session}
 
 	return finishOnvifSession(ctx, options, result, document)
 }

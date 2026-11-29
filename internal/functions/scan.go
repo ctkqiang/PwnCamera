@@ -107,6 +107,9 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 
 	flagSet.IntVar(&options.Threads, "threads", constants.DEFAULT_THREADS, "并发数")
 
+	verbose := flagSet.Bool("verbose", false, "输出每一步的判定依据")
+	flagSet.BoolVar(verbose, "v", false, "输出每一步的判定依据（简写）")
+
 	valueFlags := map[string]bool{
 		"--onvif-port": true, "-oP": true,
 		"--onvif-username": true, "-ou": true,
@@ -161,6 +164,9 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 	if err := validateScanOptions(options); err != nil {
 		return options, true, err
 	}
+
+	// -v 必须在解析后立刻生效：后续步骤行里的 Note 依赖这个开关。
+	utilities.SetVerbose(*verbose)
 
 	return options, false, nil
 }
@@ -217,14 +223,44 @@ func validateScanOptions(options *model.ScanOptions) error {
 	return nil
 }
 
-// runScan 执行扫描主流程。
+// scanStepTotal 是 scan 的固定步骤数。
+//
+// 编号刻意保持稳定：被跳过的阶段仍然占位（显示为 [~]），
+// 用户看到的「第几步」不会因为参数变化而漂移。
+const scanStepTotal = 10
+
+// RtspScanResult 汇总 RTSP 阶段的产出，供收尾摘要使用。
+type RtspScanResult struct {
+	Ports    []int
+	Vendor   string
+	Attempt  *model.RtspAttempt
+	Channels int
+}
+
+// runScan 执行扫描主流程：每一步都先说明要做什么，再给结果与耗时。
 func runScan(options *model.ScanOptions) error {
+	started := time.Now()
+
 	ctx, stop := interruptContext()
 	defer stop()
 
-	if err := initializeEnvironment(options); err != nil {
-		return err
+	// 1. 目标解析
+	targetStep := utilities.StepStart(1, scanStepTotal, "目标解析", options.Target)
+	targetStep.Note("接受 IPv4 / FQDN / 短主机名；不做反向 DNS，避免产生额外流量")
+	targetStep.Done(options.Target)
+
+	// 2. 运行环境
+	envStep := utilities.StepStart(2, scanStepTotal, "运行环境", "目录 · 外部依赖")
+	environmentBrief, envError := initializeEnvironment(options)
+	if envError != nil {
+		envStep.Fail(envError.Error())
+		return envError
 	}
+	envStep.Done(environmentBrief)
+	envStep.Note("数据目录：%s；可用 PWNCAMERA_HOME 改位置", storage.Runtime().Root)
+
+	// 3. 知识库
+	knowledgeStep := utilities.StepStart(3, scanStepTotal, "知识库", "端口表 · 厂商库")
 
 	onvifKnowledge, onvifError := storage.LoadOnvifKnowledgeBase()
 	if onvifError != nil {
@@ -238,18 +274,34 @@ func runScan(options *model.ScanOptions) error {
 		options.SkipRtsp = true
 	}
 
+	knowledgeStep.Done(fmt.Sprintf("%d ONVIF 端口 · %d RTSP 厂商 · %d 通用路径",
+		len(onvifKnowledge.Ports), len(rtspKnowledge.Vendors), len(rtspKnowledge.CommonPaths)))
+	knowledgeStep.Note("ONVIF 端口按事实标准优先；RTSP 先试 554/8554，再扫知识库其余端口")
+
 	if !options.SkipRtsp && options.Vendor != "" {
 		if storage.FindVendorEntry(options.Vendor, rtspKnowledge) == nil {
-			utilities.Warn("知识库中找不到厂商: %s", options.Vendor)
-			utilities.Info("用 `pwncamera vendors` 查看支持的厂商")
+			knowledgeStep.Warn(fmt.Sprintf("知识库中找不到厂商 %q，改用通用路径", options.Vendor))
 			options.Vendor = ""
 		}
 	}
 
+	// 4. 缓存
+	cacheStep := utilities.StepStart(4, scanStepTotal, "缓存检查", storage.CachePath(options.Target))
 	cacheDocument := loadTargetCache(options)
+	cacheStep.Done(cacheSummary(options, cacheDocument))
+	cacheStep.Note("缓存文件：%s（--fresh 忽略内容，--no-cache 完全不读写）", storage.CachePath(options.Target))
 
-	if !checkReachability(options) {
+	// 5. 可达性
+	reachStep := utilities.StepStart(5, scanStepTotal, "可达性", options.Target)
+	reachable, reachDetail := checkReachability(options)
+	if !reachable {
+		reachStep.Fail("目标不可达，已中止")
 		return errors.New("目标不可达，已中止")
+	}
+	if reachDetail == "skipped" {
+		reachStep.Skip("已跳过 ICMP 探测")
+	} else {
+		reachStep.Done(reachDetail)
 	}
 
 	// 用户在前置交互里按了 CTRL-C：按「中止」而非「失败」上报。
@@ -257,79 +309,149 @@ func runScan(options *model.ScanOptions) error {
 		return utilities.ErrInterrupted
 	}
 
-	result := OnvifScanResult{}
+	onvifResult := OnvifScanResult{}
 
-	if !options.SkipOnvif {
-		utilities.Heading("ONVIF", options.Target)
-		result = RunOnvifScan(ctx, options, onvifKnowledge, cacheDocument)
+	// 6. ONVIF 认证
+	authStep := utilities.StepStart(6, scanStepTotal, "ONVIF 认证", "端口 × 账号 × 口令")
 
-		// 动作模式到此结束：动作已执行（或失败），不再跑 RTSP。
-		if options.HasOnvifAction() {
-			if !result.PostActionDone {
-				return errors.New("ONVIF 动作未完成")
+	if options.SkipOnvif {
+		authStep.Skip("按 --skip-onvif 跳过")
+	} else {
+		onvifPorts := ResolveOnvifPorts(options, onvifKnowledge)
+		usernames, passwords := ResolveOnvifCredentials(options, onvifKnowledge)
+
+		authStep.Note("端口：%s", joinInts(onvifPorts))
+		authStep.Note("凭据来源：%s", onvifCredentialSource(options))
+		authStep.Note("组合数：%d 端口 × %d 账号 × %d 口令，单次超时 3.5s",
+			len(onvifPorts), len(usernames), len(passwords))
+
+		session := AuthenticateOnvif(ctx, options, onvifKnowledge, cacheDocument)
+
+		if session == nil || session.Client == nil {
+			authStep.Fail("未找到可用 ONVIF 凭据")
+		} else {
+			onvifResult.Session = session
+			authStep.Done(fmt.Sprintf("%s:%s @ %d", session.Username, session.Password, session.Port))
+
+			// 7. ONVIF 枚举
+			enumStep := utilities.StepStart(7, scanStepTotal, "ONVIF 枚举", "设备信息 · 账号 · 网络 · 流")
+			enumStep.Note("读取设备信息 / 账号 / 网络 / 配置档 / 流地址 / 快照")
+
+			onvifResult = EnumerateOnvif(ctx, options, session, cacheDocument)
+
+			if options.HasOnvifAction() {
+				if onvifResult.PostActionDone {
+					enumStep.Done("动作已执行")
+				} else {
+					enumStep.Fail("动作未完成")
+					return errors.New("ONVIF 动作未完成")
+				}
+
+				// 动作模式到此结束，不再跑 RTSP。
+				printScanSummary(options, onvifResult, RtspScanResult{}, started)
+
+				return nil
 			}
 
-			return nil
+			enumStep.Done(enumerationBrief(onvifResult))
 		}
-	} else {
-		utilities.Warn("按用户要求跳过 ONVIF")
+	}
+
+	if ctx.Err() != nil {
+		return utilities.ErrInterrupted
 	}
 
 	if options.SkipRtsp {
-		utilities.Warn("按用户要求跳过 RTSP")
+		skipRtspSteps(options)
+		printScanSummary(options, onvifResult, RtspScanResult{}, started)
+
 		return nil
 	}
 
-	if err := runRtspFlow(ctx, options, rtspKnowledge, result, cacheDocument); err != nil {
+	// 8-10. RTSP 链路
+	rtspResult, rtspFlowError := runRtspFlow(ctx, options, rtspKnowledge, onvifResult, cacheDocument)
+	if rtspFlowError != nil {
 		if ctx.Err() != nil {
 			return utilities.ErrInterrupted
 		}
 
-		return err
+		return rtspFlowError
 	}
+
+	printScanSummary(options, onvifResult, rtspResult, started)
 
 	return nil
 }
 
-// runRtspFlow 是 RTSP 侧主流程。
-func runRtspFlow(ctx context.Context, options *model.ScanOptions, kb model.RtspKnowledgeBase, onvifResult OnvifScanResult, cacheDocument *model.CacheDocument) error {
-	utilities.Heading("RTSP", options.Target)
+// skipRtspSteps 在 --skip-rtsp 时把剩余步骤标记为跳过，保持编号完整。
+func skipRtspSteps(options *model.ScanOptions) {
+	for index := 8; index <= scanStepTotal; index++ {
+		utilities.StepStart(index, scanStepTotal, "RTSP", "").Skip("按 --skip-rtsp 跳过")
+	}
+
+	if options.SkipOnvif {
+		utilities.StepStart(6, scanStepTotal, "ONVIF", "").Skip("按 --skip-onvif 跳过")
+	}
+}
+
+// runRtspFlow 是 RTSP 侧主流程（步骤 8-10）。
+func runRtspFlow(ctx context.Context, options *model.ScanOptions, kb model.RtspKnowledgeBase, onvifResult OnvifScanResult, cacheDocument *model.CacheDocument) (RtspScanResult, error) {
+	result := RtspScanResult{}
 
 	timeout := time.Duration(options.Timeout) * time.Second
 	portTimeout := time.Duration(constants.RTSP_PORT_TIMEOUT) * time.Second
 
-	if options.Banner {
-		ports := ResolveRtspPorts(ctx, options.Target, kb, options.RtspPort, onvifResult.Streams, portTimeout)
-		return printRtspBanner(ctx, options, cacheDocument, ports, portTimeout)
-	}
-
-	// 缓存里的成功组合先验一次：命中就省掉整轮爆破。
-	if attempt := tryCachedRtspAuth(ctx, options, cacheDocument, timeout); attempt != nil {
-		utilities.Success("缓存中的 RTSP 组合仍然有效")
-		utilities.Block([]utilities.KeyValue{
-			{Key: "URL", Value: attempt.URL},
-			{Key: "协议", Value: attempt.Protocol},
-		}, 3)
-
-		return HandleRtspStream(ctx, options, *attempt)
-	}
+	// 8. 端口
+	portStep := utilities.StepStart(8, scanStepTotal, "RTSP 端口", options.Target)
+	portStep.Note("顺序：用户指定端口 → ONVIF 流地址里的端口 → 知识库端口表")
 
 	ports := ResolveRtspPorts(ctx, options.Target, kb, options.RtspPort, onvifResult.Streams, portTimeout)
 	if len(ports) == 0 {
-		return errors.New("未发现可用的 RTSP 服务")
+		portStep.Fail("没有端口回应 RTSP")
+		return result, errors.New("未发现可用的 RTSP 服务")
+	}
+
+	result.Ports = ports
+	portStep.Done(joinInts(ports))
+
+	if options.Banner {
+		bannerError := printRtspBanner(ctx, options, cacheDocument, ports, portTimeout)
+
+		utilities.StepStart(9, scanStepTotal, "RTSP 凭据", "厂商路径 × 凭据池").Skip("--banner 模式只取横幅")
+		utilities.StepStart(10, scanStepTotal, "通道与拉流", "").Skip("--banner 模式只取横幅")
+
+		return result, bannerError
+	}
+
+	// 9. 凭据
+	authStep := utilities.StepStart(9, scanStepTotal, "RTSP 凭据", "厂商路径 × 凭据池")
+
+	// 缓存里的成功组合先验一次：命中就省掉整轮爆破。
+	if attempt := tryCachedRtspAuth(ctx, options, cacheDocument, timeout); attempt != nil {
+		result.Attempt = attempt
+		authStep.Done("缓存组合有效: " + attempt.URL)
+
+		return finishRtspStream(ctx, options, result)
 	}
 
 	vendor := resolveVendor(ctx, options, kb, ports, onvifResult.Manufacturer, cacheDocument)
 	vendorEntry := storage.FindVendorEntry(vendor, kb)
+	result.Vendor = vendor
 
 	usernames, passwords := resolveRtspCredentials(options, kb, vendorEntry, onvifResult)
 	paths := BuildRtspPaths(options, kb, vendorEntry, onvifResult.Streams, false)
+
+	authStep.Note("厂商：%s", vendorOrGeneric(vendor))
+	authStep.Note("路径来源：%s（%d 条）", rtspPathSource(options, vendorEntry, onvifResult), len(paths))
+	authStep.Note("凭据池：%d 账号 × %d 口令，协议 %s，并发 %d",
+		len(usernames), len(passwords), options.Protocol, defaultThreads(options.Threads))
 
 	attempts := BuildRtspAttempts(options.Target, ports, paths, usernames, passwords, options.Protocol)
 	attempts = PrioritizeOnvifAttempts(attempts, onvifSessionAuth(onvifResult))
 
 	if len(attempts) == 0 {
-		return errors.New("无法生成任何 RTSP 组合")
+		authStep.Fail("无法生成任何 RTSP 组合")
+		return result, errors.New("无法生成任何 RTSP 组合")
 	}
 
 	printAttemptPlan(options, len(attempts), len(ports), len(paths))
@@ -346,7 +468,7 @@ func runRtspFlow(ctx context.Context, options *model.ScanOptions, kb model.RtspK
 
 			confirmed, confirmError := utilities.Confirm("执行穷举扫描?", false)
 			if confirmError == nil && confirmed {
-				utilities.Info("穷举 %d 条路径 × %d 个凭据组合", len(exhaustive), len(usernames)*len(passwords))
+				utilities.Note("穷举 %d 条路径 × %d 个凭据组合", len(exhaustive), len(usernames)*len(passwords))
 
 				bruteForce = RunRtspBruteforce(ctx, exhaustiveAttempts, timeout, options.Threads, true)
 			}
@@ -354,45 +476,174 @@ func runRtspFlow(ctx context.Context, options *model.ScanOptions, kb model.RtspK
 	}
 
 	if bruteForce.Match == nil {
-		return fmt.Errorf("未能识别可用的 RTSP 流\n%s", rtspFailureHint(options))
+		authStep.Fail("未找到可用组合")
+		return result, fmt.Errorf("未能识别可用的 RTSP 流\n%s", rtspFailureHint(options))
 	}
 
 	match := bruteForce.Match
+	result.Attempt = match
 
-	utilities.Success("发现可用的 RTSP 流")
-	utilities.Block([]utilities.KeyValue{
-		{Key: "URL", Value: match.URL},
-		{Key: "协议", Value: match.Protocol},
-		{Key: "用户名", Value: match.Username},
-		{Key: "口令", Value: match.Password},
-	}, 3)
+	authStep.Done(fmt.Sprintf("%s:%s @ %s", match.Username, match.Password, match.Path))
 
 	if !options.NoCache {
 		storage.UpsertRtspSuccess(options.Target, *match)
-		utilities.Info2("已把 RTSP 组合写入缓存")
 	}
 
-	return HandleRtspStream(ctx, options, *match)
+	return finishRtspStream(ctx, options, result)
 }
 
-// initializeEnvironment 做运行期目录初始化和外部依赖检查。
-func initializeEnvironment(options *model.ScanOptions) error {
-	firstRun := storage.IsFirstRun()
-	if firstRun {
-		utilities.Info("检测到首次执行，初始化运行期目录...")
+// finishRtspStream 执行步骤 10：通道枚举与拉流。
+func finishRtspStream(ctx context.Context, options *model.ScanOptions, result RtspScanResult) (RtspScanResult, error) {
+	streamStep := utilities.StepStart(10, scanStepTotal, "通道与拉流", "")
+	streamStep.Note("通道模板检测：先用 1337/31337/65535 哨兵验证设备是否真的区分通道号")
+
+	if result.Attempt == nil {
+		streamStep.Skip("没有可用流")
+		return result, nil
 	}
 
+	channels, streamError := HandleRtspStream(ctx, options, *result.Attempt)
+	result.Channels = channels
+
+	if streamError != nil {
+		streamStep.Fail(streamError.Error())
+		return result, streamError
+	}
+
+	if channels > 1 {
+		streamStep.Done(fmt.Sprintf("%d 个通道", channels))
+	} else {
+		streamStep.Done("流可用")
+	}
+
+	return result, nil
+}
+
+// printScanSummary 输出收尾摘要与下一步建议。
+//
+// 渗透现场的最后一屏决定「接下来做什么」，因此这里同时给出：
+// 拿到的凭据/URL、落盘位置、可以直接复制的后续命令。
+func printScanSummary(options *model.ScanOptions, onvifResult OnvifScanResult, rtspResult RtspScanResult, started time.Time) {
+	pairs := []utilities.KeyValue{
+		{Key: "目标", Value: options.Target},
+		{Key: "耗时", Value: utilities.FormatDuration(time.Since(started))},
+	}
+
+	if onvifResult.Session != nil && onvifResult.Session.Client != nil {
+		session := onvifResult.Session
+		pairs = append(pairs, utilities.KeyValue{
+			Key:   "ONVIF",
+			Value: fmt.Sprintf("%s:%s @ %d", session.Username, session.Password, session.Port),
+		})
+	}
+
+	if rtspResult.Attempt != nil {
+		pairs = append(pairs, utilities.KeyValue{Key: "RTSP", Value: rtspResult.Attempt.URL})
+
+		if rtspResult.Vendor != "" {
+			pairs = append(pairs, utilities.KeyValue{Key: "厂商", Value: rtspResult.Vendor})
+		}
+	}
+
+	if rtspResult.Channels > 1 {
+		pairs = append(pairs, utilities.KeyValue{Key: "通道", Value: fmt.Sprintf("%d 个", rtspResult.Channels)})
+	}
+
+	if !options.NoCache {
+		pairs = append(pairs, utilities.KeyValue{Key: "缓存", Value: storage.CachePath(options.Target)})
+	}
+
+	utilities.Heading("结果", "")
+
+	if len(pairs) <= 2 {
+		utilities.Warn("未取得可用凭据或流地址")
+	}
+
+	utilities.Block(pairs, 2)
+
+	next := make([]string, 0, 3)
+
+	if rtspResult.Attempt != nil {
+		next = append(next,
+			fmt.Sprintf("%s rtsp record %s --out auto", constants.TOOL_NAME, options.Target),
+			fmt.Sprintf("%s rtsp channels %s --multi-channel", constants.TOOL_NAME, options.Target),
+		)
+	}
+
+	if onvifResult.Session != nil && onvifResult.Session.Client != nil {
+		next = append(next, fmt.Sprintf("%s onvif info %s", constants.TOOL_NAME, options.Target))
+	}
+
+	if len(next) > 0 {
+		utilities.Heading("下一步", "")
+
+		for _, command := range next {
+			fmt.Printf("  %s %s\n", utilities.Cyan("$"), command)
+		}
+	}
+}
+
+// enumerationBrief 生成 ONVIF 枚举结果的一行摘要。
+func enumerationBrief(result OnvifScanResult) string {
+	parts := make([]string, 0, 3)
+
+	if result.Manufacturer != "" {
+		parts = append(parts, result.Manufacturer)
+	}
+
+	if len(result.Streams) > 0 {
+		parts = append(parts, fmt.Sprintf("%d 条流", len(result.Streams)))
+	}
+
+	if len(parts) == 0 {
+		return "已完成"
+	}
+
+	return strings.Join(parts, " · ")
+}
+
+// onvifCredentialSource 说明 ONVIF 凭据来自哪里，verbose 模式下用于解释行为。
+func onvifCredentialSource(options *model.ScanOptions) string {
+	switch {
+	case options.OnvifUsername != "" && options.OnvifPassword != "":
+		return "用户指定（用户名 + 口令）"
+	case options.OnvifUsername != "":
+		return "用户指定用户名 + 知识库口令表"
+	case options.OnvifPassword != "":
+		return "知识库用户名表 + 用户指定口令"
+	default:
+		return "知识库弱口令表"
+	}
+}
+
+// vendorOrGeneric 把空厂商渲染成可读文本。
+func vendorOrGeneric(vendor string) string {
+	if vendor == "" {
+		return "未知（使用通用路径）"
+	}
+
+	return vendor
+}
+
+// rtspPathSource 说明 RTSP 路径集合的来源。
+func rtspPathSource(options *model.ScanOptions, vendor *model.RtspVendor, onvifResult OnvifScanResult) string {
+	switch {
+	case len(ResolveConnectionStrings(options.ConnectionString)) > 0:
+		return "用户提供的连接串"
+	case len(onvifResult.Streams) > 0:
+		return "ONVIF 提取的流地址"
+	case vendor != nil:
+		return "厂商知识库"
+	default:
+		return "通用路径表"
+	}
+}
+
+// initializeEnvironment 做运行期目录初始化与外部依赖检查，返回一行摘要。
+func initializeEnvironment(options *model.ScanOptions) (string, error) {
 	created, err := storage.EnsureRuntimeDirs()
 	if err != nil {
-		return fmt.Errorf("创建运行期目录失败: %w", err)
-	}
-
-	for _, path := range created {
-		utilities.Info2("已创建目录: %s", path)
-	}
-
-	if firstRun {
-		utilities.Success("pwncamera 初始化完成（%s）", storage.Runtime().Root)
+		return "", fmt.Errorf("创建运行期目录失败: %w", err)
 	}
 
 	// 依赖按需检查：只做 ONVIF 动作的运行不需要 ffmpeg 系列。
@@ -405,30 +656,35 @@ func initializeEnvironment(options *model.ScanOptions) error {
 			dependencies = append(dependencies, "ffmpeg")
 		}
 
-		// ffplay 只在 --legacy 预览时需要；录像走 ffmpeg，抓拍走 ffmpeg。
+		// ffplay 只在 --legacy 预览时需要；录像与抓拍都走 ffmpeg。
 		if options.Legacy && !options.NoVideo {
 			dependencies = append(dependencies, "ffplay")
 		}
 	}
 
-	if len(dependencies) == 0 {
-		return nil
-	}
+	dependencyBrief := "无需外部依赖"
+	if len(dependencies) > 0 {
+		ok, missing := common.CheckDependencies(dependencies)
+		if !ok {
+			hint := ""
+			for _, dependency := range missing {
+				switch dependency {
+				case "ffmpeg", "ffprobe", "ffplay":
+					hint = "（安装：brew install ffmpeg / apt install ffmpeg / pkg install ffmpeg）"
+				}
+			}
 
-	ok, missing := common.CheckDependencies(dependencies)
-	if ok {
-		return nil
-	}
-
-	hint := ""
-	for _, dependency := range missing {
-		switch dependency {
-		case "ffmpeg", "ffprobe", "ffplay":
-			hint = "（安装方式：brew install ffmpeg / apt install ffmpeg）"
+			return "", fmt.Errorf("缺少外部依赖: %s%s", strings.Join(missing, ", "), hint)
 		}
+
+		dependencyBrief = "依赖就绪: " + strings.Join(dependencies, ", ")
 	}
 
-	return fmt.Errorf("缺少外部依赖: %s%s", strings.Join(missing, ", "), hint)
+	if len(created) > 0 {
+		return fmt.Sprintf("初始化 %d 个目录 · %s", len(created), dependencyBrief), nil
+	}
+
+	return fmt.Sprintf("目录就绪 · %s", dependencyBrief), nil
 }
 
 // loadTargetCache 按开关决定是否读取缓存。
@@ -438,13 +694,21 @@ func loadTargetCache(options *model.ScanOptions) *model.CacheDocument {
 	}
 
 	if options.Fresh {
-		utilities.Warn("按 --fresh 忽略缓存内容")
 		return nil
 	}
 
-	document := storage.LoadTarget(options.Target)
-	if document == nil {
-		return nil
+	return storage.LoadTarget(options.Target)
+}
+
+// cacheSummary 生成缓存检查的一行结论。
+func cacheSummary(options *model.ScanOptions, document *model.CacheDocument) string {
+	switch {
+	case options.NoCache:
+		return "已禁用（--no-cache）"
+	case options.Fresh:
+		return "忽略旧内容（--fresh），命中结果仍会写入"
+	case document == nil:
+		return "无缓存记录"
 	}
 
 	protocols := make([]string, 0, 2)
@@ -457,43 +721,39 @@ func loadTargetCache(options *model.ScanOptions) *model.CacheDocument {
 		protocols = append(protocols, "RTSP")
 	}
 
-	if len(protocols) > 0 {
-		utilities.Info("发现 %s 的缓存凭据（%s）", options.Target, strings.Join(protocols, "/"))
+	if len(protocols) == 0 {
+		return "有缓存文件，无可用凭据"
 	}
 
-	return document
+	return "命中 " + strings.Join(protocols, "/") + " 凭据"
 }
 
-// checkReachability 做 ICMP 可达性探测，不可达时请求用户确认。
-func checkReachability(options *model.ScanOptions) bool {
+// checkReachability 做可达性探测。返回 (是否继续, 说明)；
+// 说明为 "skipped" 时上层显示为跳过。
+func checkReachability(options *model.ScanOptions) (bool, string) {
 	if options.SkipReachability {
-		utilities.Warn("按用户要求跳过可达性检查")
-		return true
+		return true, "skipped"
 	}
 
 	// 没有 ping 命令（Termux 精简镜像、最小容器）时直接继续：
 	// 「探测不了」和「不可达」是两件事，不该拦着用户。
 	if !common.PingAvailable() {
-		utilities.Info("系统没有 ping 命令，跳过 ICMP 检查（不影响后续探测）")
-		return true
+		return true, "skipped"
 	}
-
-	utilities.Info("检查目标 %s 是否可达...", options.Target)
 
 	// 摄像头普遍丢弃 ICMP：这里的结果只用于提示，不直接判死。
 	if common.IsHostReachable(options.Target, 2*time.Second, 2) {
-		utilities.Success("目标看起来可达")
-		return true
+		return true, "ICMP 可达"
 	}
 
 	utilities.Warn("%s 未回应 ICMP，可能是防火墙过滤或主机离线", options.Target)
 
 	confirmed, err := utilities.Confirm("是否仍然继续?", true)
 	if err != nil {
-		return false
+		return false, "用户中止"
 	}
 
-	return confirmed
+	return confirmed, "不可达但用户要求继续"
 }
 
 // tryCachedRtspAuth 用缓存里的 RTSP 组合做一次验证。
@@ -513,7 +773,7 @@ func tryCachedRtspAuth(ctx context.Context, options *model.ScanOptions, document
 		return nil
 	}
 
-	utilities.Info("验证缓存中的 RTSP 组合: %s", cached.URL)
+	utilities.Note("验证缓存中的 RTSP 组合：%s", cached.URL)
 
 	probe := rtsp.Probe(ctx, cached.URL, timeout)
 	if !probe.StreamAvailable {

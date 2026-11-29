@@ -217,6 +217,9 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 	flagSet.BoolVar(&options.MultiChannel, "multi-channel", false, "优先多通道路径")
 	flagSet.BoolVar(&options.NoCache, "no-cache", false, "禁用缓存")
 
+	verbose := flagSet.Bool("verbose", false, "输出判定依据")
+	flagSet.BoolVar(verbose, "v", false, "输出判定依据（简写）")
+
 	url := ""
 	output := ""
 
@@ -245,6 +248,8 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 	if options.Timeout <= 0 {
 		return options, nil, "", "", errors.New("--timeout 必须大于 0")
 	}
+
+	utilities.SetVerbose(*verbose)
 
 	return options, positional, url, output, nil
 }

@@ -1,125 +1,131 @@
 package utilities
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
-	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 )
 
-// 日志层沿用 wifisec 的 slog + 着色输出：安全工具的输出经常被人
-// tail/重定向，统一走一个写出口才能在管道场景把 ANSI 关掉。
+// 日志层。面向「渗透测试现场」排版，刻意贴近 metasploit / nmap 的读法：
+//
+//	[*] 4/11  RTSP 凭据爆破        1080 组合 · 8 并发
+//	[+] 4/11  RTSP 认证成功        admin:admin @ /live  (312ms)
+//	[!] 7/11  通道枚举不可靠        目标忽略通道号
+//	[-] 2/11  ONVIF 不可用         无响应端口
+//	[.]       原因：端口表优先事实标准 80/443，其余按知识库顺序   ← 仅 verbose
+//
+// 与旧格式相比的三处变化：
+//   - 去掉每行时间戳（会话总时长与单步耗时更有用，行首时间戳是噪声）；
+//   - 前缀收敛为单字符符号，扫读时一眼分得出「成功/失败/警告」；
+//   - 支持 verbose：把「为什么这么做」讲出来，但默认不刷屏。
+//
+// 所有输出仍然遵循 NO_COLOR / 非 TTY 去色，管道里得到纯文本。
 
-var (
-	logger *slog.Logger
-	once   sync.Once
-	level  *slog.LevelVar
+const (
+	prefixInfo    = "[*]"
+	prefixSuccess = "[+]"
+	prefixWarn    = "[!]"
+	prefixError   = "[-]"
+	prefixDebug   = "[>]"
+	prefixNote    = "[.]"
+	prefixSkip    = "[~]"
 )
 
-type ColoredHandler struct {
-	slog.Handler
-	writer io.Writer
-}
+var (
+	logOnce    sync.Once
+	logLevel   = slog.LevelInfo
+	verboseMu  sync.RWMutex
+	verboseSet bool
+)
 
+// Init 记录最低级别。当前实现里 Info/Success/Warn/Error 恒输出，
+// 只有 Debug/Verbose/Note 受 verbose 控制——现场更需要「说了什么」，
+// 而不是可配置的级别阈值。保留 slog.Level 入参是为了未来接入文件日志。
 func Init(minLevel slog.Level) {
-	once.Do(func() {
-		level = &slog.LevelVar{}
-		level.Set(minLevel)
-
-		opts := &slog.HandlerOptions{
-			Level: level,
-			ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
-				if a.Key == slog.TimeKey {
-					return slog.String("time", a.Value.Time().Format("15:04:05.000"))
-				}
-
-				return a
-			},
-		}
-
-		handler := NewColoredHandler(os.Stdout, opts)
-		logger = slog.New(handler)
+	logOnce.Do(func() {
+		logLevel = minLevel
 	})
+
+	if logLevel <= slog.LevelDebug-4 {
+		SetVerbose(true)
+	}
 }
 
-func getLogger() *slog.Logger {
-	if logger == nil {
-		Init(constants.LevelVerbose)
+// SetVerbose 打开/关闭解释性输出（[.] 行与 [>] 调试行）。
+func SetVerbose(enabled bool) {
+	verboseMu.Lock()
+	defer verboseMu.Unlock()
+
+	verboseSet = enabled
+}
+
+// VerboseEnabled 报告是否处于 verbose 模式：
+// 显式开关优先，其次读 PWNCAMERA_VERBOSE 环境变量（脚本里免传参）。
+func VerboseEnabled() bool {
+	verboseMu.RLock()
+	defer verboseMu.RUnlock()
+
+	if verboseSet {
+		return true
 	}
 
-	return logger
+	value := strings.ToLower(strings.TrimSpace(os.Getenv("PWNCAMERA_VERBOSE")))
+	return value == "1" || value == "true" || value == "yes" || value == "on"
+}
+
+func Info(format string, args ...any)    { emit(prefixInfo, constants.ColorBlue, format, args...) }
+func Info2(format string, args ...any)   { emit(prefixInfo, constants.ColorDim, format, args...) }
+func Success(format string, args ...any) { emit(prefixSuccess, constants.ColorGreen, format, args...) }
+func Warn(format string, args ...any)    { emit(prefixWarn, constants.ColorYellow, format, args...) }
+func Error(format string, args ...any)   { emit(prefixError, constants.ColorRed, format, args...) }
+
+func Debug(format string, args ...any) {
+	if !VerboseEnabled() {
+		return
+	}
+
+	emit(prefixDebug, constants.ColorMagenta, format, args...)
 }
 
 func Verbose(format string, args ...any) {
-	logMsg(constants.LevelVerbose, "[详细]", constants.ColorGray, format, args...)
+	emit(prefixDebug, constants.ColorGray, format, args...)
 }
 
-func Debug(format string, args ...any) {
-	logMsg(constants.LevelDebug, "[调试]", constants.ColorWhite, format, args...)
+// Note 输出解释性说明，仅 verbose 模式可见。
+// 用于回答「工具为什么选这条路」：端口顺序、凭据来源、路径来源等。
+func Note(format string, args ...any) {
+	if !VerboseEnabled() {
+		return
+	}
+
+	emit(prefixNote, constants.ColorDim, format, args...)
 }
 
-func Info(format string, args ...any) {
-	logMsg(constants.LevelInfo, "[信息]", constants.ColorBlue, format, args...)
-}
-
-func Warn(format string, args ...any) {
-	logMsg(constants.LevelWarn, "[警告]", constants.ColorYellow, format, args...)
-}
-
-// Info2 是次级信息：比 Info 更弱化，用于「已写入缓存」这类
-// 不需要注意力的确认行，用暗灰与 Info 区分主次。
-func Info2(format string, args ...any) {
-	logMsg(constants.LevelInfo, "[信息]", constants.ColorGray, format, args...)
-}
-
-func Success(format string, args ...any) {
-	logMsg(constants.LevelInfo, "[成功]", constants.ColorGreen, format, args...)
-}
-
-func Error(format string, args ...any) {
-	logMsg(constants.LevelError, "[错误]", constants.ColorRed, format, args...)
-}
-
+// Fatal 输出错误并退出。
 func Fatal(format string, args ...any) {
-	logMsg(constants.LevelError, "[致命]", constants.ColorMagenta, format, args...)
+	Error(format, args...)
 	os.Exit(1)
 }
 
-// logMsg 是所有级别的唯一写出口。colorEnabled 在非 TTY 场景被置 false，
-// 保证 grep/tee 落盘的内容里不残留转义序列。
-func logMsg(lvl slog.Level, levelStr string, color string, format string, args ...any) {
-	msg := fmt.Sprintf(format, args...)
-	l := getLogger()
+// emit 是所有级别的唯一写出口：负责去色、按宽度截断、加前缀。
+//
+// 不用 slog：这里要的是「终端里好看、管道里干净」的行式输出，
+// 结构化字段与级别过滤对现场排查没有增益。
+func emit(prefix string, color string, format string, args ...any) {
+	message := fmt.Sprintf(format, args...)
 
-	if !l.Enabled(context.Background(), lvl) {
-		return
-	}
-
-	timestamp := time.Now().Format("15:04:05.000")
+	// 行内换行统一补缩进，保证多行消息的第二行不会顶到最左边。
+	message = strings.ReplaceAll(message, "\n", "\n    ")
 
 	if !ColorEnabled() {
-		fmt.Printf("%s %s %s\n", timestamp, levelStr, msg)
+		fmt.Printf("%s %s\n", prefix, message)
 		return
 	}
 
-	fmt.Printf(
-		"%s %s %s%s%s\n",
-		timestamp,
-		color+levelStr+constants.ColorReset,
-		color,
-		msg,
-		constants.ColorReset,
-	)
-}
-
-func NewColoredHandler(w io.Writer, opts *slog.HandlerOptions) *ColoredHandler {
-	return &ColoredHandler{
-		Handler: slog.NewTextHandler(w, opts),
-		writer:  w,
-	}
+	// 前缀按语义着色，正文用原色：前缀要跳出来，正文要好读。
+	fmt.Printf("%s%s%s %s\n", color, prefix, constants.ColorReset, message)
 }

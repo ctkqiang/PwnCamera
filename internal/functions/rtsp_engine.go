@@ -56,11 +56,11 @@ func ResolveRtspPorts(ctx context.Context, host string, kb model.RtspKnowledgeBa
 	valid := make([]int, 0, 2)
 
 	if preferredPort > 0 {
-		utilities.Info("测试用户指定的 RTSP 端口 %s:%d", host, preferredPort)
+		utilities.Note("优先测试用户指定端口 %s:%d", host, preferredPort)
 		tested[preferredPort] = true
 
 		if rtsp.IsPort(ctx, host, preferredPort, timeout) {
-			utilities.Success("%s 在端口 %d 上回应 RTSP", host, preferredPort)
+			utilities.Note("%s:%d 有 RTSP 应答", host, preferredPort)
 			return []int{preferredPort}
 		}
 
@@ -86,7 +86,7 @@ func ResolveRtspPorts(ctx context.Context, host string, kb model.RtspKnowledgeBa
 	}
 
 	if len(onvifPorts) > 0 {
-		utilities.Info("测试由 ONVIF 提取的 RTSP 端口: %s", joinInts(onvifPorts))
+		utilities.Note("测试 ONVIF 流地址里的端口：%s", joinInts(onvifPorts))
 
 		for _, port := range onvifPorts {
 			if tested[port] {
@@ -96,7 +96,7 @@ func ResolveRtspPorts(ctx context.Context, host string, kb model.RtspKnowledgeBa
 			tested[port] = true
 
 			if rtsp.IsPort(ctx, host, port, timeout) {
-				utilities.Success("%s 在端口 %d 上回应 RTSP", host, port)
+				utilities.Note("%s:%d 有 RTSP 应答", host, port)
 				valid = append(valid, port)
 			}
 		}
@@ -106,7 +106,7 @@ func ResolveRtspPorts(ctx context.Context, host string, kb model.RtspKnowledgeBa
 		}
 	}
 
-	utilities.Info("测试知识库中的通用 RTSP 端口")
+	utilities.Note("回退到知识库端口表（事实标准端口优先）")
 
 	for _, port := range prioritizeRtspPorts(kb.Ports) {
 		if tested[port] {
@@ -116,7 +116,7 @@ func ResolveRtspPorts(ctx context.Context, host string, kb model.RtspKnowledgeBa
 		utilities.UpdateProgress(len(tested), len(kb.Ports), fmt.Sprintf("检测 %s:%d 是否支持 RTSP", host, port))
 
 		if rtsp.IsPort(ctx, host, port, timeout) {
-			utilities.Success("%s 在端口 %d 上回应 RTSP", host, port)
+			utilities.Note("%s:%d 有 RTSP 应答", host, port)
 			valid = append(valid, port)
 
 			// 首个命中即停：一个可用端口已经够后续爆破与录像用。
@@ -401,6 +401,7 @@ func RunRtspBruteforce(ctx context.Context, attempts []model.RtspAttempt, timeou
 	}
 
 	utilities.StartProgress("准备 RTSP 爆破...")
+	utilities.SetProgressStart()
 
 	go func() {
 		defer close(tasks)
@@ -417,12 +418,9 @@ func RunRtspBruteforce(ctx context.Context, attempts []model.RtspAttempt, timeou
 	waitGroup.Wait()
 	utilities.StopProgress()
 
-	utilities.Info("RTSP 爆破结束，共尝试 %d 次", result.Stats.Attempted)
-	utilities.Block([]utilities.KeyValue{
-		{Key: "认证失败", Value: fmt.Sprintf("%d", result.Stats.AuthFailed)},
-		{Key: "路径无效", Value: fmt.Sprintf("%d", result.Stats.InvalidPath)},
-		{Key: "探测错误", Value: fmt.Sprintf("%d", result.Stats.Errors)},
-	}, 3)
+	utilities.Note("爆破结束，共尝试 %d 次", result.Stats.Attempted)
+	utilities.Note("统计：认证失败 %d · 路径无效 %d · 探测错误 %d",
+		result.Stats.AuthFailed, result.Stats.InvalidPath, result.Stats.Errors)
 
 	return result
 }

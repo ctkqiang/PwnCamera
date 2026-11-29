@@ -213,6 +213,9 @@ func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, error)
 	flagSet.IntVar(&options.Threads, "threads", 1, "并发数")
 	flagSet.BoolVar(&options.NoCache, "no-cache", false, "禁用缓存")
 
+	verbose := flagSet.Bool("verbose", false, "输出判定依据")
+	flagSet.BoolVar(verbose, "v", false, "输出判定依据（简写）")
+
 	flags, positional := SplitArguments(arguments, map[string]bool{
 		"-oP": true, "--onvif-port": true,
 		"-ou": true, "--onvif-username": true,
@@ -228,6 +231,8 @@ func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, error)
 	if err != nil {
 		return options, nil, err
 	}
+
+	utilities.SetVerbose(*verbose)
 
 	return options, positional, nil
 }

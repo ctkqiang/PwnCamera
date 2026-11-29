@@ -1,9 +1,13 @@
-// help.go 实现 `pwncamera help` 与裸跑时的用法总览。
+// help.go 实现 `pwncamera help` 与各子命令的用法总览。
 //
-// 排版三条规矩：
-//  1. banner 只由 main 打一次（help 自己不再重复，避免出现两个眼睛）；
-//  2. 每组命令的签名列按「本组最长签名」对齐，中英混排也不会错位；
-//  3. 非 TTY 或 NO_COLOR 时退化成纯 ASCII，落盘与 CI 日志里没有转义残留。
+// 三档布局（见 utilities.SizeNow）：
+//
+//	wide   (>=100) banner 带右栏 / 命令双列 + 描述
+//	normal (64..99) banner 只留品牌行 / 命令双列
+//	compact(<64)   banner 单行 / 命令改为「签名一行、描述换行缩进」
+//
+// 输出被重定向时（宽度未知）按 normal 处理但不折行：
+// 落盘给人看的内容优先保持整行完整。
 package functions
 
 import (
@@ -15,19 +19,15 @@ import (
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
-// bannerArt 是 banner 左侧的眼睛：五行纯 ASCII，任何等宽终端渲染一致，
-// 不依赖 Unicode 线框字符。
+// bannerArt 是 banner 左侧的眼睛：五行纯 ASCII，任何等宽终端渲染一致。
 const bannerArt = `   )))
   ( (@@@
    \|/|
     | |
   '-----'`
 
-// helpSignatureCap 限定签名列最大显示宽：超过的命令签名独占一行、
-// 描述换行缩进，避免描述列被单一长签名拉出屏幕。
+// helpSignatureCap 限定签名列最大显示宽；超过的命令签名独占一行。
 const helpSignatureCap = 34
-
-// helpUsage 是 help 自身的用法（`pwncamera help <命令>`）。
 
 // helpGroup 是一组命令。
 type helpGroup struct {
@@ -42,8 +42,7 @@ type helpCommand struct {
 	Usage     string
 }
 
-// helpGroups 按攻击阶段分组：先发现、再 ONVIF/RTSP 两条协议链路，
-// 最后是数据与维护。
+// helpGroups 按攻击阶段分组：发现 → ONVIF / RTSP 两条协议链路 → 数据与维护。
 var helpGroups = []helpGroup{
 	{
 		Title: "侦察",
@@ -94,72 +93,73 @@ var helpGroups = []helpGroup{
 			{Signature: "cache list|show|clear|path", Summary: "查看/清理本机缓存", Usage: cacheUsage},
 			{Signature: "update [--check]", Summary: "检查并升级到最新版本", Usage: updateUsage},
 			{Signature: "man [page]", Summary: "离线手册", Usage: manUsage},
-			{Signature: "version", Summary: "版本、平台与数据目录", Usage: ""},
-			{Signature: "help [command]", Summary: "显示本帮助或指定命令的用法", Usage: ""},
+			{Signature: "version", Summary: "版本、平台与数据目录", Usage: versionUsage},
+			{Signature: "help [command]", Summary: "本帮助或单命令用法", Usage: helpUsage},
 		},
 	},
 }
 
-// examples 是 help 尾部的常用示例。
+// examples 是 help 尾部的常用示例：命令 + 一句话说明。
 var examples = [][2]string{
 	{"pwncamera discover en0", "发现同一网段里的摄像头"},
-	{"pwncamera scan 192.168.1.10", "完整评估（默认弱口令表）"},
+	{"pwncamera scan 192.168.1.10 -v", "完整评估（-v 输出每一步的判定理由）"},
 	{"pwncamera onvif info 192.168.1.10 -ou admin -op admin", "已知账号时直接读设备画像"},
 	{"pwncamera rtsp record 192.168.1.10 --out auto", "找到流后录像"},
 	{"pwncamera vendors hikvision", "确认厂商是否在知识库里"},
 }
 
-// PrintBanner 输出启动 banner。main 在分发前调用一次。
+// PrintBanner 输出启动 banner；由 app.Run 在交互场景调用一次。
 func PrintBanner() {
 	version := displayVersion()
+	size := utilities.SizeNow()
 
-	brand := constants.TOOL_NAME + "  " + version + " · " + constants.CODENAME
+	fmt.Println()
 
-	right := []string{
-		brand,
-		"ONVIF / RTSP 摄像头评估工具",
-		"Go · 单文件二进制 · Termux 可用",
-		"GPLv3 · 仅限已授权目标",
-	}
-
-	if !utilities.ColorEnabled() {
-		right = []string{
-			constants.TOOL_NAME + "  v" + version + " · " + constants.CODENAME,
-			"ONVIF / RTSP camera assessment toolkit",
-			"Go · single binary · Termux ready",
-			"GPLv3 · authorized targets only",
-		}
+	if size == utilities.SizeCompact {
+		printCompactBanner(version)
+		return
 	}
 
 	lines := strings.Split(bannerArt, "\n")
 
-	width := 0
+	artWidth := 0
 	for _, line := range lines {
-		if current := utilities.Width(line); current > width {
-			width = current
+		if width := utilities.Width(line); width > artWidth {
+			artWidth = width
 		}
 	}
 
-	gutter := "  "
+	right := []string{
+		utilities.Bold(constants.TOOL_NAME) + "  " + utilities.Dim(version+" · "+constants.CODENAME),
+		"ONVIF / RTSP 摄像头评估工具",
+	}
 
-	fmt.Println()
+	if size == utilities.SizeWide {
+		right = append(right,
+			"Go · 单文件二进制 · Termux 可用",
+			utilities.Dim("GPLv3 · 仅限已授权目标"),
+		)
+	}
 
 	for index, line := range lines {
-		padding := strings.Repeat(" ", width-utilities.Width(line))
-
 		annotation := ""
 		if index < len(right) {
-			annotation = gutter + right[index]
+			annotation = "  " + right[index]
 		}
 
-		if !utilities.ColorEnabled() {
-			fmt.Printf("%s%s%s%s\n", gutter, line, padding, annotation)
-			continue
-		}
-
-		fmt.Printf("%s%s%s%s%s%s\n", gutter, constants.ColorDim, line, constants.ColorReset, padding, annotation)
+		fmt.Printf("  %s%s%s%s\n",
+			utilities.Dim(line),
+			strings.Repeat(" ", artWidth-utilities.Width(line)),
+			"", annotation)
 	}
 
+	fmt.Println()
+}
+
+// printCompactBanner 是窄屏 banner：一行品牌 + 一行定位，不占垂直空间。
+func printCompactBanner(version string) {
+	fmt.Printf("%s %s\n", utilities.Bold(constants.TOOL_NAME), utilities.Dim(version+" · "+constants.CODENAME))
+	fmt.Printf("%s\n", utilities.Dim("ONVIF / RTSP 评估 · Termux 可用"))
 	fmt.Println()
 }
 
@@ -192,17 +192,7 @@ func printOverview() {
 
 	for _, group := range helpGroups {
 		groupHeading(group.Title, group.Note)
-
-		signatureWidth := 0
-		for _, command := range group.Commands {
-			if width := utilities.Width(command.Signature); width > signatureWidth && width <= helpSignatureCap {
-				signatureWidth = width
-			}
-		}
-
-		for _, command := range group.Commands {
-			printCommandRow(command, signatureWidth)
-		}
+		printCommands(group.Commands)
 	}
 
 	printExamples()
@@ -213,76 +203,99 @@ func printOverview() {
 func printUsageLine() {
 	hint := constants.TOOL_NAME + " 192.168.1.10   （等价 scan）"
 
-	fmt.Printf("%s  %s <命令> [参数]\n",
-		utilities.Bold("用法"), constants.TOOL_NAME)
+	fmt.Printf("%s  %s <命令> [参数]\n", utilities.Bold("用法"), constants.TOOL_NAME)
 	fmt.Printf("      %s\n", utilities.Dim(hint))
 }
 
-// groupHeading 输出带填充线的分组标题，例如：
-//
-//	── ONVIF ────────────────────────── 认证、枚举与设备控制
+// groupHeading 输出带填充线的分组标题；窄屏时不画填充线。
 func groupHeading(title string, note string) {
-	width := terminalColumnBudget()
-
-	label := "── " + title + " "
-	line := strings.Repeat("─", maxInt(0, width-utilities.Width(label)-utilities.Width(note)-1))
-
 	fmt.Println()
 
-	tail := ""
-	if note != "" {
-		tail = " " + note
+	label := "── " + title + " "
+
+	// 填充线不跟随超宽屏：一行 140 个破折号既难看也难分辨边界，
+	// 统一封顶在 76 列。
+	width := utilities.LayoutWidth()
+	if width > 76 {
+		width = 76
 	}
 
-	if !utilities.ColorEnabled() {
-		fmt.Printf("%s%s%s\n", label, line, tail)
-		return
-	}
-
-	if note == "" {
-		fmt.Printf("%s%s%s%s%s\n",
-			constants.ColorDim, label, constants.ColorReset,
-			constants.ColorDim, line+constants.ColorReset)
-		return
-	}
-
-	fmt.Printf("%s%s%s%s%s%s%s%s\n",
-		constants.ColorDim, label, constants.ColorReset,
-		constants.ColorDim, line, constants.ColorReset,
-		" "+constants.ColorDim, note+constants.ColorReset)
-}
-
-// printCommandRow 输出「签名 + 描述」一行。
-func printCommandRow(command helpCommand, signatureWidth int) {
-	width := utilities.Width(command.Signature)
-
-	if width > helpSignatureCap {
-		if !utilities.ColorEnabled() {
-			fmt.Printf("    %s\n", command.Signature)
-			fmt.Printf("        %s\n", command.Summary)
+	if utilities.SizeNow() == utilities.SizeCompact || width-utilities.Width(label)-utilities.Width(note)-1 < 3 {
+		if note == "" {
+			fmt.Println(utilities.Cyan(label + "──"))
 			return
 		}
 
-		fmt.Printf("    %s%s%s\n", constants.ColorBold, command.Signature, constants.ColorReset)
-		fmt.Printf("        %s%s%s\n", constants.ColorDim, command.Summary, constants.ColorReset)
-
+		fmt.Println(utilities.Cyan(label+"──") + " " + utilities.Dim(note))
 		return
 	}
 
-	padding := strings.Repeat(" ", signatureWidth-width)
+	filler := strings.Repeat("─", width-utilities.Width(label)-utilities.Width(note)-1)
 
-	if !utilities.ColorEnabled() {
-		fmt.Printf("    %s%s  %s\n", command.Signature, padding, command.Summary)
+	if note == "" {
+		fmt.Printf("%s%s\n", utilities.Dim(label+filler), "")
 		return
 	}
 
-	fmt.Printf("    %s%s%s%s  %s%s%s\n",
-		constants.ColorGreen, command.Signature, constants.ColorReset,
-		padding,
-		constants.ColorDim, command.Summary, constants.ColorReset)
+	fmt.Printf("%s %s\n", utilities.Dim(label+filler), utilities.Dim(note))
 }
 
-// printExamples 输出示例段，命令用 $ 前缀提示这是可直接复制的行。
+// printCommands 输出一组命令：宽屏双列，窄屏签名/描述两行。
+func printCommands(commands []helpCommand) {
+	if utilities.SizeNow() == utilities.SizeCompact {
+		for _, command := range commands {
+			fmt.Printf("  %s\n", utilities.Green(command.Signature))
+
+			budget := utilities.ContentWidth() - 6
+			for _, line := range utilities.Wrap(command.Summary, budget) {
+				fmt.Printf("      %s\n", utilities.Dim(line))
+			}
+		}
+
+		return
+	}
+
+	signatureWidth := 0
+	for _, command := range commands {
+		if width := utilities.Width(command.Signature); width > signatureWidth && width <= helpSignatureCap {
+			signatureWidth = width
+		}
+	}
+
+	for _, command := range commands {
+		width := utilities.Width(command.Signature)
+
+		if width > helpSignatureCap {
+			fmt.Printf("  %s\n", utilities.Green(command.Signature))
+
+			budget := utilities.ContentWidth() - 6
+			for _, line := range utilities.Wrap(command.Summary, budget) {
+				fmt.Printf("      %s\n", utilities.Dim(line))
+			}
+
+			continue
+		}
+
+		padding := strings.Repeat(" ", signatureWidth-width)
+		budget := utilities.ContentWidth() - 6 - signatureWidth
+
+		if budget > 0 && utilities.Width(command.Summary) > budget {
+			fmt.Printf("  %s%s\n", utilities.Green(command.Signature), padding)
+
+			for _, line := range utilities.Wrap(command.Summary, budget+signatureWidth) {
+				fmt.Printf("      %s\n", utilities.Dim(line))
+			}
+
+			continue
+		}
+
+		fmt.Printf("  %s%s  %s\n",
+			utilities.Green(command.Signature), padding,
+			utilities.Dim(command.Summary))
+	}
+}
+
+// printExamples 输出示例段。
 func printExamples() {
 	groupHeading("示例", "可直接复制")
 
@@ -293,18 +306,19 @@ func printExamples() {
 		}
 	}
 
-	for _, example := range examples {
-		padding := strings.Repeat(" ", width-utilities.Width(example[0]))
+	compact := utilities.SizeNow() == utilities.SizeCompact
 
-		if !utilities.ColorEnabled() {
-			fmt.Printf("    $ %s%s  %s\n", example[0], padding, example[1])
+	for _, example := range examples {
+		if compact {
+			fmt.Printf("  %s %s\n", utilities.Cyan("$"), example[0])
+			fmt.Printf("      %s\n", utilities.Dim(example[1]))
 			continue
 		}
 
-		fmt.Printf("    %s$%s %s%s  %s%s%s\n",
-			constants.ColorCyan, constants.ColorReset,
-			example[0], padding,
-			constants.ColorDim, example[1], constants.ColorReset)
+		padding := strings.Repeat(" ", width-utilities.Width(example[0]))
+		fmt.Printf("  %s %s%s  %s\n",
+			utilities.Cyan("$"), example[0], padding,
+			utilities.Dim(example[1]))
 	}
 }
 
@@ -315,7 +329,7 @@ func printFooter() {
 	rows := [][2]string{
 		{constants.TOOL_NAME + " man scan", "完整手册（scan / onvif / rtsp / discover / cache / install）"},
 		{constants.TOOL_NAME + " help onvif", "单个命令的详细用法"},
-		{constants.TOOL_NAME + " cache path", "查看缓存、录像与抓拍目录"},
+		{constants.TOOL_NAME + " -v scan <target>", "逐步解释每一步的判定依据"},
 	}
 
 	width := 0
@@ -325,18 +339,17 @@ func printFooter() {
 		}
 	}
 
-	for _, row := range rows {
-		padding := strings.Repeat(" ", width-utilities.Width(row[0]))
+	compact := utilities.SizeNow() == utilities.SizeCompact
 
-		if !utilities.ColorEnabled() {
-			fmt.Printf("    %s%s  %s\n", row[0], padding, row[1])
+	for _, row := range rows {
+		if compact {
+			fmt.Printf("  %s\n", utilities.Green(row[0]))
+			fmt.Printf("      %s\n", utilities.Dim(row[1]))
 			continue
 		}
 
-		fmt.Printf("    %s%s%s%s  %s%s%s\n",
-			constants.ColorGreen, row[0], constants.ColorReset,
-			padding,
-			constants.ColorDim, row[1], constants.ColorReset)
+		padding := strings.Repeat(" ", width-utilities.Width(row[0]))
+		fmt.Printf("  %s%s  %s\n", utilities.Green(row[0]), padding, utilities.Dim(row[1]))
 	}
 
 	fmt.Println()
@@ -344,7 +357,7 @@ func printFooter() {
 
 // topicUsage 返回某命令的详细用法文本。
 func topicUsage(topic string) (string, bool) {
-	table := map[string]string{
+	usage, ok := map[string]string{
 		"scan":     scanUsage,
 		"install":  installUsage,
 		"discover": discoverUsage,
@@ -355,14 +368,12 @@ func topicUsage(topic string) (string, bool) {
 		"update":   updateUsage,
 		"man":      manUsage,
 		"help":     helpUsage,
-	}
-
-	usage, ok := table[topic]
+	}[topic]
 
 	return usage, ok
 }
 
-// HelpTopics 返回可查询帮助的命令名，供报错提示使用。
+// HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
 	topics := []string{"scan", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "help"}
 	sort.Strings(topics)
@@ -370,22 +381,7 @@ func HelpTopics() []string {
 	return topics
 }
 
-// terminalColumnBudget 返回分组标题可用的显示宽，未知时取 68。
-func terminalColumnBudget() int {
-	width := utilities.TerminalWidth()
-	if width <= 0 {
-		return 68
-	}
-
-	if width > 76 {
-		return 76
-	}
-
-	return width
-}
-
-// displayVersion 归一化展示用版本号：
-// 构建注入值可能是 "v0.1.0+dirty" 或 "dev"，统一成 "v0.1.0" / "dev"。
+// displayVersion 归一化展示用版本号：去掉构建后缀，保留 v 前缀。
 func displayVersion() string {
 	version := constants.EffectiveVersion()
 
@@ -395,8 +391,6 @@ func displayVersion() string {
 
 	version = strings.TrimPrefix(version, "v")
 
-	// 构建注入值与 git describe 的后缀形态都去掉：
-	// "v0.1.0+dirty"、"v0.1.0-dirty"、"v0.1.0-3-gabc1234" 一律归一成 "v0.1.0"。
 	for _, separator := range []string{"+", "-"} {
 		if index := strings.Index(version, separator); index >= 0 {
 			version = version[:index]
@@ -408,13 +402,4 @@ func displayVersion() string {
 	}
 
 	return "v" + version
-}
-
-// maxInt 是 math.Max 的整型替身，避免为一个比较引入 math。
-func maxInt(left int, right int) int {
-	if left > right {
-		return left
-	}
-
-	return right
 }
