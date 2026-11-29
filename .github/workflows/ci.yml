@@ -99,6 +99,31 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  docs:
+    name: docs build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: docs
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      # 与 pages.yml 相同的构建方式：CI 通过即代表 Pages 能构建成功。
+      - name: 类型检查与构建
+        env:
+          DOCS_BASE: /PwnCamera/
+        run: npm run build
+
   cross:
     name: cross-build
     runs-on: ubuntu-latest

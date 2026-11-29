@@ -105,6 +105,25 @@ make termux           # 交叉编译 Termux 产物
 
 ---
 
+## 文档站
+
+在线文档（Vue 3 + TypeScript 构建，静态部署在 GitHub Pages）：
+<https://ctkqiang.github.io/PwnCamera/>
+
+源码在 [`docs/`](docs/)，本地预览：
+
+```bash
+cd docs
+npm install
+npm run dev        # http://localhost:5173
+```
+
+文档站覆盖安装方式、命令参考、内部机制（ONVIF 认证链、RTSP 状态码判定、
+通道枚举假阳性防护、缓存原子写）、输出规范、平台矩阵与常见问题。
+推送到 `main` 且改动涉及 `docs/**` 时，`.github/workflows/pages.yml`
+会自动构建并发布；首次启用需在仓库 **Settings → Pages** 选择
+**GitHub Actions** 作为来源。
+
 ## 快速开始
 
 ```bash

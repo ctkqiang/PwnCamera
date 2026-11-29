@@ -1,6 +1,6 @@
 .PHONY: all build install clean tidy format test vet lint run \
 	help version discover scan onvif rtsp vendors cache man update \
-	termux install-termux cross-build compile ltrace
+	termux install-termux cross-build compile ltrace docs docs-build
 
 MAIN_PATH  := ./cmd/pwncamera
 BUILD_PATH := build
@@ -159,3 +159,14 @@ update:
 # 透传任意参数：make run ARGS="onvif info 192.168.1.10"
 run:
 	@$(RUN) $(ARGS)
+
+# ---------------------------------------------------------------- 文档站
+
+# 本地起 Vue 文档站的开发服务器（需要 node/npm）
+docs:
+	@cd docs && npm install --silent && npm run dev
+
+# 只构建静态产物，用于本地确认 GitHub Pages 能否发布
+docs-build:
+	@cd docs && npm ci --no-audit --no-fund --silent && npm run build
+	@printf "  $(C_GREEN)✓$(C_RESET) docs/dist 已生成（GitHub Pages 产物）\n"

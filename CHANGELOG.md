@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.4.0] — 中文文档站
+
+### 新增
+
+- **`docs/` 文档站**：Vue 3 + TypeScript + Vite，全中文，静态部署到 GitHub Pages。
+  包含落地页（hero + 终端输出演示）、能力矩阵、安装方式（go install / 预编译包 /
+  Termux / 源码）、快速开始、命令参考（scan / onvif / rtsp / 维护）、
+  内部机制（ONVIF 认证链、RTSP 状态码判定、通道哨兵、缓存原子写）、
+  输出规范（前缀语义、状态码、屏幕宽度断点）、平台矩阵、授权声明与 7 条 FAQ。
+- **`pages.yml`**：`docs/**` 变更时自动构建并发布 Pages；base 路径按仓库名自动推导，
+  fork 后无需改代码。
+- **CI `docs build` job**：PR 阶段即验证文档站类型检查与构建。
+
 ## [0.3.0] — 面向现场的 UI/UX
 
 ### 新增

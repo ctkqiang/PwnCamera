@@ -1,0 +1,79 @@
+name: Docs
+
+# 文档站构建与 GitHub Pages 发布。
+#
+# 只在 docs/ 或本工作流本身变化时触发，避免改 Go 代码也跑一遍 Node 构建。
+# 首次启用：仓库 Settings → Pages → Source 选择 "GitHub Actions"。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# 同一时间只跑一个发布任务；发布过程中不打断。
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 构建文档站
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: docs
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: docs/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci --no-audit --no-fund
+
+      - name: 类型检查与构建
+        # 项目站点路径是 /<仓库名>/；用仓库名自动推导 base，
+        # 这样 fork 出来的仓库也能直接部署，不需要改代码。
+        env:
+          DOCS_BASE: /${{ github.event.repository.name }}/
+        run: npm run build
+
+      - name: 检查产物
+        run: |
+          set -e
+          test -f dist/index.html
+          test -n "$(ls dist/assets/*.js)"
+          echo "产物大小："
+          du -sh dist
+          echo "--- dist 结构 ---"
+          find dist -maxdepth 2 -type f | sort
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs/dist
+
+  deploy:
+    name: 发布到 Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

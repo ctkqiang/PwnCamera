@@ -1,0 +1,456 @@
+// 文档站的全部文案与结构化数据。
+//
+// 为什么把内容抽成数据：页面组件只负责渲染，改文案不必碰 .vue；
+// 类型定义同时充当「内容契约」——漏字段会在 vue-tsc 阶段报错。
+
+export interface NavItem {
+  id: string
+  label: string
+}
+
+export type TerminalKind = 'cmd' | 'info' | 'ok' | 'warn' | 'err' | 'dim' | 'plain'
+
+export interface TerminalLine {
+  kind: TerminalKind
+  text: string
+}
+
+export interface Feature {
+  icon: string
+  title: string
+  body: string
+}
+
+export interface InstallMethod {
+  id: string
+  label: string
+  note: string
+  code: string
+  hint: string
+}
+
+export interface CommandRow {
+  command: string
+  desc: string
+}
+
+export interface CommandGroup {
+  id: string
+  title: string
+  note: string
+  rows: CommandRow[]
+}
+
+export interface InternalsCard {
+  tag: string
+  title: string
+  body: string
+  code?: string
+  points?: string[]
+}
+
+export interface StatusRow {
+  code: string
+  meaning: string
+  note: string
+}
+
+export interface PlatformRow {
+  os: string
+  targets: string
+  note: string
+}
+
+export interface FaqItem {
+  question: string
+  answer: string
+}
+
+export interface PrefixRow {
+  symbol: string
+  label: string
+  desc: string
+}
+
+export interface WidthRow {
+  range: string
+  behavior: string
+}
+
+export const repoUrl = 'https://github.com/ctkqiang/PwnCamera'
+
+export const navItems: NavItem[] = [
+  { id: 'install', label: '安装' },
+  { id: 'start', label: '快速开始' },
+  { id: 'commands', label: '命令' },
+  { id: 'internals', label: '原理' },
+  { id: 'output', label: '输出' },
+  { id: 'platforms', label: '平台' },
+  { id: 'faq', label: '常见问题' },
+]
+
+export const hero = {
+  eyebrow: 'ONVIF / RTSP · 摄像头安全评估',
+  name: 'pwncamera',
+  title: '把一台摄像头看透，只需要一条命令',
+  lead: '发现设备、验证凭据、枚举配置、提取流地址、通道枚举与拉流，全部收在一个命令行里。纯 Go 标准库实现，单文件二进制，macOS / Linux / Windows / FreeBSD / Termux 直接跑。',
+  badges: ['ONVIF', 'RTSP', 'WS-Discovery', 'Go 1.22+', '9 个平台', 'GPLv3'],
+  primaryCta: '立即安装',
+  secondaryCta: '查看命令',
+  meta: ['当前版本 v0.1.0', '466 条厂商档案', '零运行时依赖', '仅限授权测试'],
+}
+
+export const heroTerminal: TerminalLine[] = [
+  { kind: 'cmd', text: 'pwncamera scan 192.168.1.10 -v' },
+  { kind: 'info', text: '[*]  1/10 目标解析                   192.168.1.10' },
+  { kind: 'ok', text: '[+]  1/10 目标解析                   192.168.1.10  (43µs)' },
+  { kind: 'info', text: '[*]  6/10 ONVIF 认证                 端口 × 账号 × 口令' },
+  { kind: 'dim', text: '[.] 凭据来源：知识库弱口令表' },
+  { kind: 'ok', text: '[+]  6/10 ONVIF 认证                 admin:admin @ 8080  (3ms)' },
+  { kind: 'info', text: '[*]  7/10 ONVIF 枚举                 设备信息 · 账号 · 网络 · 流' },
+  { kind: 'ok', text: '[+]  7/10 ONVIF 枚举                 Hipcam · 2 条流  (5ms)' },
+  { kind: 'ok', text: '[+]  9/10 RTSP 凭据                  admin:admin @ /live  (1ms)' },
+  { kind: 'ok', text: '[+] 10/10 通道与拉流                 流可用  (18µs)' },
+  { kind: 'plain', text: '' },
+  { kind: 'plain', text: '│ 结果' },
+  { kind: 'plain', text: '  ONVIF : admin:admin @ 8080' },
+  { kind: 'plain', text: '  RTSP  : rtsp://admin:admin@192.168.1.10:554/live' },
+  { kind: 'plain', text: '  $ pwncamera rtsp record 192.168.1.10 --out auto' },
+]
+
+export const features: Feature[] = [
+  {
+    icon: '◎',
+    title: '零运行时依赖',
+    body: 'SOAP 信封、WS-Security、WS-Discovery、RTSP Digest 全部用标准库手写，厂商知识库编进二进制。只有录像、抓拍、预览才需要 ffmpeg 套件。',
+  },
+  {
+    icon: '⌘',
+    title: 'ONVIF 原生实现',
+    body: 'UsernameToken + PasswordDigest 认证、GetCapabilities 服务地址协商、组播发现与 scopes 解析，不依赖任何第三方 SOAP 库。',
+  },
+  {
+    icon: '≋',
+    title: 'RTSP 语义判定',
+    body: '用 DESCRIBE 而不是 OPTIONS：401 才是口令错，404 / 454 判定为「凭据有效、路径无效」，不会把路径问题误报成密码错误。',
+  },
+  {
+    icon: '☷',
+    title: '466 条厂商档案',
+    body: '内建厂商路径、横幅标记与出厂凭据。ONVIF 拿到的厂商名会自动收窄 RTSP 路径集合，组合数从数千降到几十。',
+  },
+  {
+    icon: '⌁',
+    title: '步骤化日志',
+    body: '十个固定编号步骤，每步给出结果与耗时；-v 展开端口优先级、凭据来源、组合规模等判定依据。跳过的步骤也占位，编号不漂移。',
+  },
+  {
+    icon: '▤',
+    title: '全尺寸排版',
+    body: '40 列竖屏到 200 列分屏都能读：窄屏改单列与堆叠表格，宽屏才展开双列。COLUMNS 可显式指定宽度。',
+  },
+  {
+    icon: '≡',
+    title: '缓存与复验',
+    body: '成功凭据写到 ~/.pwncamera/cache/<host>.yaml，临时文件 + rename 原子落盘、权限 0600；使用前重新验证，失效自动回退完整字典。',
+  },
+  {
+    icon: '↻',
+    title: '自更新与校验',
+    body: '按当前系统与架构匹配发布包，下载后校验 sha256 再原子替换；Windows 写 .new 由用户替换，避免覆盖运行中的程序。',
+  },
+]
+
+export const installMethods: InstallMethod[] = [
+  {
+    id: 'go',
+    label: 'go install（推荐）',
+    note: '需要 Go 1.22 及以上。装好后二进制在 $(go env GOPATH)/bin，确认该目录在 PATH 里。',
+    code: `go install github.com/ctkqiang/pwncamera@latest
+
+pwncamera version
+pwncamera help`,
+    hint: '仓库根入口与 cmd/pwncamera 入口都能装出 pwncamera。',
+  },
+  {
+    id: 'release',
+    label: '预编译包',
+    note: '在 Releases 页面按平台下载，解压后把可执行文件放进 PATH。每个版本附带 sha256 校验文件。',
+    code: `# 以 Linux x86_64 为例
+tar -xzf pwncamera_0.1.0_linux_amd64.tar.gz
+install -m 755 pwncamera /usr/local/bin/pwncamera
+
+pwncamera version`,
+    hint: '资产命名：pwncamera_<版本>_<系统>_<架构>.tar.gz（Windows 为 .zip）。',
+  },
+  {
+    id: 'termux',
+    label: 'Termux / Android',
+    note: 'Termux 里直接 go install；缺失 ping 时会自动跳过可达性检查，不影响探测。',
+    code: `pkg update && pkg install golang
+go install github.com/ctkqiang/pwncamera@latest
+
+pkg install ffmpeg          # 需要录像/抓拍时
+pwncamera discover wlan0`,
+    hint: '也能下载 android_arm64 发布包，chmod +x 后放进 $PREFIX/bin。',
+  },
+  {
+    id: 'source',
+    label: '源码构建',
+    note: '仓库自带 make 目标：构建、安装、交叉编译与 Termux 产物。',
+    code: `git clone https://github.com/ctkqiang/PwnCamera
+cd PwnCamera
+
+make build          # build/pwncamera
+make install        # 安装到 GOPATH/bin
+make termux         # 交叉编译 Termux 产物
+make cross-build    # 9 个目标`,
+    hint: 'make help 等价于 pwncamera help，也能 make scan TARGET=... 直通子命令。',
+  },
+]
+
+export const quickStart = [
+  {
+    title: '先看网段里有什么',
+    code: `pwncamera discover en0`,
+    desc: 'WS-Discovery 组播发现 ONVIF 设备，CTRL-C 停止；结果会写入缓存，后续扫描可复用厂商线索。',
+  },
+  {
+    title: '一次完整评估',
+    code: `pwncamera scan 192.168.1.10`,
+    desc: '默认流程：ONVIF 认证 → 设备枚举 → RTSP 端口 → 凭据爆破 → 通道枚举。全过程十个编号步骤。',
+  },
+  {
+    title: '已知账号时直接读设备',
+    code: `pwncamera onvif info 192.168.1.10 -ou admin -op admin`,
+    desc: '跳过口令字典，直接读设备信息、账号、网络、配置档与流地址。',
+  },
+  {
+    title: '找到流后录像',
+    code: `pwncamera scan 192.168.1.10 --record auto`,
+    desc: '自动命名落到 ~/.pwncamera/recordings；CTRL-C 会把 SIGINT 转发给 ffmpeg，保证 mp4 封装完整。',
+  },
+]
+
+export const commandGroups: CommandGroup[] = [
+  {
+    id: 'scan',
+    title: 'scan · 完整评估',
+    note: '认证 → 枚举 → 拉流一条龙，开关可单独关掉任一阶段',
+    rows: [
+      { command: 'scan <target>', desc: '完整评估（默认弱口令表）' },
+      { command: '-oP, --onvif-port <port>', desc: '只测指定 ONVIF 端口' },
+      { command: '-ou, --onvif-username <user>', desc: 'ONVIF 用户名或字典文件' },
+      { command: '-op, --onvif-password <pass>', desc: 'ONVIF 口令或字典文件' },
+      { command: '-P, --rtsp-port <port>', desc: '只测指定 RTSP 端口' },
+      { command: '-u, -p', desc: 'RTSP 用户名 / 口令（字面值或字典）' },
+      { command: '-cn, --connection-string <str>', desc: 'RTSP 连接串或字典文件' },
+      { command: '--vendor <厂商>', desc: '手工指定厂商，跳过横幅识别' },
+      { command: '--multi-channel', desc: '优先尝试通道路径' },
+      { command: '--record / --snapshot [file]', desc: '录像 / 抓拍，auto 表示自动命名' },
+      { command: '--threads <N> / --timeout <sec>', desc: '并发与流探测超时' },
+      { command: '-v, --verbose', desc: '展开每一步的判定依据' },
+      { command: '--skip-onvif / --skip-rtsp', desc: '跳过对应链路' },
+      { command: '--no-cache / --fresh', desc: '不读写缓存 / 忽略旧缓存' },
+      { command: '--protocol <tcp|udp>', desc: 'RTSP 传输协议（默认 tcp）' },
+      { command: '--no-video', desc: '不拉流，只做认证与枚举' },
+    ],
+  },
+  {
+    id: 'onvif',
+    title: 'onvif · 设备控制',
+    note: '单独动作，不做完整扫描；支持缓存复用',
+    rows: [
+      { command: 'onvif info <target>', desc: '设备画像 + 账号 + 网络 + 流地址' },
+      { command: 'onvif users / network', desc: '账号与网络配置' },
+      { command: 'onvif profiles / streams', desc: '配置档与 RTSP 流地址' },
+      { command: 'onvif snapshots / osd / logs', desc: '快照、OSD、系统日志' },
+      { command: 'onvif ptz <target>', desc: '读取当前 PTZ 位置' },
+      { command: 'onvif move <target> <dir,sec>', desc: 'PTZ 移动，如 right,2' },
+      { command: 'onvif deface <target> [msg]', desc: 'OSD 覆盖画面并保存还原档案' },
+      { command: 'onvif undeface <target>', desc: '从档案还原 OSD 文字' },
+      { command: 'onvif reboot / reset <target>', desc: '重启 / 恢复出厂（需确认）' },
+      { command: 'onvif shell <target>', desc: '交互式 ONVIF 会话' },
+    ],
+  },
+  {
+    id: 'rtsp',
+    title: 'rtsp · 协议动作',
+    note: '认证、通道与拉流',
+    rows: [
+      { command: 'rtsp banner <target>', desc: '读取 Server 横幅并反推厂商' },
+      { command: 'rtsp probe --url <url>', desc: '探测一条显式 URL' },
+      { command: 'rtsp brute <target>', desc: '只做凭据爆破，输出可用组合' },
+      { command: 'rtsp channels <target>', desc: '枚举 DVR / NVR 可用通道' },
+      { command: 'rtsp record <target> --out auto', desc: '录像到 mp4' },
+      { command: 'rtsp snapshot <target> --out auto', desc: '抓取单帧 JPEG' },
+      { command: 'rtsp play <target>', desc: 'ffplay 实时预览' },
+    ],
+  },
+  {
+    id: 'misc',
+    title: '维护',
+    note: '数据、手册与升级',
+    rows: [
+      { command: 'vendors [keyword]', desc: '列出内建厂商（466 家）' },
+      { command: 'cache list|show|clear|path', desc: '管理本机缓存' },
+      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/discover/cache/install）' },
+      { command: 'update [--check]', desc: '检查并升级到最新版本' },
+      { command: 'version', desc: '版本、平台与数据目录' },
+      { command: 'help [command]', desc: '总览或单命令用法' },
+    ],
+  },
+]
+
+export const internalsCards: InternalsCard[] = [
+  {
+    tag: 'ONVIF',
+    title: '认证链：先问时间，再问设备',
+    body: '存活探测用 GetSystemDateAndTime——规范允许未认证访问，因此 200 / 401 / 400 都能证明「这是 ONVIF 设备」。认证校验用 GetDeviceInformation，是开销最小的需认证调用。连接后 GetCapabilities 协商 media / ptz / imaging 的真实地址。',
+    code: `PasswordDigest = Base64(SHA1(nonce_raw || created || password))
+
+# nonce 在报文头里是 Base64，参与哈希的却是原始字节
+# created 形如 2026-11-29T10:02:12Z（UTC，秒级）`,
+    points: ['禁用 HTTP 长连接：部分固件复用连接会挂死', '自签证书直接跳过校验，目标是认证测试而非可信信道'],
+  },
+  {
+    tag: 'RTSP',
+    title: 'DESCRIBE 的状态码语义',
+    body: 'OPTIONS 在多数固件上不校验认证，无法区分口令对错；DESCRIBE 才会给出可靠的认证结论。404 / 454 被判为「凭据有效、路径无效」，于是继续换路径而不是判死。',
+    code: `200            -> 凭据有效 · 路径有效 · 可播
+401            -> 带 WWW-Authenticate 重发（Basic / Digest MD5）
+403            -> 凭据通过但无权限：凭据有效、流不可播
+404 / 454      -> 凭据有效、路径无效（继续换路径）
+其它 / 连接失败 -> 连得上但不通`,
+    points: ['仅实现 Digest MD5 + qop=auth：固件不实现 SHA-256 / auth-int', '只在「带凭据仍失败」时用 ffprobe 兜底，避免无谓进程开销'],
+  },
+  {
+    tag: '通道',
+    title: '通道枚举的假阳性防护',
+    body: '部分固件忽略通道标识符，对任意通道号都回 200。盲目枚举会把同一路流列成十几个「通道」。枚举前先发哨兵通道验证：若哨兵也可播，说明设备忽略标识号，会提示确认后再继续。',
+    code: `哨兵通道：1337 · 31337 · 65535
+
+≥2 个哨兵可播  -> 警告：设备可能忽略通道号
+≥2 个哨兵被拒  -> 确认支持通道枚举
+其余           -> 无法确认，按当前方式继续`,
+    points: ['从已验证路径提取 chID= / channel= / cam= / trackID= 模板', '枚举上界为初始通道 + 63，覆盖常见 4/8/16 路 DVR'],
+  },
+  {
+    tag: '缓存',
+    title: '原子落盘与复验',
+    body: '成功凭据写到目标文件；写入走「临时文件 + rename」，rename 在同一文件系统内是原子的，因此不会读到半截 YAML。文件权限 0600、目录 0750——缓存里是设备口令。',
+    code: `~/.pwncamera/
+├── cache/<host>.yaml      原子写入 · 0600
+├── recordings/            默认录像输出
+├── snapshots/             默认抓拍输出
+└── deface-<host>.json     OSD 还原档案
+
+PWNCAMERA_HOME 可整体改位置（Termux 可指向共享存储）`,
+    points: ['缓存命中前会重新验证，失效自动回退完整字典', '--fresh 忽略旧内容但写新结果；--no-cache 完全不碰磁盘'],
+  },
+]
+
+export const rtspStatusRows: StatusRow[] = [
+  { code: '200', meaning: '可播', note: '凭据与路径都正确' },
+  { code: '401', meaning: '需要认证', note: '带 WWW-Authenticate 挑战重发一次' },
+  { code: '403', meaning: '无权限', note: '凭据有效，该路径不可用' },
+  { code: '404 / 454', meaning: '路径不存在', note: '凭据有效，换路径继续' },
+  { code: '连接失败', meaning: '不通', note: '端口、网络或协议不匹配' },
+]
+
+export const prefixRows: PrefixRow[] = [
+  { symbol: '[*]', label: '进行中', desc: '步骤开始、过程信息' },
+  { symbol: '[+]', label: '成功', desc: '命中凭据、找到流、完成动作' },
+  { symbol: '[!]', label: '警告', desc: '继续执行但有风险或降级' },
+  { symbol: '[-]', label: '失败', desc: '该步骤明确失败' },
+  { symbol: '[~]', label: '跳过', desc: '被参数或前置条件跳过' },
+  { symbol: '[.]', label: '说明', desc: '仅 -v 模式：为什么这么做' },
+  { symbol: '[>]', label: '调试', desc: '仅 -v 模式：单次尝试明细' },
+]
+
+export const widthRows: WidthRow[] = [
+  { range: '小于 64 列', behavior: 'banner 收成一行；命令与用法改「标签一行、说明缩进换行」；表格改堆叠视图；步骤明细折行' },
+  { range: '64 – 99 列', behavior: '双列命令与表格，长描述在列内悬挂折行' },
+  { range: '100 列以上', behavior: '最宽松布局，banner 带完整右栏，分隔线封顶 76 列' },
+  { range: '宽度未知（管道）', behavior: '不裁剪、不折行、不打 banner，保证落盘数据完整' },
+]
+
+export const platforms: PlatformRow[] = [
+  { os: 'macOS', targets: 'darwin/amd64 · darwin/arm64', note: 'Apple Silicon 与 Intel 原生支持，ANSI 与窗口宽度自适应' },
+  { os: 'Linux', targets: 'amd64 · arm64 · armv7', note: '含 WSL；发行版与容器均可用' },
+  { os: 'Windows', targets: 'amd64 · arm64', note: '自动开启 VT 转义；升级时写 .new 由用户替换' },
+  { os: 'Termux / Android', targets: 'android/arm64', note: '无 ping 时自动跳过可达性检查；ffmpeg 用 pkg 安装' },
+  { os: 'FreeBSD', targets: 'freebsd/amd64', note: '纯 Go 静态构建' },
+]
+
+export const faqs: FaqItem[] = [
+  {
+    question: 'ONVIF 端口有响应，但认证一直失败？',
+    answer:
+      '端口响应只说明对端是 ONVIF 设备（GetSystemDateAndTime 允许匿名），不代表口令正确。先确认端口与账号：用 -oP 固定端口、-ou 单独给用户名，再逐步扩展。若设备要求 HTTPS，客户端会自动按 443/8443 判定协议。',
+  },
+  {
+    question: 'RTSP 返回 404，是不是口令错了？',
+    answer:
+      '不是。本工具把 404 / 454 判为「凭据有效、路径无效」，会继续尝试同厂商的其他路径。只有 401 才是凭据不通过。想看判定过程加 -v。',
+  },
+  {
+    question: 'discover 扫不到任何设备？',
+    answer:
+      'WS-Discovery 走组播 239.255.255.250:3702，不跨网段，也常被防火墙、VPN 或虚拟化网络拦截。确认网卡（pwncamera discover en0）与目标同网段；被拦时直接对已知 IP 用 scan 探测。',
+  },
+  {
+    question: 'Termux 上没有 ping / ffmpeg 怎么办？',
+    answer:
+      'ping 缺失时可达性检查自动跳过，不影响后续探测；想恢复 ICMP 检查装 iputils。ffmpeg 用 pkg install ffmpeg 安装，只在录像、抓拍、预览时需要。',
+  },
+  {
+    question: '彩色输出在管道里丢了 / 想强制上色？',
+    answer:
+      '非 TTY 或 NO_COLOR=1 时自动去色，落盘内容保持纯文本。需要管道里保留颜色（例如 | less -R）用 FORCE_COLOR=1；排版宽度可用 COLUMNS=72 固定，方便截图与 CI 日志。',
+  },
+  {
+    question: '升级会不会把工具弄坏？',
+    answer:
+      'update 先下载匹配平台的发布包，校验 sha256 通过后才替换；替换用同目录临时文件 + rename，是原子操作。Windows 无法覆盖运行中的 exe，会写出 pwncamera.exe.new 并提示手动改名。',
+  },
+  {
+    question: '能否对公网摄像头直接跑？',
+    answer:
+      '只在获得书面授权的目标上使用。认证尝试会留在设备与防火墙日志里，重置、重启、OSD 覆盖都会造成真实业务影响；未授权使用属于违法行为。',
+  },
+]
+
+export const securityNotes = [
+  '仅用于已获得书面授权的资产；未授权测试可能触犯法律。',
+  '认证尝试会写入设备日志与安全设备；控制并发与字典规模，避免造成可用性问题。',
+  'onvif reset 会清除网络与账号配置，设备可能从网段消失；onvif reboot 会中断录像与业务。',
+  'onvif deface 会改写 OSD 文本；工具会在 ~/.pwncamera 保存还原档案，但仍建议先确认 OSD 内容可恢复。',
+  '缓存文件包含明文设备口令，共享主机上及时清理：pwncamera cache clear。',
+]
+
+export const footer = {
+  tagline: '面向 ONVIF / RTSP 摄像头的授权安全评估工具',
+  license: 'GPLv3',
+  builtWith: '文档站使用 Vue 3 + TypeScript + Vite 构建，静态部署于 GitHub Pages。',
+  columns: [
+    {
+      title: '文档',
+      links: [
+        { label: '安装', href: '#install' },
+        { label: '快速开始', href: '#start' },
+        { label: '命令参考', href: '#commands' },
+        { label: '内部机制', href: '#internals' },
+      ],
+    },
+    {
+      title: '项目',
+      links: [
+        { label: '源码仓库', href: repoUrl },
+        { label: '版本发布', href: `${repoUrl}/releases` },
+        { label: '问题反馈', href: `${repoUrl}/issues` },
+        { label: '离线手册', href: '#output' },
+      ],
+    },
+  ],
+}
