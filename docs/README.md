@@ -5,7 +5,7 @@ Vue 3 + TypeScript + Vite 构建的静态文档站，部署在 GitHub Pages。
 
 ## 版权
 
-© 哪吒网络安全 · 仅限已授权目标使用。文档站源码与 pwncamera 项目同许可证（GPLv3）。
+© 2027 哪吒网络安全 · 仅限已授权目标使用。文档站源码与 pwncamera 项目同许可证（GPLv3）。
 
 ## 本地开发
 

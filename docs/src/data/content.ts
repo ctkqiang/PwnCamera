@@ -430,6 +430,9 @@ export const securityNotes = [
 ]
 
 export const footer = {
+  // 版权年份写死而不是取 new Date()：静态站的年份应随发布更新，
+  // 不该受访客本地时钟影响（时钟错乱的机器会显示成 1970 或别的年份）。
+  year: 2027,
   copyright: '哪吒网络安全',
   tagline: '面向 ONVIF / RTSP 摄像头的授权安全评估工具',
   license: 'GPLv3',

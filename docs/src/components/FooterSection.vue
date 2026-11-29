@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { footer, repoUrl } from '../data/content'
-
-const year = new Date().getFullYear()
 </script>
 
 <template>
@@ -15,7 +13,7 @@ const year = new Date().getFullYear()
         <p class="tagline">{{ footer.tagline }}</p>
 
         <p class="copyright">
-          © {{ year }} {{ footer.copyright }}
+          © {{ footer.year }} {{ footer.copyright }}
           <span class="sep">·</span>
           {{ footer.notice }}
         </p>
@@ -40,7 +38,7 @@ const year = new Date().getFullYear()
     </div>
 
     <div class="wrap footer-base">
-      <p>© {{ year }} {{ footer.copyright }} · {{ footer.license }}</p>
+      <p>© {{ footer.year }} {{ footer.copyright }} · {{ footer.license }}</p>
       <p>{{ footer.builtWith }}</p>
     </div>
   </footer>
