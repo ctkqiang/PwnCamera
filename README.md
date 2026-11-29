@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <code>ONVIF</code> · <code>RTSP</code> · <code>WS-Discovery</code> · Go 1.24+ · 单文件二进制
+  <code>ONVIF</code> · <code>RTSP</code> · <code>WS-Discovery</code> · Go 1.22+ · 单文件二进制
 </p>
 
 <p align="center">
