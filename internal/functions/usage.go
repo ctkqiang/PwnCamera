@@ -190,11 +190,33 @@ const manUsage = `用法: pwncamera man [页面]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / onvif / rtsp / discover / cache
+  scan / onvif / rtsp / discover / cache / install
 
 示例:
   $ pwncamera man
   $ pwncamera man scan`
+
+const installUsage = `用法: pwncamera update --check | pwncamera update
+      go install github.com/ctkqiang/pwncamera@latest
+
+安装
+  go install <module>@latest       安装/升级到最新版本
+  go install <module>/cmd/pwncamera@latest   同上（命令目录入口）
+  Releases 资产                      手动下载对应平台包
+
+升级
+  pwncamera update --check         只检查是否有新版本
+  pwncamera update                 下载 → 校验 sha256 → 原子替换
+
+平台
+  darwin/linux/windows/freebsd     直接可用
+  Termux(android/arm64)            无 ping 时自动跳可达性检查
+
+示例:
+  $ go install github.com/ctkqiang/pwncamera@latest
+  $ pwncamera update --check
+  $ pwncamera update
+  $ pwncamera man install`
 
 const helpUsage = `用法: pwncamera help [命令]
 

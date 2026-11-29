@@ -41,20 +41,18 @@ install:
 	@printf "  $(C_GREEN)✓$(C_RESET) installed %s ($(VERSION)) → $$(go env GOPATH)/bin\n" "$(APP_NAME)"
 
 # Termux / Android：GOOS=android 是 Termux 下 go build 的目标三元组。
-# 产物静态链接，可直接拷到 $PREFIX/bin 使用。
+# 只产 arm64：32 位 android/arm 需要 cgo 外部链接，与「零依赖静态二进制」
+# 的目标冲突；Termux 主流设备均为 aarch64。
 termux:
 	@mkdir -p $(BUILD_PATH)
-	@for arch in arm64 arm; do \
-		out="$(BUILD_PATH)/$(APP_NAME)-termux-$$arch"; \
-		CGO_ENABLED=0 GOOS=android GOARCH=$$arch \
-			go build -trimpath -ldflags "$(LDFLAGS)" -o "$$out" $(MAIN_PATH) || exit 1; \
-		printf "  $(C_CYAN)▸$(C_RESET) %s\n" "$$out"; \
-	done
+	@CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
+		go build -trimpath -ldflags "$(LDFLAGS)" \
+			-o "$(BUILD_PATH)/$(APP_NAME)-termux-arm64" $(MAIN_PATH)
+	@printf "  $(C_CYAN)▸$(C_RESET) %s\n" "$(BUILD_PATH)/$(APP_NAME)-termux-arm64"
 	@printf "  $(C_GREEN)✓$(C_RESET) termux 构建完成：拷到 \$$PREFIX/bin/$(APP_NAME)\n"
 
 install-termux: termux
-	@arch=$$(case $$(uname -m) in aarch64|arm64) echo arm64;; armv7l|armv8l) echo arm;; *) echo arm64;; esac); \
-	cp "$(BUILD_PATH)/$(APP_NAME)-termux-$$arch" "$$PREFIX/bin/$(APP_NAME)"; \
+	@cp "$(BUILD_PATH)/$(APP_NAME)-termux-arm64" "$$PREFIX/bin/$(APP_NAME)"; \
 	chmod 755 "$$PREFIX/bin/$(APP_NAME)"; \
 	printf "  $(C_GREEN)✓$(C_RESET) 已安装到 \$$PREFIX/bin/$(APP_NAME)\n"
 

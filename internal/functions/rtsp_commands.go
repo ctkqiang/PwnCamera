@@ -33,6 +33,11 @@ func Rtsp(arguments []string) error {
 		return nil
 	}
 
+	// 与 onvif 子命令一致：先校验动作名，避免拼错时白跑一次端口探测。
+	if !isKnownRtspAction(action) {
+		return fmt.Errorf("未知的 RTSP 动作: %s\n\n%s", action, rtspUsage)
+	}
+
 	options, positional, url, output, err := parseRtspOptions(arguments[1:])
 	if err != nil {
 		return err
@@ -174,6 +179,17 @@ func Rtsp(arguments []string) error {
 	default:
 		return fmt.Errorf("未知的 RTSP 动作: %s\n\n%s", action, rtspUsage)
 	}
+}
+
+// rtspActions 是支持的动作名集合。
+var rtspActions = map[string]bool{
+	"banner": true, "probe": true, "brute": true,
+	"channels": true, "record": true, "snapshot": true, "play": true,
+}
+
+// isKnownRtspAction 判断动作名是否受支持。
+func isKnownRtspAction(action string) bool {
+	return rtspActions[strings.ToLower(strings.TrimSpace(action))]
 }
 
 // parseRtspOptions 解析 rtsp 子命令参数，分离位置参数与专用开关。

@@ -27,6 +27,19 @@ func ColorEnabled() bool {
 	return stdoutIsTerminal()
 }
 
+// InteractiveOutput 判断是否值得输出装饰性内容（banner、规则线）。
+//
+// 与 ColorEnabled 的区别：NO_COLOR 只要求「不上色」，并不等于「不要
+// banner」。交互终端上即便关掉颜色也应打印纯文本 banner；只有输出被
+// 重定向到管道/文件时才整段省略，保持机器可读输出干净。
+func InteractiveOutput() bool {
+	if os.Getenv("FORCE_COLOR") != "" || os.Getenv("CLICOLOR_FORCE") != "" {
+		return true
+	}
+
+	return stdoutIsTerminal()
+}
+
 // Paint 给文本上色；colors 关闭时原样返回。
 //
 // 统一入口的价值：调用方不再手写 "\033[36m"+text+"\033[0m"，

@@ -31,6 +31,12 @@ func Onvif(arguments []string) error {
 		return nil
 	}
 
+	// 先校验动作名再认证：拼错的子命令不该对目标发起任何请求，
+	// 否则「敲错一个字母」也会在设备日志里留下一次认证尝试。
+	if !isKnownOnvifAction(action) {
+		return fmt.Errorf("未知的 ONVIF 动作: %s\n\n%s", action, onvifUsage)
+	}
+
 	rest := arguments[1:]
 
 	options, positional, err := parseOnvifOptions(rest)
@@ -174,6 +180,19 @@ func Onvif(arguments []string) error {
 	default:
 		return fmt.Errorf("未知的 ONVIF 动作: %s\n\n%s", action, onvifUsage)
 	}
+}
+
+// onvifActions 是支持的动作名集合，供参数校验与帮助共用。
+var onvifActions = map[string]bool{
+	"info": true, "users": true, "network": true, "profiles": true,
+	"streams": true, "snapshots": true, "osd": true, "logs": true,
+	"ptz": true, "reboot": true, "reset": true, "move": true,
+	"deface": true, "undeface": true, "shell": true,
+}
+
+// isKnownOnvifAction 判断动作名是否受支持。
+func isKnownOnvifAction(action string) bool {
+	return onvifActions[strings.ToLower(strings.TrimSpace(action))]
 }
 
 // parseOnvifOptions 解析 onvif 子命令的通用开关，返回选项与位置参数。

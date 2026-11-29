@@ -94,6 +94,7 @@ var helpGroups = []helpGroup{
 			{Signature: "cache list|show|clear|path", Summary: "查看/清理本机缓存", Usage: cacheUsage},
 			{Signature: "update [--check]", Summary: "检查并升级到最新版本", Usage: updateUsage},
 			{Signature: "man [page]", Summary: "离线手册", Usage: manUsage},
+			{Signature: "version", Summary: "版本、平台与数据目录", Usage: ""},
 			{Signature: "help [command]", Summary: "显示本帮助或指定命令的用法", Usage: ""},
 		},
 	},
@@ -110,9 +111,9 @@ var examples = [][2]string{
 
 // PrintBanner 输出启动 banner。main 在分发前调用一次。
 func PrintBanner() {
-	version := constants.EffectiveVersion()
+	version := displayVersion()
 
-	brand := constants.TOOL_NAME + "  v" + version + " · " + constants.CODENAME
+	brand := constants.TOOL_NAME + "  " + version + " · " + constants.CODENAME
 
 	right := []string{
 		brand,
@@ -205,19 +206,11 @@ func printOverview() {
 
 // printUsageLine 输出最上方的一行式用法。
 func printUsageLine() {
-	if utilities.ColorEnabled() {
-		fmt.Printf("%s用法%s  %s%s <命令> [参数]%s\n",
-			constants.ColorDim, constants.ColorReset,
-			constants.ColorBold, constants.TOOL_NAME, constants.ColorReset)
-		fmt.Printf("      %s直接给目标也可：%s%s 192.168.1.10%s %s（等价 scan）%s\n",
-			constants.ColorDim, constants.ColorReset,
-			constants.ColorDim, constants.TOOL_NAME,
-			constants.ColorDim, constants.ColorReset)
-		return
-	}
+	hint := constants.TOOL_NAME + " 192.168.1.10   （等价 scan）"
 
-	fmt.Printf("用法  %s <命令> [参数]\n", constants.TOOL_NAME)
-	fmt.Printf("      %s 192.168.1.10   （等价 scan）\n", constants.TOOL_NAME)
+	fmt.Printf("%s  %s <命令> [参数]\n",
+		utilities.Bold("用法"), constants.TOOL_NAME)
+	fmt.Printf("      %s\n", utilities.Dim(hint))
 }
 
 // groupHeading 输出带填充线的分组标题，例如：
@@ -315,7 +308,7 @@ func printFooter() {
 	groupHeading("更多", "")
 
 	rows := [][2]string{
-		{constants.TOOL_NAME + " man scan", "完整手册（scan / onvif / rtsp / discover / cache）"},
+		{constants.TOOL_NAME + " man scan", "完整手册（scan / onvif / rtsp / discover / cache / install）"},
 		{constants.TOOL_NAME + " help onvif", "单个命令的详细用法"},
 		{constants.TOOL_NAME + " cache path", "查看缓存、录像与抓拍目录"},
 	}
@@ -348,6 +341,7 @@ func printFooter() {
 func topicUsage(topic string) (string, bool) {
 	table := map[string]string{
 		"scan":     scanUsage,
+		"install":  installUsage,
 		"discover": discoverUsage,
 		"onvif":    onvifUsage,
 		"rtsp":     rtspUsage,
@@ -365,7 +359,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名，供报错提示使用。
 func HelpTopics() []string {
-	topics := []string{"scan", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "help"}
+	topics := []string{"scan", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "help"}
 	sort.Strings(topics)
 
 	return topics
@@ -383,6 +377,28 @@ func terminalColumnBudget() int {
 	}
 
 	return width
+}
+
+// displayVersion 归一化展示用版本号：
+// 构建注入值可能是 "v0.1.0+dirty" 或 "dev"，统一成 "v0.1.0" / "dev"。
+func displayVersion() string {
+	version := constants.EffectiveVersion()
+
+	if version == "" {
+		return "dev"
+	}
+
+	version = strings.TrimPrefix(version, "v")
+
+	if index := strings.Index(version, "+"); index >= 0 {
+		version = version[:index]
+	}
+
+	if version == "dev" || version == "" {
+		return "dev"
+	}
+
+	return "v" + version
 }
 
 // maxInt 是 math.Max 的整型替身，避免为一个比较引入 math。

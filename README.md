@@ -107,6 +107,8 @@ make termux           # 交叉编译 Termux 产物
 
 ```bash
 pwncamera help                         # 分组总览
+pwncamera help onvif                   # 单个子命令的完整用法
+pwncamera version                      # 版本 / 平台 / 数据目录
 pwncamera discover en0                 # 先看网段里有哪些摄像头
 pwncamera scan 192.168.1.10            # 完整评估：ONVIF → 枚举 → RTSP
 pwncamera scan 192.168.1.10 --record auto   # 找到流后直接录像
@@ -157,7 +159,7 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `vendors [关键词]` | 内建 RTSP 厂商清单（466 家） |
 | `cache list\|show\|clear\|path` | 查看/清理 `~/.pwncamera` 缓存 |
 | `update [--check]` | 下载对应平台发布包并原地升级 |
-| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `cache`） |
+| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `cache` / `install`） |
 | `version` | 版本、平台与数据目录 |
 | `help [命令]` | 总览或单命令用法 |
 
@@ -223,8 +225,12 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | Termux / Android | `android/arm64` | 无 ping 时自动跳可达性检查 |
 | FreeBSD | `freebsd/amd64` | 纯 Go 静态构建 |
 
-非 TTY 或 `NO_COLOR=1` 时自动关闭颜色；表格在窄终端里按列优先级裁剪，
-重定向到文件时保留完整列。
+显示行为：
+
+- 非 TTY（管道/重定向）不打印 banner、不带转义序列，适合脚本消费；
+- `NO_COLOR=1` 关闭颜色，交互终端上 banner 仍以纯文本显示；
+- `FORCE_COLOR=1` / `CLICOLOR_FORCE=1` 强制上色，便于 `| less -R` 或截图留档；
+- 窄终端按列优先级裁剪表格，重定向时保留完整列。
 
 ---
 
@@ -247,6 +253,8 @@ make vet         # go vet ./...
 make format      # go fmt ./...
 make cross-build # 9 个目标（含 android/arm64）
 make termux      # Termux 产物
+make lint        # vet + test
+./tests/cli_smoke.sh ./build/pwncamera   # 命令行行为冒烟
 ```
 
 测试覆盖：目标/端口校验、字典文件解析、连接串归一化、RTSP URL 与

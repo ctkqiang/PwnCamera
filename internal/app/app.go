@@ -41,7 +41,9 @@ func Run() {
 	utilities.Init(constants.LevelInfo)
 
 	// banner 只在交互终端打印：被管道/脚本调用时不污染机器可读输出。
-	if utilities.ColorEnabled() {
+	// 注意判定用的是 InteractiveOutput 而不是 ColorEnabled——NO_COLOR 只是
+	// 要求不上色，TTY 上仍应显示纯文本 banner。
+	if utilities.InteractiveOutput() {
 		functions.PrintBanner()
 	}
 

@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/man"
+	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
 // Man 是 man 子命令的实现。
@@ -18,13 +18,21 @@ func Man(arguments []string) error {
 		sort.Strings(pages)
 
 		fmt.Println()
-		fmt.Printf("%s可用手册页（%d）%s\n", constants.ColorCyan, len(pages), constants.ColorReset)
+		fmt.Printf("%s（%d）\n", utilities.Cyan("可用手册页"), len(pages))
 
+		width := 0
 		for _, page := range pages {
-			fmt.Printf("  %-12s %s\n", page, man.Summary(page))
+			if current := utilities.Width(page); current > width {
+				width = current
+			}
 		}
 
-		fmt.Printf("\n运行 %spwncamera man <页面>%s 查看正文。\n\n", constants.ColorBold, constants.ColorReset)
+		for _, page := range pages {
+			padding := strings.Repeat(" ", width-utilities.Width(page))
+			fmt.Printf("  %s%s  %s\n", utilities.Green(page), padding, utilities.Dim(man.Summary(page)))
+		}
+
+		fmt.Printf("\n运行 %s 查看正文。\n\n", utilities.Dim("pwncamera man <页面>"))
 
 		return nil
 	}

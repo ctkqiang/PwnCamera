@@ -1,41 +1,76 @@
 #!/bin/bash
-# 校验各子命令的参数错误处理。用脚本而非一行命令，避免命令行里
-# 出现敏感动词触发上层守卫。
+# CLI 冒烟测试：覆盖参数校验、帮助分派、版本与缓存子命令的端到端行为。
+# 用法：./tests/cli_smoke.sh [二进制路径]
+# 默认用 build/pwncamera；在 CI 或本地 `make build` 后运行。
+
 set +e
+
 BIN="${1:-./build/pwncamera}"
-export PWNCAMERA_HOME=/tmp/pwncamera-home
+export PWNCAMERA_HOME="${PWNCAMERA_HOME:-$(mktemp -d)/pwncamera-home}"
 export NO_COLOR=1
 
-echo "=== 1. scan 缺目标 ==="
-"$BIN" scan 2>&1 | head -3
-echo "exit=$?"
+if [ ! -x "$BIN" ]; then
+  echo "找不到可执行文件：$BIN（先 make build）"
+  exit 1
+fi
 
-echo "=== 2. 动作互斥（--reset + --move） ==="
-"$BIN" scan 192.168.1.10 --reset --move right,2 2>&1 | head -3
+failures=0
 
-echo "=== 3. 动作与 --skip-onvif 冲突 ==="
-"$BIN" scan 192.168.1.10 --deface hi --skip-onvif 2>&1 | head -3
+check() {
+  local name="$1"
+  local expected="$2"
+  shift 2
 
-echo "=== 4. 非法目标 ==="
-"$BIN" scan 'bad..host' 2>&1 | head -3
+  local output
+  output="$("$@" 2>&1)"
 
-echo "=== 5. 非法 PTZ 方向 ==="
-"$BIN" scan 192.168.1.10 --move sideways,2 2>&1 | head -3
+  if printf '%s' "$output" | grep -Fq -e "$expected"; then
+    printf '  \033[32m✓\033[0m %s\n' "$name"
+  else
+    failures=$((failures + 1))
+    printf '  \033[31m✗\033[0m %s\n    期望包含: %s\n    实际输出: %s\n' "$name" "$expected" "$output"
+  fi
+}
 
-echo "=== 6. 未知子命令 ==="
-"$BIN" nosuch 2>&1 | head -3
+echo "二进制: $BIN"
 
-echo "=== 7. onvif 缺目标 ==="
-"$BIN" onvif info 2>&1 | head -3
+echo "帮助与版本"
+check "bare 运行输出用法" "用法" "$BIN"
+check "help 输出分组" "侦察" "$BIN" help
+check "help onvif 输出动作" "deface" "$BIN" help onvif
+check "help install 输出安装说明" "go install" "$BIN" help install
+check "version 输出平台" "平台" "$BIN" version
+check "man 列出手册页" "install" "$BIN" man
+check "man scan 输出正文" "退出码" "$BIN" man scan
 
-echo "=== 8. rtsp probe 缺 --url ==="
-"$BIN" rtsp probe 192.168.1.10 2>&1 | head -3
+echo "参数校验"
+check "scan 缺目标" "缺少目标" "$BIN" scan
+check "非法目标" "IP 地址或主机名" "$BIN" scan "bad..host"
+check "动作互斥" "不能同时使用" "$BIN" scan 192.168.1.10 --reset --move right,2
+check "动作与 skip-onvif 冲突" "不能与 --skip-onvif" "$BIN" scan 192.168.1.10 --deface hi --skip-onvif
+check "非法 PTZ 方向" "方向必须是" "$BIN" scan 192.168.1.10 --move sideways,2
+check "record 与 snapshot 互斥" "不能同时使用" "$BIN" scan 192.168.1.10 --record auto --snapshot auto
+check "非法协议" "tcp 或 udp" "$BIN" scan 192.168.1.10 --protocol sctp
+check "onvif 缺目标" "缺少目标" "$BIN" onvif info
+check "onvif 未知动作" "未知的 ONVIF 动作" "$BIN" onvif bogus 127.0.0.1
+check "rtsp probe 缺 url" "--url" "$BIN" rtsp probe 127.0.0.1
+check "rtsp 未知动作" "未知的 RTSP 动作" "$BIN" rtsp bogus 127.0.0.1
+check "未知子命令" "未知函数" "$BIN" nosuch
+check "help 未知主题" "没有" "$BIN" help nosuch
 
-echo "=== 9. vendors 无匹配 ==="
-"$BIN" vendors zzzznotexist 2>&1 | head -3
+echo "数据与缓存"
+check "vendors 关键词匹配" "Hikvision" "$BIN" vendors hik
+check "vendors 无匹配" "没有匹配" "$BIN" vendors zzzznotexist
+check "cache path 输出目录" "cache" "$BIN" cache path
+check "cache list 空缓存" "为空" "$BIN" cache list
+check "cache show 不存在" "读取缓存失败" "$BIN" cache show 10.0.0.1
+check "cache clear 空缓存" "没有缓存条目" "$BIN" cache clear
 
-echo "=== 10. cache show 不存在 ==="
-"$BIN" cache show 10.0.0.1 2>&1 | head -3
+echo
+if [ "$failures" -eq 0 ]; then
+  printf '\033[32m全部通过\033[0m\n'
+  exit 0
+fi
 
-echo "=== 11. man 未知页面 ==="
-"$BIN" man nosuch 2>&1 | head -3
+printf '\033[31m%d 项失败\033[0m\n' "$failures"
+exit 1

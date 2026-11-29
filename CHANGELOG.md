@@ -36,6 +36,15 @@
 - `make cross-build` 扩展到 9 个目标（含 android/arm64、freebsd）；
   所有构建统一 `-trimpath` 并注入版本号。
 
+### 行为
+
+- `onvif` / `rtsp` 子命令先校验动作名再发起网络请求：拼错的子命令不再
+  在设备日志里留下一次认证尝试。
+- 新增 `man install` 手册页，覆盖 go install、预编译包、Termux、升级与
+  外部依赖。
+- `FORCE_COLOR` / `CLICOLOR_FORCE` 支持：管道里也能强制上色
+  （`pwncamera help | less -R`）。
+
 ### 修复
 
 - 解析错误曾被 help 分支吞掉（`pwncamera scan` 缺目标时静默退出 0）。

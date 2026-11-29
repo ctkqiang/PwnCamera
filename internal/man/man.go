@@ -12,6 +12,8 @@ import (
 //go:embed pages/*.md
 var pages embed.FS
 
+// 手册页清单在编译期由 embed 决定；这里不维护第二份列表，避免漏登记。
+
 // Page 返回指定页面的正文。
 func Page(name string) (string, bool) {
 	raw, err := pages.ReadFile("pages/" + name + ".md")
