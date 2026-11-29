@@ -1,0 +1,49 @@
+package utilities
+
+import (
+	"os"
+
+	"github.com/ctkqiang/pwncamera/internal/constants"
+)
+
+// 颜色开关。统一在这里判定，避免每个输出函数各查一次环境变量：
+//   - NO_COLOR（任意非空值）=> 关闭，符合 no-color.org 约定；
+//   - stdout 不是终端（管道/重定向/CI）=> 关闭，落盘内容不带转义序列。
+//
+// 注意这里只判断「能不能上色」，不判断「要不要打 banner」——两者
+// 的语义不同（banner 还取决于是否交互场景），调用方各自决策。
+func ColorEnabled() bool {
+	// NO_COLOR 是最强的显式关闭（no-color.org 约定）。
+	if os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+
+	// FORCE_COLOR / CLICOLOR_FORCE 用于「管道里也要颜色」的场景，
+	// 例如 `pwncamera help | less -R`，或 CI 里截屏留档。
+	if os.Getenv("FORCE_COLOR") != "" || os.Getenv("CLICOLOR_FORCE") != "" {
+		return true
+	}
+
+	return stdoutIsTerminal()
+}
+
+// Paint 给文本上色；colors 关闭时原样返回。
+//
+// 统一入口的价值：调用方不再手写 "\033[36m"+text+"\033[0m"，
+// 也就不会在 NO_COLOR 场景漏掉转义序列（这类泄漏会污染日志与管道输出）。
+func Paint(text string, color string) string {
+	if !ColorEnabled() || color == "" {
+		return text
+	}
+
+	return color + text + constants.ColorReset
+}
+
+// 语义化着色快捷方式。
+func Dim(text string) string     { return Paint(text, constants.ColorDim) }
+func Bold(text string) string    { return Paint(text, constants.ColorBold) }
+func Green(text string) string   { return Paint(text, constants.ColorGreen) }
+func Cyan(text string) string    { return Paint(text, constants.ColorCyan) }
+func Yellow(text string) string  { return Paint(text, constants.ColorYellow) }
+func Red(text string) string     { return Paint(text, constants.ColorRed) }
+func Magenta(text string) string { return Paint(text, constants.ColorMagenta) }

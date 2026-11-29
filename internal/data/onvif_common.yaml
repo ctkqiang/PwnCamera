@@ -1,0 +1,36 @@
+# Common ONVIF knowledge base
+# Used for detection and weak/default credential testing
+
+ports:
+  - 80
+  - 443
+  - 8000
+  - 8001
+  - 8080
+  - 8899
+  - 6688
+
+usernames:
+  - ""
+  - admin
+  - admintapo
+  - root
+  - user
+  - camera
+  - service
+  - default
+  - 888888
+  - 666666
+
+passwords:
+  - ""
+  - admin
+  - 12345
+  - 123456
+  - password
+  - root
+  - user
+  - 0000
+  - default
+  - 888888
+  - 666666

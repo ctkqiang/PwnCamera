@@ -1,0 +1,298 @@
+# pwncamera
+
+<p align="center">
+  <img src="assets/logo.png" alt="pwncamera" width="160">
+</p>
+
+<p align="center">
+  <code>ONVIF</code> · <code>RTSP</code> · <code>WS-Discovery</code> · Go 1.24+ · 单文件二进制
+</p>
+
+<p align="center">
+  <a href="https://github.com/ctkqiang/PwnCamera/actions/workflows/ci.yml"><img src="https://github.com/ctkqiang/PwnCamera/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ctkqiang/PwnCamera/releases"><img src="https://img.shields.io/github/v/release/ctkqiang/PwnCamera?color=red" alt="release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="license"></a>
+</p>
+
+`pwncamera` 是面向 **IP 摄像头（ONVIF / RTSP）** 的授权安全评估工具：
+发现设备、验证凭据、枚举配置、提取流地址、录像/抓拍，全部通过一个命令行完成。
+
+- **一个二进制**：Windows / macOS / Linux / FreeBSD / Termux 都可直接运行，无需 Python、无需 root。
+- **零运行时依赖**：ONVIF SOAP、WS-Discovery、RTSP Digest 全部用 Go 标准库实现；466 条厂商知识库编进二进制。
+- **面向脚本**：退出码区分「成功 / 失败 / 用户中止」，`NO_COLOR` 与非 TTY 自动输出纯文本。
+
+> ⚠️ 仅可用于你**拥有书面授权**的目标。认证尝试会留在设备与防火墙日志里；
+> `onvif reset` / `onvif reboot` / `onvif deface` 会造成真实业务影响。
+
+---
+
+## 安装
+
+### go install（推荐）
+
+```bash
+go install github.com/ctkqiang/pwncamera@latest
+pwncamera help
+```
+
+装指定版本或从源码目录：
+
+```bash
+go install github.com/ctkqiang/pwncamera@v0.1.2
+go install ./cmd/pwncamera        # 在仓库根目录
+```
+
+`go install` 会把二进制放到 `$(go env GOPATH)/bin`，确认该目录在 `PATH` 里即可。
+
+### 预编译二进制
+
+到 [Releases](https://github.com/ctkqiang/PwnCamera/releases) 下载对应平台的包，
+解压后把 `pwncamera` 放进 `PATH`：
+
+| 平台 | 资产名示例 |
+| --- | --- |
+| macOS (Apple Silicon) | `pwncamera_0.1.2_darwin_arm64.tar.gz` |
+| macOS (Intel) | `pwncamera_0.1.2_darwin_amd64.tar.gz` |
+| Linux x86_64 | `pwncamera_0.1.2_linux_amd64.tar.gz` |
+| Linux ARM64 | `pwncamera_0.1.2_linux_arm64.tar.gz` |
+| Windows | `pwncamera_0.1.2_windows_amd64.zip` |
+| Termux / Android | `pwncamera_0.1.2_android_arm64.tar.gz` |
+
+每个版本附带 `pwncamera_<版本>_checksums.txt`；`pwncamera update` 会用它校验下载内容。
+
+### Termux（Android）
+
+```bash
+pkg update && pkg install golang
+go install github.com/ctkqiang/pwncamera@latest
+
+# 需要录像 / 抓拍 / 预览时再装 ffmpeg
+pkg install ffmpeg
+
+pwncamera version
+pwncamera discover wlan0
+```
+
+Termux 说明：
+
+- 系统没有 `ping` 时（默认镜像不带，装在 `iputils` 里），可达性检查会自动跳过，
+  不影响探测；想恢复 ICMP 检查可 `pkg install iputils`。
+- 录像/抓拍默认写到 `~/.pwncamera/{recordings,snapshots}`；想放到共享存储可
+  `export PWNCAMERA_HOME=~/storage/shared/pwncamera`（先 `termux-setup-storage`）。
+- 也可直接下载 `android_arm64` 资产，`chmod +x` 后放进 `$PREFIX/bin`。
+
+### 从源码构建
+
+```bash
+git clone https://github.com/ctkqiang/PwnCamera
+cd PwnCamera
+make build            # build/pwncamera
+make install          # 安装到 GOPATH/bin
+make termux           # 交叉编译 Termux 产物
+```
+
+可选外部依赖（只在拉流相关动作时需要）：
+
+| 工具 | 用途 | 安装 |
+| --- | --- | --- |
+| `ffmpeg` | 录像、抓拍 | `brew install ffmpeg` / `apt install ffmpeg` / `pkg install ffmpeg` |
+| `ffplay` | 实时预览（`--legacy`） | 随 ffmpeg 套件 |
+| `ffprobe` | RTSP 兼容性兜底探测 | 随 ffmpeg 套件 |
+
+缺依赖时命令会明确报错并给出安装方式，不会静默降级。
+
+---
+
+## 快速开始
+
+```bash
+pwncamera help                         # 分组总览
+pwncamera discover en0                 # 先看网段里有哪些摄像头
+pwncamera scan 192.168.1.10            # 完整评估：ONVIF → 枚举 → RTSP
+pwncamera scan 192.168.1.10 --record auto   # 找到流后直接录像
+pwncamera onvif info 192.168.1.10 -ou admin -op admin
+pwncamera rtsp channels 192.168.1.10 --multi-channel
+```
+
+`pwncamera 192.168.1.10` 等价于 `pwncamera scan 192.168.1.10`。
+
+---
+
+## 命令一览
+
+### 侦察
+
+| 命令 | 说明 |
+| --- | --- |
+| `discover [网卡\|all]` | WS-Discovery 持续发现 ONVIF 设备，CTRL-C 停止 |
+| `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流 |
+
+### ONVIF
+
+| 命令 | 说明 |
+| --- | --- |
+| `onvif info <目标>` | 设备信息 + 账号 + 网络 + 配置档 + 流地址 |
+| `onvif users/network/profiles/streams/snapshots/osd/logs/ptz <目标>` | 单项枚举 |
+| `onvif reboot/reset <目标>` | 重启 / 恢复出厂（需确认） |
+| `onvif move <目标> <方向,秒>` | PTZ 移动，如 `right,2` |
+| `onvif deface <目标> [消息]` | OSD 覆盖画面，并保存还原档案 |
+| `onvif undeface <目标>` | 从档案还原 OSD |
+| `onvif shell <目标>` | 交互式 ONVIF 会话 |
+
+### RTSP
+
+| 命令 | 说明 |
+| --- | --- |
+| `rtsp banner <目标>` | 读取 Server 横幅并反推厂商 |
+| `rtsp probe --url <rtsp://...>` | 探测一条显式 URL |
+| `rtsp brute <目标>` | 只做凭据爆破，输出可用组合 |
+| `rtsp channels <目标>` | 枚举 DVR/NVR 可用通道 |
+| `rtsp record/snapshot <目标> --out auto` | 录像 / 抓拍 |
+| `rtsp play <目标>` | ffplay 实时预览 |
+
+### 数据与维护
+
+| 命令 | 说明 |
+| --- | --- |
+| `vendors [关键词]` | 内建 RTSP 厂商清单（466 家） |
+| `cache list\|show\|clear\|path` | 查看/清理 `~/.pwncamera` 缓存 |
+| `update [--check]` | 下载对应平台发布包并原地升级 |
+| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `cache`） |
+| `version` | 版本、平台与数据目录 |
+| `help [命令]` | 总览或单命令用法 |
+
+### scan 主要开关
+
+| 开关 | 说明 |
+| --- | --- |
+| `-oP, --onvif-port <端口>` | 只测指定 ONVIF 端口 |
+| `-ou, -op` | ONVIF 用户名 / 口令（字面值或字典文件） |
+| `-P, --rtsp-port <端口>` | 只测指定 RTSP 端口 |
+| `-u, -p` | RTSP 用户名 / 口令（字面值或字典文件） |
+| `-cn, --connection-string <串>` | RTSP 连接串或字典文件 |
+| `--vendor <厂商>` | 手工指定厂商，跳过横幅识别 |
+| `--multi-channel` | 优先尝试通道路径 |
+| `--record / --snapshot [文件名]` | 录像 / 抓拍，`auto` 自动命名 |
+| `--threads <N>` / `--timeout <秒>` | 并发与超时 |
+| `--no-cache` / `--fresh` | 缓存策略 |
+| `--skip-onvif` / `--skip-rtsp` | 跳过对应链路 |
+
+空字符串是合法凭据（表示匿名访问），直接省略该开关则不尝试空口令。
+
+---
+
+## 工作方式
+
+### ONVIF
+
+- 认证使用 WS-Security `UsernameToken` + `PasswordDigest`：
+  `Base64(SHA1(nonce_raw || created || password))`。`nonce` 在报文头里以 Base64
+  出现，参与哈希的却是原始字节——这一步错了设备会回一个空 Body 的 400。
+- 存活探测用 `GetSystemDateAndTime`（规范允许未认证访问），认证校验用
+  `GetDeviceInformation`（开销最小的需认证调用）。
+- `GetCapabilities` 协商 media/ptz/imaging 的真实地址，失败则回落默认路径。
+
+### RTSP
+
+- 用 `DESCRIBE` 而不是 `OPTIONS`：多数固件对 `OPTIONS` 不校验认证，无法区分口令对错。
+- 状态码语义：`200` 可播；`401` 带挑战重发；`404/454` 判定为**凭据有效但路径错**
+  （继续换路径有意义，不能判死）；其余为连得上但不通。
+- 仅实现 Digest `MD5` + `qop=auth`：摄像头固件不实现 SHA-256 / auth-int。
+
+### 通道枚举的假阳性防护
+
+部分固件忽略通道标识符，对任意通道号都回 200。枚举前先发哨兵通道
+（1337 / 31337 / 65535）：若哨兵也「可播」，说明设备忽略标识符，
+会提示确认后再继续，避免把同一路流重复列成多个通道。
+
+### 缓存
+
+`~/.pwncamera/cache/<host>.yaml`，写入用「临时文件 + rename」原子落盘，
+权限 `0600`（内容含设备口令）。使用前会重新验证，失效自动回退到完整流程。
+录像与抓拍默认落在 `~/.pwncamera/{recordings,snapshots}`。
+
+---
+
+## 跨平台
+
+| 平台 | 二进制 | 备注 |
+| --- | --- | --- |
+| macOS | `darwin/amd64`, `darwin/arm64` | 支持 ANSI、窗口宽度自适应 |
+| Linux | `linux/amd64`, `linux/arm64`, `linux/armv7` | 含 WSL |
+| Windows | `windows/amd64`, `windows/arm64` | 自动开启 VT 转义；升级时写 `.new` 由用户替换 |
+| Termux / Android | `android/arm64` | 无 ping 时自动跳可达性检查 |
+| FreeBSD | `freebsd/amd64` | 纯 Go 静态构建 |
+
+非 TTY 或 `NO_COLOR=1` 时自动关闭颜色；表格在窄终端里按列优先级裁剪，
+重定向到文件时保留完整列。
+
+---
+
+## 开发
+
+```bash
+make help                       # 与 pwncamera help 相同
+make discover IFACE=en0         # 直接跑子命令
+make scan TARGET=192.168.1.10 ARGS="--record auto"
+make onvif ACTION=info TARGET=192.168.1.10 ARGS="-ou admin -op admin"
+make rtsp ACTION=banner TARGET=192.168.1.10
+make vendors KEYWORD=hik
+make cache ACTION=list
+make run ARGS="rtsp probe --url rtsp://admin:admin@127.0.0.1:554/live"
+```
+
+```bash
+make test        # go test -race ./...
+make vet         # go vet ./...
+make format      # go fmt ./...
+make cross-build # 9 个目标（含 android/arm64）
+make termux      # Termux 产物
+```
+
+测试覆盖：目标/端口校验、字典文件解析、连接串归一化、RTSP URL 与
+Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识库完整性
+（466 厂商）、缓存往返与文件名清洗。`tests/cli_smoke.sh` 覆盖参数校验的
+端到端行为。
+
+### 目录结构
+
+```
+PwnCamera/
+├── main.go                     # go install <module> 的入口
+├── cmd/pwncamera/main.go       # go install <module>/cmd/pwncamera 的入口
+├── internal/
+│   ├── app/                    # 命令注册与启动（两个 main 共用）
+│   ├── constants/              # 版本注入、颜色、超时、ONVIF/RTSP 常量
+│   ├── model/                  # 数据结构（Target/ScanOptions/Cache/Rtsp/Onvif）
+│   ├── utilities/              # 分发、着色日志、表格/小节、进度、交互确认
+│   ├── functions/              # 每子命令一文件 + 编排层 + 帮助文本
+│   ├── network/
+│   │   ├── common/             # ICMP、TCP 存活、网卡枚举、依赖检查
+│   │   ├── onvif/              # SOAP 信封、WS-Security、WS-Discovery、枚举、动作
+│   │   └── rtsp/               # URL 解析、Basic/Digest、DESCRIBE、横幅
+│   ├── storage/                # 知识库解析、缓存、运行期路径、deface 档案
+│   ├── data/                   # 内嵌 YAML（厂商库、ONVIF 弱口令、MOTD）
+│   └── man/                    # 内嵌 Markdown 手册页
+├── tests/                      # 单元/端到端测试 + CLI 冒烟脚本
+├── .github/workflows/          # CI、Release、main 自动打标
+└── makefile
+```
+
+---
+
+## 发布流程
+
+- `main` 有提交 → `tag.yml` 计算下一个 patch 版本（`v0.1.0` 起步，逐次 +1），
+  打 tag 并直接调起 `release.yml`。提交信息带 `[skip release]` 可跳过。
+- 也可手工 `git push origin v0.1.2`，或在 Actions 页面 `workflow_dispatch`
+  指定 tag，同样走 `release.yml`。
+- `release.yml` 为 9 个目标构建静态二进制，打包为 `tar.gz`/`zip`，生成
+  `pwncamera_<版本>_checksums.txt`，然后创建 GitHub Release。
+- 用户端：`pwncamera update --check` 查新；`pwncamera update` 下载、校验、
+  原子替换。（Windows 会写出 `pwncamera.exe.new` 并提示手动替换。）
+
+---
+
+## License
+
+GPLv3 — 见 [LICENSE](LICENSE)。

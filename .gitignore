@@ -1,0 +1,19 @@
+# 构建产物
+build/
+
+# macOS
+.DS_Store
+
+# 日志与抓包产物
+*.log
+*.pcap
+
+# IDE
+.idea/
+.vscode/
+.trae/*
+
+# 运行期缓存（~/.pwncamera 在 HOME 下，此处仅防御误建）
+.pwncamera/
+*.mp4
+*.jpg

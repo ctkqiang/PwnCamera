@@ -1,0 +1,57 @@
+# Changelog
+
+## [0.2.0] — Termux 与发布流水线
+
+### 新增
+
+- **两种 `go install` 路径**：`go install github.com/ctkqiang/pwncamera@latest`
+  与 `go install .../cmd/pwncamera@latest` 都能得到 `pwncamera` 二进制；
+  注册与启动逻辑收敛到 `internal/app`。
+- **Termux 支持**：新增 `android/arm64` 构建目标与 `make termux` /
+  `make install-termux`；系统缺少 `ping` 时自动跳过可达性检查而不是报错。
+- **发布流水线**：`.github/workflows/` 下新增 CI（3 平台测试 + 9 目标交叉编译）、
+  Release（tag 触发，产出带校验和的 9 个平台包）与 Tag on main
+  （main 提交自动递增 patch tag 并调起 Release）。
+- **就地升级**：`pwncamera update` 从 Releases 下载匹配当前平台的包，
+  校验 sha256 后原子替换；Windows 退化为写 `.new` 文件。
+- **`pwncamera version`**：输出版本、代号、GOOS/GOARCH、Go 版本与数据目录。
+
+### UI
+
+- `help` 重排：分组标题带填充线、签名列按组对齐、示例与「更多」分区；
+  banner 只由入口打印一次（此前 `make help` / `go run ... help` 会打两遍）。
+- 新增 `Heading` / `Table` / `Rule` 输出原语；`vendors`、`cache list`、
+  `rtsp channels`、交互式 shell 的帮助改为表格，`cache show`、`onvif info`、
+  `scan` 的阶段输出改为分节标题。
+- 新增 `Paint/Dim/Bold/Green/Cyan` 等语义化着色函数：`NO_COLOR` 与非 TTY
+  场景不会漏出 ANSI 序列。
+- Windows 控制台：用 `GetConsoleMode` 判断 TTY 并开启 VT 转义，
+  `GetConsoleScreenBufferInfo` 取窗口宽度，表格与 banner 不再退化为纯文本。
+
+### Makefile
+
+- `make help` / `make discover` / `make scan TARGET=...` / `make onvif ACTION=...`
+  / `make rtsp ACTION=...` / `make vendors` / `make cache` / `make man` /
+  `make update` / `make run ARGS="..."` 等直通目标。
+- `make cross-build` 扩展到 9 个目标（含 android/arm64、freebsd）；
+  所有构建统一 `-trimpath` 并注入版本号。
+
+### 修复
+
+- 解析错误曾被 help 分支吞掉（`pwncamera scan` 缺目标时静默退出 0）。
+- Go `flag` 在首个位置参数处停止解析，导致 `scan <IP> --record auto`
+  的开关被忽略；改为先拆分开关与位置参数。
+- ONVIF 客户端禁用 HTTP 长连接：部分固件会挂死复用连接，表现为第二个
+  SOAP 调用永久无响应。
+- `discover` 失败时缺少退避，会以 CPU 速度刷屏；现在按 750ms/2s 退避，
+  同一失败原因只提示一次。
+- 移除入口处抢占 SIGINT 的兜底退出：录像需要把 SIGINT 转发给 ffmpeg，
+  才能写入完整的 moov atom。
+
+## [0.1.0] — 首个版本
+
+- ONVIF：发现、认证、设备信息/账号/网络/配置档/流地址/快照、重启、
+  恢复出厂、PTZ 移动、OSD 覆盖与还原、交互式 shell。
+- RTSP：端口发现、横幅识别、按厂商的凭据与路径组合、多通道枚举、
+  录像、抓拍、ffplay 预览、ffprobe 兜底。
+- 内建 466 条厂商知识库；目标缓存；离线手册；32 个测试用例。

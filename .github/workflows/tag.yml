@@ -1,0 +1,87 @@
+name: Tag on main
+
+# main 每次有实质提交就补一个 patch tag，并直接调起 Release 工作流。
+#
+# 为什么用 workflow_call 而不是「打 tag 让 push 事件再触发 Release」：
+# GitHub 不会为 GITHUB_TOKEN 产生的事件再启动工作流（防递归），所以
+# 打出来的 tag 不会自动触发 on.push.tags。改成在同一次运行里显式调用
+# 可复用的 release.yml，一条流水线就能同时完成「打标 + 出包 + 发布」。
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tag-on-main
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: 计算并创建 tag
+    runs-on: ubuntu-latest
+    # 带 [skip release] 的提交不自动发版（文档修订、CI 调整等）。
+    if: "!contains(github.event.head_commit.message, '[skip release]')"
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+      created: ${{ steps.next.outputs.created }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 计算下一个 patch 版本
+        id: next
+        run: |
+          set -e
+          git fetch --tags --force
+
+          latest="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          echo "最新 tag: ${latest:-（无）}"
+
+          if [ -z "$latest" ]; then
+            next="v0.1.0"
+          else
+            version="${latest#v}"
+            major="$(echo "$version" | cut -d. -f1)"
+            minor="$(echo "$version" | cut -d. -f2)"
+            patch="$(echo "$version" | cut -d. -f3)"
+
+            # 兼容 v1.2 这类短格式
+            major="${major:-0}"
+            minor="${minor:-0}"
+            patch="${patch:-0}"
+
+            next="v${major}.${minor}.$((patch + 1))"
+          fi
+
+          echo "下一个 tag: ${next}"
+
+          if git rev-parse -q --verify "refs/tags/${next}" > /dev/null; then
+            echo "tag 已存在，跳过"
+            echo "tag=${next}" >> "$GITHUB_OUTPUT"
+            echo "created=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "${next}" -m "release ${next}"
+          git push origin "${next}"
+
+          echo "tag=${next}" >> "$GITHUB_OUTPUT"
+          echo "created=true" >> "$GITHUB_OUTPUT"
+
+  release:
+    name: 发布 ${{ needs.bump.outputs.tag }}
+    needs: bump
+    if: needs.bump.outputs.created == 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.bump.outputs.tag }}
+    permissions:
+      contents: write
+    secrets: inherit

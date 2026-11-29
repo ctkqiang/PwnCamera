@@ -1,0 +1,209 @@
+// usage.go 集中所有子命令的帮助文本。
+//
+// 为什么集中：帮助文本是最常被浏览、也最容易和代码走偏的部分。
+// 放在一个文件里，改参数时能顺手看到「这里还有一处文档」，也让
+// `pwncamera help <command>` 与各命令的 -h 输出天然保持同一份内容。
+//
+// 排版约定（全文件统一）：
+//
+//	用法: 一行式签名
+//	空行
+//	分组名                     ← 两个空格缩进、无冒号
+//	  开关/参数 <占位>          描述（对齐到组内最长项）
+//	空行
+//	示例:
+//	  $ 可直接复制的命令
+package functions
+
+const scanUsage = `用法: pwncamera scan <target> [选项]
+      pwncamera <target>                 等价于 scan <target>
+
+目标
+  <target>                           IP 地址或主机名
+
+ONVIF
+  -oP, --onvif-port <port>         只测指定 ONVIF 端口
+  -ou, --onvif-username <user>     ONVIF 用户名或字典文件
+  -op, --onvif-password <pass>     ONVIF 口令或字典文件
+  --skip-onvif                     跳过 ONVIF 链路
+  --reboot                         重启设备（需确认）
+  --reset                          恢复出厂设置（破坏性）
+  --deface [消息]                  OSD 覆盖画面并保存还原档案
+  --undeface                       还原上次覆盖
+  --move <dir,sec>                 PTZ 移动，可重复（如 right,2）
+  --shell                          进入 ONVIF 交互式会话
+
+RTSP
+  -P, --rtsp-port <port>           只测指定 RTSP 端口
+  -u, --username <user>            RTSP 用户名或字典文件
+  -p, --password <pass>            RTSP 口令或字典文件
+  -cn, --connection-string <conn-str>    连接串或字典文件
+  --protocol <tcp|udp>             传输协议（默认 tcp）
+  --vendor <厂商>                  手工指定厂商，跳过横幅识别
+  --banner                         只抓横幅后退出
+  --multi-channel                  优先尝试通道路径
+  --record [文件名]                录像（auto = 自动命名）
+  --snapshot [文件名]              抓拍（auto = 自动命名）
+  --no-video                       不拉流
+  --legacy                         用 ffplay 预览
+
+运行
+  --timeout <sec>                   流探测超时（默认 10）
+  --threads <N>                    并发数（默认 1）
+  --no-cache                       不读不写缓存
+  --fresh                          忽略缓存但写入新结果
+  -srt, --skip-reachability        跳过可达性检查
+  -h, --help                       显示本帮助
+
+示例:
+  $ pwncamera scan 192.168.1.10
+  $ pwncamera scan 192.168.1.10 -ou admin -op admin
+  $ pwncamera scan 192.168.1.10 --record auto
+  $ pwncamera scan 192.168.1.10 --skip-onvif --vendor Hikvision -cn /Streaming/Channels/101`
+
+const discoverUsage = `用法: pwncamera discover [网卡|all] [--no-cache]
+
+参数
+  <网卡>                           在指定网卡上发现（如 en0 / eth0 / wlan0）
+  all                              轮换全部 IPv4 网卡
+  省略                             使用默认出口网卡
+  --no-cache                       发现结果不写入缓存
+
+说明:
+  持续发现直到 CTRL-C；已发现过的设备不重复打印。
+  组播（239.255.255.250:3702）被防火墙或 VPN 拦截时不会有结果，
+  此时可直接用 scan 对已知 IP 探测。
+
+示例:
+  $ pwncamera discover
+  $ pwncamera discover en0
+  $ pwncamera discover all`
+
+const onvifUsage = `用法: pwncamera onvif <action> <target> [选项]
+
+动作
+  info <target>                      设备信息 + 账号 + 网络 + 流地址
+  users <target>                     枚举设备账号与权限
+  network <target>                   主机名 / 网关 / DNS / NTP / 网卡
+  profiles <target>                  媒体配置档与分辨率
+  streams <target>                   提取 RTSP 流地址
+  snapshots <target>                 提取快照地址
+  osd <target>                       读取 OSD 条目
+  logs <target>                      读取系统日志
+  ptz <target>                       读取当前 PTZ 位置
+  reboot <target>                    重启设备（需确认）
+  reset <target>                     恢复出厂设置（破坏性）
+  move <target> <dir,sec>            PTZ 移动，方向 left/right/up/down
+  deface <target> [消息]             OSD 覆盖画面
+  undeface <target>                  从档案还原 OSD
+  shell <target>                     交互式 ONVIF 会话
+
+选项
+  -oP, --onvif-port <port>         只测指定端口
+  -ou, --onvif-username <user>     用户名或字典文件
+  -op, --onvif-password <pass>     口令或字典文件
+  --threads <N>                    并发数（默认 1）
+  --no-cache                       不复用也不写入缓存
+
+示例:
+  $ pwncamera onvif info 192.168.1.10 -ou admin -op admin
+  $ pwncamera onvif streams 192.168.1.10
+  $ pwncamera onvif move 192.168.1.10 right,2
+  $ pwncamera onvif deface 192.168.1.10 "AUTHORIZED TEST"`
+
+const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
+
+动作
+  banner <target>                    读取 Server 横幅并反推厂商
+  probe --url <rtsp://...>         探测一条显式 URL（目标可省略）
+  brute <target>                     只做凭据爆破，输出可用组合
+  channels <target>                  枚举 DVR/NVR 可用通道
+  record <target> --out <文件>       录像（auto = 自动命名）
+  snapshot <target> --out <文件>     抓拍（auto = 自动命名）
+  play <target>                      ffplay 实时预览
+
+选项
+  -P, --rtsp-port <port>           只测指定端口
+  -u, --username <user>            用户名或字典文件
+  -p, --password <pass>            口令或字典文件
+  -cn, --connection-string <conn-str>    连接串或字典文件
+  --vendor <厂商>                  手工指定厂商
+  --protocol <tcp|udp>             传输协议（默认 tcp）
+  --threads <N>                    并发数（默认 1）
+  --timeout <sec>                   流探测超时（默认 10）
+  --multi-channel                  优先尝试通道路径
+  --url <rtsp://...>               probe 动作必填
+  --out <文件>                     record / snapshot 输出路径
+  --no-cache                       不复用也不写入缓存
+
+示例:
+  $ pwncamera rtsp banner 192.168.1.10
+  $ pwncamera rtsp probe --url 'rtsp://admin:admin@192.168.1.10:554/live'
+  $ pwncamera rtsp channels 192.168.1.10 --multi-channel
+  $ pwncamera rtsp record 192.168.1.10 --out auto`
+
+const vendorsUsage = `用法: pwncamera vendors [关键词]
+
+参数
+  [关键词]                         只列出名称包含该子串的厂商（大小写不敏感）
+
+示例:
+  $ pwncamera vendors
+  $ pwncamera vendors hik
+  $ pwncamera vendors dahua`
+
+const cacheUsage = `用法: pwncamera cache <action>
+
+动作
+  list                             列出全部缓存目标（不含口令）
+  show <target>                      显示单目标内容（口令以 * 遮蔽）
+  clear                            清空全部缓存并清理 deface 档案（需确认）
+  path                             打印缓存目录路径
+
+说明:
+  缓存位于 ~/.pwncamera/cache/<host>.yaml，权限 0600。
+  录像与抓拍默认落在 ~/.pwncamera/{recordings,snapshots}。
+  设置环境变量 PWNCAMERA_HOME 可整体改到别的目录。
+
+示例:
+  $ pwncamera cache list
+  $ pwncamera cache show 192.168.1.10
+  $ pwncamera cache clear`
+
+const updateUsage = `用法: pwncamera update [--check]
+
+参数
+  --check                          只检查是否有新版本，不下载
+
+说明:
+  从 GitHub Releases 下载与当前系统/架构匹配的二进制并原地替换；
+  Termux 上会匹配 android/arm64 资产。也可用
+  go install github.com/ctkqiang/pwncamera@latest 安装。
+
+示例:
+  $ pwncamera update --check
+  $ pwncamera update`
+
+const manUsage = `用法: pwncamera man [页面]
+
+参数
+  [页面]                           页面名；省略时列出全部页面
+
+可用页面:
+  scan / onvif / rtsp / discover / cache
+
+示例:
+  $ pwncamera man
+  $ pwncamera man scan`
+
+const helpUsage = `用法: pwncamera help [命令]
+
+参数
+  [命令]                           命令名；省略时显示分组总览
+
+可用命令:
+  scan / discover / onvif / rtsp / vendors / cache / update / man
+
+示例:
+  $ pwncamera help
+  $ pwncamera help onvif`
