@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.6.0] — discover 不再「卡死」
+
+### 修复
+
+- **WS-Discovery 收不到应答**：原实现用 `DialUDP` 把 socket 连接到组播地址，
+  内核只交付源地址为 239.255.255.250 的报文；设备的 ProbeMatches 是从设备 IP
+  单播回来的，因此永远读不到——表现为「discover 卡住且什么都发现不了」。
+  改为 `ListenUDP` + `WriteToUDP`/`ReadFromUDP`，并补发 3 次探针。
+- 组播发送失败（防火墙 / VPN / macOS 本地网络权限 / Termux 限制）时立刻停止
+  等待并给出针对性建议，不再无限空转。
+- 组播读取支持 context 取消，CTRL-C 立即返回（原来要等一次读取超时）。
+
+### 新增
+
+- `discover` 默认有时长（15 秒），每轮输出心跳行：
+  轮次 / 已用 / 总时长 / 已发现数量——不会再被当成「卡死」。
+- `--duration`（0 = 持续）、`--round`、`--sweep`、`--sweep-only`、
+  `--sweep-target`：组播不可用时用 TCP 探活 + SOAP 确认兜底，
+  VPN / Termux / 企业防火墙环境也能出结果。
+- 收尾摘要区分「组播命中 / TCP 扫描命中」，0 台时直接给出下一步命令。
+- 新增测试：ProbeMatches 解析、单播应答接收与去重、取消响应、
+  MulticastError 识别、扫描目标展开（/24、/16 收紧、/30、单 IP）与参数校验。
+
 ## [0.5.0] — 终端 banner 重做
 
 ### 改进

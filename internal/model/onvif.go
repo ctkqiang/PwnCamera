@@ -89,6 +89,10 @@ type DiscoveryDevice struct {
 	Scopes             []string
 	XAddrs             []string
 	DiscoveryInterface string
+	// SourceAddress 是应答报文的源 IP。WS-Discovery 的 XAddr 偶尔会写
+	// 设备自己认为的地址（NAT/多网口场景下与真实源不一致），保留源 IP
+	// 便于排障。
+	SourceAddress string
 }
 
 // OnvifScopeInfo 是从 scopes 提取出的可读信息。

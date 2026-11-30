@@ -1,8 +1,12 @@
-// discover.go 实现 `pwncamera discover`：WS-Discovery 持续扫描。
+// discover.go 实现 `pwncamera discover`：ONVIF 设备发现。
 //
-// 与 scan 分开的原因：发现不需要凭据，也不碰 RTSP，是「先看这片网段
-// 有什么」的独立动作；混进 scan 会让「只想知道现场有多少摄像头」
-// 变成一次完整评估。
+// 设计目标是「永远让人看得出它在干活」：
+//   - 默认有明确时长（30 秒），不再无限等待；
+//   - 每轮输出心跳行（轮次 / 已用时间 / 剩余时间 / 已发现数量）；
+//   - 组播被系统拦掉时立刻停止等待并给出可执行的下一步；
+//   - 提供 TCP 扫描兜底（--sweep），在 VPN / Termux / 开了防火墙的机器上仍能出结果。
+//
+// 这些改进来自现场反馈：组播发不出去时，旧实现会静默循环，看起来就是「卡死」。
 package functions
 
 import (
@@ -23,32 +27,29 @@ import (
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
+const (
+	// defaultDiscoverDuration 是默认发现总时长。0 表示持续到 CTRL-C。
+	defaultDiscoverDuration = 15 * time.Second
+	// defaultDiscoverRound 是单轮组播监听窗口。
+	defaultDiscoverRound = time.Duration(constants.ONVIF_DISCOVERY_TIMEOUT) * time.Second
+)
+
+// discoverOptions 是 discover 子命令的运行参数。
+type discoverOptions struct {
+	Interface   string
+	Duration    time.Duration
+	Round       time.Duration
+	NoCache     bool
+	Sweep       bool
+	SweepOnly   bool
+	SweepTarget string
+}
+
 // Discover 是 discover 子命令的实现。
 func Discover(arguments []string) error {
-	interfaceName := ""
-	noCache := false
-
-	verbose := false
-
-	positional := make([]string, 0, 2)
-	for _, argument := range arguments {
-		switch {
-		case argument == "--no-cache":
-			noCache = true
-		case argument == "--verbose" || argument == "-v":
-			verbose = true
-		case argument == "-h" || argument == "--help":
-			printUsage(discoverUsage)
-			return nil
-		default:
-			positional = append(positional, argument)
-		}
-	}
-
-	utilities.SetVerbose(verbose)
-
-	if len(positional) > 0 {
-		interfaceName = positional[0]
+	options, err := parseDiscoverOptions(arguments)
+	if err != nil {
+		return err
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -64,12 +65,12 @@ func Discover(arguments []string) error {
 		cancel()
 	}()
 
-	if err := runDiscovery(ctx, interfaceName, noCache); err != nil {
+	if runError := runDiscovery(ctx, options); runError != nil {
 		if ctx.Err() != nil {
 			return utilities.ErrInterrupted
 		}
 
-		return err
+		return runError
 	}
 
 	if ctx.Err() != nil {
@@ -79,35 +80,226 @@ func Discover(arguments []string) error {
 	return nil
 }
 
-// runDiscovery 是发现主循环。
-func runDiscovery(ctx context.Context, interfaceName string, noCache bool) error {
-	allInterfaces := strings.EqualFold(interfaceName, "all")
+// parseDiscoverOptions 解析参数。
+func parseDiscoverOptions(arguments []string) (discoverOptions, error) {
+	options := discoverOptions{
+		Duration: defaultDiscoverDuration,
+		Round:    defaultDiscoverRound,
+	}
 
-	var selections []common.InterfaceSelection
+	flagSet := NewFlagSet("discover")
 
+	duration := flagSet.Int("duration", int(defaultDiscoverDuration/time.Second),
+		"发现总时长（秒，0 = 持续到 CTRL-C）")
+	round := flagSet.Int("round", int(defaultDiscoverRound/time.Second),
+		"单轮组播监听窗口（秒）")
+	flagSet.BoolVar(&options.NoCache, "no-cache", false, "不写入缓存")
+	flagSet.BoolVar(&options.Sweep, "sweep", false,
+		"组播之外追加 TCP 扫描（VPN / Termux / 防火墙环境）")
+	flagSet.BoolVar(&options.SweepOnly, "sweep-only", false, "跳过组播，只做 TCP 扫描")
+	flagSet.StringVar(&options.SweepTarget, "sweep-target", "",
+		"TCP 扫描目标（CIDR 或单个 IP），默认取网卡所在 /24")
+
+	verbose := flagSet.Bool("verbose", false, "输出判定依据")
+	flagSet.BoolVar(verbose, "v", false, "输出判定依据（简写）")
+
+	flags, positional := SplitArguments(arguments, map[string]bool{
+		"--duration": true, "--round": true, "--sweep-target": true,
+	})
+
+	done, err := ParseFlagSet(flagSet, flags, discoverUsage)
+	if done {
+		return options, err
+	}
+
+	if err != nil {
+		return options, err
+	}
+
+	if len(positional) > 1 {
+		return options, fmt.Errorf("只接受一个网卡参数，收到 %d 个：%s",
+			len(positional), strings.Join(positional, " "))
+	}
+
+	if len(positional) == 1 {
+		options.Interface = positional[0]
+	}
+
+	utilities.SetVerbose(*verbose)
+
+	if *duration < 0 {
+		return options, errors.New("--duration 不能为负（0 表示持续到 CTRL-C）")
+	}
+
+	if *round < 1 {
+		return options, errors.New("--round 至少 1 秒")
+	}
+
+	options.Duration = time.Duration(*duration) * time.Second
+	options.Round = time.Duration(*round) * time.Second
+
+	return options, nil
+}
+
+// runDiscovery 是发现主流程：先组播，再按需 TCP 扫描兜底。
+func runDiscovery(ctx context.Context, options discoverOptions) error {
+	selections, err := resolveDiscoveryInterfaces(options.Interface)
+	if err != nil {
+		return err
+	}
+
+	utilities.Heading("发现", constants.TOOL_NAME)
+
+	durationLabel := "持续到 CTRL-C"
+	if options.Duration > 0 {
+		durationLabel = utilities.FormatDuration(options.Duration)
+	}
+
+	utilities.Block([]utilities.KeyValue{
+		{Key: "网卡", Value: describeSelections(selections)},
+		{Key: "总时长", Value: durationLabel},
+		{Key: "单轮窗口", Value: utilities.FormatDuration(options.Round)},
+		{Key: "组播目标", Value: constants.ONVIF_DISCOVERY_ADDR},
+	}, 2)
+
+	started := time.Now()
+
+	seen := make(map[string]bool, 8)
+	found := discoverCounts{}
+
+	// TCP 扫描先跑：开启 --sweep 时用户要的是「确定结果」，
+	// 组播只是补充手段，不该让确定能出结果的动作排在后面等。
+	if options.Sweep || options.SweepOnly {
+		if sweepError := runSweep(ctx, options, selections, seen, &found); sweepError != nil {
+			utilities.Warn("TCP 扫描未完成: %v", sweepError)
+
+			return sweepError
+		}
+
+		if options.SweepOnly {
+			return reportDiscoverySummary(found, seen, started, options, ctx.Err() != nil)
+		}
+	}
+
+	// 组播阶段使用「总时长」作为预算；已消耗的扫描时间会自然压缩剩余窗口。
+	utilities.Info("开始监听 WS-Discovery 组播应答（每轮 %s）", utilities.FormatDuration(options.Round))
+	utilities.Note("组播不跨网段；被防火墙 / VPN / Termux 限制时用 --sweep 走 TCP 扫描")
+
+	blocked := runMulticastRounds(ctx, options, selections, seen, &found, started)
+
+	if blocked && !options.Sweep && ctx.Err() == nil {
+		printMulticastDiagnosis(selections)
+	}
+
+	return reportDiscoverySummary(found, seen, started, options, ctx.Err() != nil)
+}
+
+// discoverCounts 记录不同来源的命中数。
+type discoverCounts struct {
+	Multicast int
+	Sweep     int
+}
+
+// runMulticastRounds 执行组播轮次，返回「组播是否被系统拦掉」。
+func runMulticastRounds(
+	ctx context.Context,
+	options discoverOptions,
+	selections []common.InterfaceSelection,
+	seen map[string]bool,
+	found *discoverCounts,
+	started time.Time,
+) bool {
+	deadline := started.Add(options.Duration)
+
+	blocked := false
+	pass := 0
+	lastErrorKey := ""
+
+	for {
+		if options.Duration > 0 && !time.Now().Before(deadline) {
+			break
+		}
+
+		select {
+		case <-ctx.Done():
+			return blocked
+		default:
+		}
+
+		pass++
+
+		for index, selection := range selections {
+			if options.Duration > 0 && !time.Now().Before(deadline) {
+				break
+			}
+
+			// 心跳行：即使组播一个回应都没有，也能看出「还在等」。
+			utilities.Info("第 %d 轮 [%d/%d] · %s · 已用 %s/%s · 已发现 %d 台",
+				pass, index+1, len(selections),
+				displayInterface(selection),
+				utilities.FormatDuration(time.Since(started)),
+				durationLabel(options.Duration),
+				len(seen))
+
+			devices, err := onvif.Discover(ctx, selection.IPv4, options.Round)
+			if err != nil {
+				key := stableErrorKey(err)
+
+				var multicastError *onvif.MulticastError
+				if errors.As(err, &multicastError) {
+					blocked = true
+
+					if key != lastErrorKey {
+						utilities.Warn("组播探针发不出去: %v", multicastError.Err)
+						lastErrorKey = key
+					}
+
+					// 发送链路已经断了，继续空转只会让人以为卡死。
+					return blocked
+				}
+
+				if key != lastErrorKey {
+					utilities.Warn("本轮发现失败: %v", err)
+					lastErrorKey = key
+				}
+
+				continue
+			}
+
+			for _, device := range devices {
+				key := fmt.Sprintf("%s|%d", device.Host, device.Port)
+				if seen[key] {
+					continue
+				}
+
+				seen[key] = true
+				found.Multicast++
+				device.DiscoveryInterface = selection.Name
+
+				utilities.Success("组播发现 ONVIF 设备: %s:%d", device.Host, device.Port)
+				printDiscoveredDevice(device, "WS-Discovery 组播")
+				saveDiscovery(device, options.NoCache)
+			}
+		}
+	}
+
+	return blocked
+}
+
+// resolveDiscoveryInterfaces 解析网卡参数。
+func resolveDiscoveryInterfaces(interfaceName string) ([]common.InterfaceSelection, error) {
 	switch {
-	case allInterfaces:
+	case strings.EqualFold(interfaceName, "all"):
 		listed, err := common.ListDiscoveryInterfaces()
 		if err != nil {
-			return fmt.Errorf("枚举网卡失败: %w", err)
+			return nil, fmt.Errorf("枚举网卡失败: %w", err)
 		}
 
 		if len(listed) == 0 {
-			return errors.New("没有可用的 IPv4 网卡")
+			return nil, errors.New("没有可用的 IPv4 网卡（检查是否联网 / 是否只有回环）")
 		}
 
-		selections = listed
-
-		pairs := make([]utilities.KeyValue, 0, len(listed))
-		for _, selection := range listed {
-			pairs = append(pairs, utilities.KeyValue{
-				Key:   selection.Name,
-				Value: common.FormatInterfaceSubnet(selection),
-			})
-		}
-
-		utilities.Info("将轮换以下网卡进行发现:")
-		utilities.Block(pairs, 3)
+		return listed, nil
 
 	case interfaceName == "":
 		selection := common.GetDefaultInterface()
@@ -115,135 +307,118 @@ func runDiscovery(ctx context.Context, interfaceName string, noCache bool) error
 		if selection.Name != "" {
 			utilities.Warn("未指定网卡，使用默认出口 %s（%s）",
 				selection.Name, common.FormatInterfaceSubnet(selection))
+		} else if selection.IPv4 != "" {
+			utilities.Warn("未指定网卡，使用默认地址 %s", selection.IPv4)
 		} else {
 			utilities.Warn("未指定网卡，交给系统自动选择")
+
+			// 没有可用出口时不阻断：仍允许用 --sweep-target 指定目标。
 		}
 
-		selections = []common.InterfaceSelection{selection}
+		return []common.InterfaceSelection{selection}, nil
 
 	default:
 		selection := common.ResolveInterfaceSelection(interfaceName)
 		if selection.IPv4 == "" {
-			return fmt.Errorf("无法解析网卡 %s 的 IPv4 地址", interfaceName)
+			return nil, fmt.Errorf("无法解析网卡 %q 的 IPv4 地址；可用网卡：%s",
+				interfaceName, availableInterfaces())
 		}
 
-		utilities.Info("使用网卡 %s（%s）进行发现",
-			selection.Name, common.FormatInterfaceSubnet(selection))
-
-		selections = []common.InterfaceSelection{selection}
+		return []common.InterfaceSelection{selection}, nil
 	}
+}
 
-	seen := make(map[string]bool, 8)
-	iteration := 0
-	timeout := time.Duration(constants.ONVIF_DISCOVERY_TIMEOUT) * time.Second
+// describeSelections 生成「en0 192.168.1.0/24 · wlan0 …」形式的一行描述。
+func describeSelections(selections []common.InterfaceSelection) string {
+	parts := make([]string, 0, len(selections))
 
-	// 同一个失败原因只提示一次：环境里组播常被防火墙/VPN/沙箱拦掉，
-	// 每秒刷十遍同样的警告除了淹没终端没有任何信息量。
-	lastError := ""
-
-	for {
-		select {
-		case <-ctx.Done():
-			return reportDiscoverySummary(seen)
-		default:
+	for _, selection := range selections {
+		name := selection.Name
+		if name == "" {
+			name = "默认网卡"
 		}
 
-		index := iteration % len(selections)
-		pass := iteration/len(selections) + 1
-		selection := selections[index]
-
-		utilities.UpdateProgress(0, 0, fmt.Sprintf("发现中：%s 第 %d 轮（CTRL-C 停止）", displayInterface(selection), pass))
-		iteration++
-
-		devices, err := onvif.Discover(ctx, selection.IPv4, timeout)
-		if err != nil {
-			message := stableErrorKey(err)
-
-			if message != lastError {
-				utilities.Warn("在 %s 上发现失败: %v", displayInterface(selection), err)
-				utilities.Info("提示：组播（239.255.255.250:3702）可能被防火墙、VPN 或沙箱拦截；也可用 -P/scan 直接对已知 IP 探测")
-				lastError = message
-			} else {
-				utilities.Debug("发现重试仍失败: %v", err)
-			}
-
-			// 失效也要退避，否则会以 CPU 速度空转。
-			select {
-			case <-ctx.Done():
-				return reportDiscoverySummary(seen)
-			case <-time.After(time.Duration(constants.ONVIF_DISCOVERY_DELAY) * time.Millisecond):
-			}
-
+		if subnet := common.FormatInterfaceSubnet(selection); subnet != "" {
+			parts = append(parts, fmt.Sprintf("%s %s", name, subnet))
 			continue
 		}
 
-		lastError = ""
-
-		for _, device := range devices {
-			key := fmt.Sprintf("%s|%d", device.Host, device.Port)
-			if seen[key] {
-				continue
-			}
-
-			seen[key] = true
-			printDiscoveredDevice(device)
-
-			if noCache {
-				continue
-			}
-
-			scopeInfo := onvif.ParseScopes(device.Scopes)
-			if scopeInfo.Manufacturer != "" {
-				storage.UpsertOnvifDiscovery(device.Host, scopeInfo.Manufacturer)
-				utilities.Info2("已把发现结果写入缓存: %s (%s)", device.Host, scopeInfo.Manufacturer)
-			}
-		}
-
-		// 所有网卡轮完一轮才停 2 秒：单网卡时即每轮一次，
-		// 多网卡时不会在网卡之间额外空转。
-		if iteration%len(selections) == 0 {
-			select {
-			case <-ctx.Done():
-				return reportDiscoverySummary(seen)
-			case <-time.After(2 * time.Second):
-			}
-		}
+		parts = append(parts, name)
 	}
+
+	return strings.Join(parts, " · ")
 }
 
-// stableErrorKey 提取错误的稳定部分用于去重。
+// availableInterfaces 列出可用网卡名，供报错提示。
+func availableInterfaces() string {
+	selections, err := common.ListDiscoveryInterfaces()
+	if err != nil || len(selections) == 0 {
+		return "（未检测到）"
+	}
+
+	names := make([]string, 0, len(selections))
+	for _, selection := range selections {
+		names = append(names, selection.Name)
+	}
+
+	return strings.Join(names, ", ")
+}
+
+// durationLabel 输出总时长标签；持续模式显示「∞」。
+func durationLabel(duration time.Duration) string {
+	if duration <= 0 {
+		return "∞"
+	}
+
+	return utilities.FormatDuration(duration)
+}
+
+// printMulticastDiagnosis 在组播被系统拦掉时给出针对性建议。
 //
-// 网络错误里带本地临时端口（"write udp4 192.168.1.117:49618->..."），
-// 每次重试都不一样；直接比较全文会让去重失效，退化成刷屏。
-func stableErrorKey(err error) string {
-	message := err.Error()
+// 三平台各有各的坑：macOS 需要「本地网络」权限、Termux 拿不到
+// MulticastLock、其余多是 VPN / 防火墙丢弃组播。提示必须能直接照做。
+func printMulticastDiagnosis(selections []common.InterfaceSelection) {
+	utilities.Warn("组播发送被系统拒绝，继续等待不会有结果")
 
-	// 取最后一个 ": " 之后的内容（如 "write: broken pipe"），
-	// 它是同类错误的共同后缀。
-	if index := strings.LastIndex(message, ": "); index >= 0 {
-		return message[index+2:]
-	}
-
-	return message
+	utilities.Info("可能原因与处置：")
+	utilities.Block([]utilities.KeyValue{
+		{Key: "1", Value: "改用 TCP 扫描：pwncamera discover " + primaryInterfaceName(selections) + " --sweep"},
+		{Key: "2", Value: "断开 VPN / 代理后重试（组播常被 VPN 路由吞掉）"},
+		{Key: "3", Value: "macOS 13+：系统设置 → 隐私与安全性 → 本地网络，允许终端访问"},
+		{Key: "4", Value: "Termux：Android 限制组播，建议统一用 --sweep 或直接 scan <IP>"},
+	}, 2)
 }
 
-// displayInterface 格式化网卡标签用于进度行。
-func displayInterface(selection common.InterfaceSelection) string {
-	name := selection.Name
-	if name == "" {
-		name = "默认网卡"
+// primaryInterfaceName 返回第一块网卡名，用于拼接建议命令。
+func primaryInterfaceName(selections []common.InterfaceSelection) string {
+	if len(selections) == 0 {
+		return ""
 	}
 
-	subnet := common.FormatInterfaceSubnet(selection)
-	if subnet == "" {
-		return name
+	if selections[0].Name == "" {
+		return ""
 	}
 
-	return fmt.Sprintf("%s %s", name, subnet)
+	return selections[0].Name
+}
+
+// saveDiscovery 把发现结果写入缓存。
+func saveDiscovery(device model.DiscoveryDevice, noCache bool) {
+	if noCache || device.Host == "" {
+		return
+	}
+
+	scope := onvif.ParseScopes(device.Scopes)
+	if scope.Manufacturer == "" {
+		return
+	}
+
+	storage.UpsertOnvifDiscovery(device.Host, scope.Manufacturer)
+	utilities.Note("已写入缓存：%s（%s）", device.Host, scope.Manufacturer)
 }
 
 // printDiscoveredDevice 输出一台设备的发现块。
-func printDiscoveredDevice(device model.DiscoveryDevice) {
+func printDiscoveredDevice(device model.DiscoveryDevice, source string) {
 	protocol := "http"
 	if device.UseHTTPS {
 		protocol = "https"
@@ -255,8 +430,15 @@ func printDiscoveredDevice(device model.DiscoveryDevice) {
 		{Key: "主机", Value: device.Host},
 		{Key: "端口", Value: fmt.Sprintf("%d", device.Port)},
 		{Key: "协议", Value: protocol},
-		{Key: "类型", Value: onvif.FormatTypes(device.Types)},
-		{Key: "XAddrs", Value: strings.Join(device.XAddrs, ", ")},
+		{Key: "来源", Value: source},
+	}
+
+	if len(device.Types) > 0 {
+		pairs = append(pairs, utilities.KeyValue{Key: "类型", Value: onvif.FormatTypes(device.Types)})
+	}
+
+	if len(device.XAddrs) > 0 {
+		pairs = append(pairs, utilities.KeyValue{Key: "XAddrs", Value: strings.Join(device.XAddrs, ", ")})
 	}
 
 	if scopes.Manufacturer != "" {
@@ -278,19 +460,89 @@ func printDiscoveredDevice(device model.DiscoveryDevice) {
 		pairs = append(pairs, utilities.KeyValue{Key: "能力", Value: scopes.Capabilities})
 	}
 
-	utilities.Success("发现 ONVIF 设备: %s:%d", device.Host, device.Port)
 	utilities.Block(pairs, 3)
 }
 
-// reportDiscoverySummary 在退出时汇报总数。
-func reportDiscoverySummary(seen map[string]bool) error {
+// reportDiscoverySummary 输出收尾摘要。
+func reportDiscoverySummary(
+	found discoverCounts,
+	seen map[string]bool,
+	started time.Time,
+	options discoverOptions,
+	interrupted bool,
+) error {
 	utilities.StopProgress()
 
+	utilities.Heading("结果", "")
+
+	elapsed := time.Since(started)
+
 	if len(seen) == 0 {
-		utilities.Warn("在停止前没有发现任何 ONVIF 设备")
+		utilities.Warn("未发现 ONVIF 设备（用时 %s）", utilities.FormatDuration(elapsed))
+		utilities.Info("组播监听：%s · TCP 扫描：%s",
+			doneLabel(!options.SweepOnly), doneLabel(options.Sweep || options.SweepOnly))
+
+		if !options.Sweep && !options.SweepOnly {
+			command := "pwncamera discover --sweep"
+			if name := strings.TrimSpace(options.Interface); name != "" {
+				command = "pwncamera discover " + name + " --sweep"
+			}
+
+			utilities.Info("下一步：%s（TCP 扫描，不依赖组播）", utilities.Bold(command))
+			utilities.Info("或直接对已知 IP 评估：pwncamera scan <IP>")
+		}
+
 		return nil
 	}
 
-	utilities.Success("发现结束，共识别 %d 台 ONVIF 设备", len(seen))
+	utilities.Block([]utilities.KeyValue{
+		{Key: "合计", Value: fmt.Sprintf("%d 台", len(seen))},
+		{Key: "组播", Value: fmt.Sprintf("%d 台", found.Multicast)},
+		{Key: "TCP 扫描", Value: fmt.Sprintf("%d 台", found.Sweep)},
+		{Key: "用时", Value: utilities.FormatDuration(elapsed)},
+	}, 2)
+
+	if interrupted {
+		utilities.Info("已由 CTRL-C 中断，以上为已发现结果")
+	}
+
 	return nil
+}
+
+// doneLabel 把布尔值渲染成「已执行 / 未执行」。
+func doneLabel(value bool) string {
+	if value {
+		return "已执行"
+	}
+
+	return "未执行"
+}
+
+// stableErrorKey 提取错误的稳定部分用于去重。
+//
+// 网络错误里带本地临时端口（"write udp4 192.168.1.117:49618->..."），
+// 每次重试都不一样；直接比较全文会让去重失效，退化成刷屏。
+func stableErrorKey(err error) string {
+	message := err.Error()
+
+	if index := strings.LastIndex(message, ": "); index >= 0 {
+		return message[index+2:]
+	}
+
+	return message
+}
+
+// displayInterface 格式化网卡标签用于心跳行。
+func displayInterface(selection common.InterfaceSelection) string {
+	name := selection.Name
+	if name == "" {
+		name = "默认网卡"
+	}
+
+	subnet := common.FormatInterfaceSubnet(selection)
+	if subnet == "" {
+		return name
+	}
+
+	return fmt.Sprintf("%s %s", name, subnet)
 }

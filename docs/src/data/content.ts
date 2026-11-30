@@ -213,7 +213,7 @@ export const quickStart = [
   {
     title: '先看网段里有什么',
     code: `pwncamera discover en0`,
-    desc: 'WS-Discovery 组播发现 ONVIF 设备，CTRL-C 停止；结果会写入缓存，后续扫描可复用厂商线索。',
+    desc: '默认 15 秒，每轮打印心跳；组播被 VPN / 防火墙 / Termux 限制时用 --sweep 走 TCP 扫描，不依赖组播也能发现设备。',
   },
   {
     title: '一次完整评估',
@@ -395,9 +395,9 @@ export const faqs: FaqItem[] = [
       '不是。本工具把 404 / 454 判为「凭据有效、路径无效」，会继续尝试同厂商的其他路径。只有 401 才是凭据不通过。想看判定过程加 -v。',
   },
   {
-    question: 'discover 扫不到任何设备？',
+    question: 'discover 扫不到设备，或看起来像卡住？',
     answer:
-      'WS-Discovery 走组播 239.255.255.250:3702，不跨网段，也常被防火墙、VPN 或虚拟化网络拦截。确认网卡（pwncamera discover en0）与目标同网段；被拦时直接对已知 IP 用 scan 探测。',
+      'discover 默认只跑 15 秒并每轮打印心跳（轮次/已用/已发现），不会静默等待。扫不到通常是组播被拦：VPN 路由、企业防火墙、macOS 未授予「本地网络」权限、Termux 拿不到 MulticastLock。直接改用 pwncamera discover en0 --sweep：先 TCP 探活再用 SOAP 确认是否为 ONVIF 设备，不依赖组播；也可以 pwncamera scan <IP> 对已知地址评估。',
   },
   {
     question: 'Termux 上没有 ping / ffmpeg 怎么办？',

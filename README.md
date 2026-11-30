@@ -145,9 +145,13 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 ### 侦察
 
+> 发现不到设备？先试 `pwncamera discover en0 --sweep`。组播常被 VPN、
+> 防火墙、macOS 本地网络权限或 Termux 限制；`--sweep` 用 TCP 探活 + SOAP
+> 确认，不依赖组播。默认 15 秒结束，期间每轮打印心跳，不会静默卡住。
+
 | 命令 | 说明 |
 | --- | --- |
-| `discover [网卡\|all]` | WS-Discovery 持续发现 ONVIF 设备，CTRL-C 停止 |
+| `discover [网卡\|all]` | 发现 ONVIF 设备（默认 15 秒；`--sweep` 走 TCP 扫描兜底） |
 | `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流 |
 
 ### ONVIF

@@ -55,56 +55,128 @@ type probeMatchEnvelope struct {
 	} `xml:"Body"`
 }
 
-// Discover 在指定网卡上做一次 WS-Discovery。
+// MulticastError 表示「探针根本发不出去」。
+//
+// 与「发出去了但没人回应」区分开：前者是环境限制（防火墙、VPN、
+// macOS 本地网络权限、Termux 组播限制），调用方应直接给出诊断并
+// 建议改用 TCP 扫描，而不是继续等。
+type MulticastError struct {
+	InterfaceIP string
+	Err         error
+}
+
+func (e *MulticastError) Error() string {
+	return fmt.Sprintf("WS-Discovery 探针发送失败（网卡 %s）: %v", e.InterfaceIP, e.Err)
+}
+
+func (e *MulticastError) Unwrap() error {
+	return e.Err
+}
+
+// Discover 在指定网卡上做一次 WS-Discovery，最多等待 timeout 收回应答。
 //
 // interfaceIP 为空时由系统选择出口；多网卡主机应逐块网卡调用，
 // 组播不会跨越网段，只发默认出口会漏掉挂在第二块网卡上的设备。
+//
+// 传输层用 ListenUDP + WriteToUDP/ReadFromUDP，而不是 DialUDP + Read：
+// DialUDP 会把 socket「连接」到 239.255.255.250，内核之后只交付源地址
+// 是该组播地址的报文；而设备的 ProbeMatches 是从设备 IP **单播**回我们
+// 的临时端口的，源地址不匹配 → 永远读不到回应。这是「discover 看起来
+// 卡死、什么都发现不了」的根因之一。
 func Discover(ctx context.Context, interfaceIP string, timeout time.Duration) ([]model.DiscoveryDevice, error) {
 	multicastAddress, err := net.ResolveUDPAddr("udp4", constants.ONVIF_DISCOVERY_ADDR)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("WS-Discovery 组播地址解析失败: %w", err)
 	}
 
-	var localAddress *net.UDPAddr
+	// 绑定到网卡 IP 而不是 0.0.0.0：源地址决定组播从哪块网卡发出，
+	// 免去跨平台设置 IP_MULTICAST_IF 的麻烦（Windows 上还需要另一套 API）。
+	localAddress := &net.UDPAddr{IP: net.IPv4zero}
 	if interfaceIP != "" {
-		localAddress = &net.UDPAddr{IP: net.ParseIP(interfaceIP)}
+		if parsed := net.ParseIP(interfaceIP); parsed != nil {
+			localAddress.IP = parsed
+		}
 	}
 
-	connection, err := net.DialUDP("udp4", localAddress, multicastAddress)
+	connection, err := net.ListenUDP("udp4", localAddress)
 	if err != nil {
-		return nil, fmt.Errorf("WS-Discovery 套接字创建失败: %w", err)
+		return nil, &MulticastError{InterfaceIP: interfaceIP, Err: err}
 	}
 	defer func() { _ = connection.Close() }()
 
 	messageID := newUUID()
-	probe := fmt.Sprintf(discoveryProbeTemplate, messageID)
+	probe := []byte(fmt.Sprintf(discoveryProbeTemplate, messageID))
 
-	if _, err := connection.Write([]byte(probe)); err != nil {
-		return nil, fmt.Errorf("WS-Discovery 探针发送失败: %w", err)
-	}
+	return collectProbeMatches(ctx, connection, multicastAddress, probe, timeout)
+}
 
-	deadline := time.Now().Add(timeout)
+// probeSchedule 是探针重发时刻：部分固件会丢掉第一包，
+// 重发两次能明显提高同一窗口内的命中率。
+var probeSchedule = []time.Duration{0, 350 * time.Millisecond, 800 * time.Millisecond}
+
+// collectProbeMatches 负责「按时重发探针 + 接收单播应答」，直到超时或取消。
+func collectProbeMatches(
+	ctx context.Context,
+	connection *net.UDPConn,
+	destination *net.UDPAddr,
+	probe []byte,
+	timeout time.Duration,
+) ([]model.DiscoveryDevice, error) {
+	started := time.Now()
+	deadline := started.Add(timeout)
+
 	devices := make([]model.DiscoveryDevice, 0, 4)
-	seen := make(map[string]bool)
+	seen := make(map[string]bool, 4)
 
 	buffer := make([]byte, 65535)
+	sent := 0
+	var sendError error
 
 	for {
+		select {
+		case <-ctx.Done():
+			return devices, nil
+		default:
+		}
+
+		// 到点就把还没发的探针补发出去。
+		for sent < len(probeSchedule) && time.Since(started) >= probeSchedule[sent] {
+			if _, err := connection.WriteToUDP(probe, destination); err != nil {
+				sendError = err
+			} else {
+				sendError = nil
+			}
+
+			sent++
+		}
+
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
 			break
 		}
 
-		_ = connection.SetReadDeadline(time.Now().Add(remaining))
+		// 读超时取「剩余时间」与「下一次发送时刻」的较小值，
+		// 保证既不会错过重发时机，也不会因为一次 Read 把取消拖住。
+		readTimeout := remaining
+		if sent < len(probeSchedule) {
+			if untilNext := probeSchedule[sent] - time.Since(started); untilNext > 0 && untilNext < readTimeout {
+				readTimeout = untilNext
+			}
+		}
+		if readTimeout > 200*time.Millisecond {
+			readTimeout = 200 * time.Millisecond
+		}
 
-		read, readError := connection.Read(buffer)
-		if readError != nil {
-			// 超时是正常结束；其余错误同样不该让整轮发现失败。
-			if netError, ok := readError.(net.Error); ok && netError.Timeout() {
-				break
+		_ = connection.SetReadDeadline(time.Now().Add(readTimeout))
+
+		read, source, err := connection.ReadFromUDP(buffer)
+		if err != nil {
+			if netError, ok := err.(net.Error); ok && netError.Timeout() {
+				continue
 			}
 
-			break
+			// 收到 ICMP 之类的瞬时错误：继续等下一包。
+			continue
 		}
 
 		device, parsed := parseProbeMatch(buffer[:read])
@@ -118,8 +190,13 @@ func Discover(ctx context.Context, interfaceIP string, timeout time.Duration) ([
 		}
 
 		seen[key] = true
-		device.DiscoveryInterface = interfaceIP
+		device.SourceAddress = source.IP.String()
 		devices = append(devices, device)
+	}
+
+	// 探针一个都没发出去，才算「组播不可用」；只发失败一两次仍继续等应答。
+	if sendError != nil && sent > 0 && len(devices) == 0 {
+		return devices, &MulticastError{Err: sendError}
 	}
 
 	return devices, nil

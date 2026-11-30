@@ -61,23 +61,34 @@ RTSP
   $ pwncamera scan 192.168.1.10 --record auto
   $ pwncamera scan 192.168.1.10 --skip-onvif --vendor Hikvision -cn /Streaming/Channels/101`
 
-const discoverUsage = `用法: pwncamera discover [iface|all] [--no-cache]
+const discoverUsage = `用法: pwncamera discover [iface|all] [选项]
 
 参数
   <iface>                          在指定网卡上发现（如 en0 / eth0 / wlan0）
-  all                              轮换全部 IPv4 网卡
+  all                              轮换全部已配置 IPv4 的网卡
   省略                             使用默认出口网卡
+
+选项
+  --duration <sec>                 发现总时长（默认 15；0 = 持续到 CTRL-C）
+  --round <sec>                    单轮组播监听窗口（默认 3）
+  --sweep                          组播之外追加 TCP 扫描（绕过组播限制）
+  --sweep-only                     跳过组播，只做 TCP 扫描
+  --sweep-target <cidr|ip>         TCP 扫描目标，默认取网卡所在 /24
   --no-cache                       发现结果不写入缓存
+  -v, --verbose                    输出判定依据
 
 说明:
-  持续发现直到 CTRL-C；已发现过的设备不重复打印。
-  组播（239.255.255.250:3702）被防火墙或 VPN 拦截时不会有结果，
-  此时可直接用 scan 对已知 IP 探测。
+  每轮打印心跳（轮次 / 已用时间 / 总时长 / 已发现台数），不会出现「静默卡住」。
+  组播（239.255.255.250:3702）不跨网段，且常被 VPN、防火墙、
+  macOS 本地网络权限、Termux 组播限制拦掉；被拦时会立刻停止等待并给出建议。
+  这些环境请直接用 --sweep（TCP 探活 + SOAP 确认），或对已知 IP 用 scan。
 
 示例:
   $ pwncamera discover
   $ pwncamera discover en0
-  $ pwncamera discover all`
+  $ pwncamera discover en0 --sweep
+  $ pwncamera discover --sweep-only --sweep-target 192.168.1.0/24
+  $ pwncamera discover all --duration 60`
 
 const onvifUsage = `用法: pwncamera onvif <action> <target> [选项]
 

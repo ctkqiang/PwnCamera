@@ -55,11 +55,12 @@ const (
 // 网络默认参数：ONVIF 单次尝试 3.5s 足够内网家用摄像头应答，
 // RTSP 端口探测 5s、流探测 10s 兼顾 NAT 后的目标。
 const (
-	ONVIF_ATTEMPT_TIMEOUT    = 3.5 // 秒
-	ONVIF_PROBE_TIMEOUT      = 1.5 // 秒
-	ONVIF_DISCOVERY_TIMEOUT  = 4   // 秒
-	ONVIF_DISCOVERY_ATTEMPTS = 3
-	ONVIF_DISCOVERY_DELAY    = 750 // 毫秒
+	ONVIF_ATTEMPT_TIMEOUT = 3.5 // 秒
+	ONVIF_PROBE_TIMEOUT   = 1.5 // 秒
+	// ONVIF_DISCOVERY_TIMEOUT 是单轮组播监听窗口（秒）。
+	// 绝大多数设备在收到探针后 1 秒内回应，3 秒足够覆盖慢设备，
+	// 又不至于让「没有设备」的现场等太久。
+	ONVIF_DISCOVERY_TIMEOUT = 3
 
 	RTSP_PORT_TIMEOUT   = 5   // 秒
 	RTSP_STREAM_TIMEOUT = 10  // 秒

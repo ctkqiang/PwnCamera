@@ -55,6 +55,10 @@ check "onvif 缺目标" "缺少目标" "$BIN" onvif info
 check "onvif 未知动作" "未知的 ONVIF 动作" "$BIN" onvif bogus 127.0.0.1
 check "rtsp probe 缺 url" "--url" "$BIN" rtsp probe 127.0.0.1
 check "rtsp 未知动作" "未知的 RTSP 动作" "$BIN" rtsp bogus 127.0.0.1
+check "discover 帮助包含 --sweep" "--sweep" "$BIN" discover --help
+check "discover 单轮窗口校验" "至少 1 秒" "$BIN" discover --round 0
+check "discover 时长校验" "不能为负" "$BIN" discover --duration -1
+check "discover 扫描目标校验" "不是合法的" "$BIN" discover --sweep-only --sweep-target not-an-ip
 check "未知子命令" "未知函数" "$BIN" nosuch
 check "help 未知主题" "没有" "$BIN" help nosuch
 
