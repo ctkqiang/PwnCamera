@@ -121,11 +121,16 @@ func emit(prefix string, color string, format string, args ...any) {
 	// 行内换行统一补缩进，保证多行消息的第二行不会顶到最左边。
 	message = strings.ReplaceAll(message, "\n", "\n    ")
 
+	// 有动态行时先擦掉再打印、打完再恢复，避免日志与 spinner 写串。
+	pauseForOutput()
+	defer resumeAfterOutput()
+
+	// 统一走 liveWriter：生产环境就是 os.Stdout，测试里可替换成 buffer。
 	if !ColorEnabled() {
-		fmt.Printf("%s %s\n", prefix, message)
+		fmt.Fprintf(liveWriter, "%s %s\n", prefix, message)
 		return
 	}
 
 	// 前缀按语义着色，正文用原色：前缀要跳出来，正文要好读。
-	fmt.Printf("%s%s%s %s\n", color, prefix, constants.ColorReset, message)
+	fmt.Fprintf(liveWriter, "%s%s%s %s\n", color, prefix, constants.ColorReset, message)
 }

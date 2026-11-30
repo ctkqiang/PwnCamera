@@ -85,7 +85,10 @@ func RecordStream(ctx context.Context, attempt model.RtspAttempt, outputPath str
 		}
 	}()
 
-	// 每秒打印一次文件大小，让使用者确认「确实在写」。
+	// 每秒刷新一次文件大小，让使用者确认「确实在写」。
+	utilities.StartProgress("录制中...")
+	defer utilities.StopProgress()
+
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 

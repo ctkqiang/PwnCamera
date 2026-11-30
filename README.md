@@ -147,7 +147,8 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 > 发现不到设备？先试 `pwncamera discover en0 --sweep`。组播常被 VPN、
 > 防火墙、macOS 本地网络权限或 Termux 限制；`--sweep` 用 TCP 探活 + SOAP
-> 确认，不依赖组播。默认 15 秒结束，期间每轮打印心跳，不会静默卡住。
+> 确认，不依赖组播。默认 15 秒结束；交互终端上是原地转圈的 spinner +
+> 进度条，管道里降级为每 5 秒一行心跳，不会静默卡住。
 
 | 命令 | 说明 |
 | --- | --- |

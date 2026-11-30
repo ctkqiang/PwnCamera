@@ -21,6 +21,10 @@ var stdinReader = bufio.NewReader(os.Stdin)
 
 // Confirm 输出一行 Y/N 提问并等待输入，空回车返回 defaultValue。
 func Confirm(prompt string, defaultValue bool) (bool, error) {
+	// 读输入期间停掉动画，否则 spinner 会和提示行互相覆盖。
+	pauseForOutput()
+	defer resumeAfterOutput()
+
 	for {
 		hint := "n"
 		if defaultValue {
@@ -72,6 +76,10 @@ func Select(title string, items []string, prompt string) (string, error) {
 		return "", errors.New("没有可选项")
 	}
 
+	// 菜单与选择同样在动态行存在时也要先让位。
+	pauseForOutput()
+	defer resumeAfterOutput()
+
 	fmt.Printf("> %s\n", title)
 
 	numbered := make([]KeyValue, 0, len(items))
@@ -105,6 +113,9 @@ func Select(title string, items []string, prompt string) (string, error) {
 
 // SelectChannel 展示 RTSP 通道列表，返回 nil 表示用户选了「其他」选项。
 func SelectChannel(channels []ChannelChoice, prompt string, extraOption string) (*ChannelChoice, error) {
+	pauseForOutput()
+	defer resumeAfterOutput()
+
 	if len(channels) == 0 {
 		return nil, errors.New("没有可选的通道")
 	}

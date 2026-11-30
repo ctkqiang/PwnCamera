@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 )
 
 func TestParseDiscoverOptionsDefaults(t *testing.T) {
@@ -169,5 +171,70 @@ func TestDiscoverUsageDocumentsSweep(t *testing.T) {
 		if !strings.Contains(discoverUsage, fragment) {
 			t.Errorf("discoverUsage 缺少 %q", fragment)
 		}
+	}
+}
+
+func TestProgressBar(t *testing.T) {
+	cases := []struct {
+		fraction float64
+		want     string
+	}{
+		{0, "[------------]"},
+		{0.5, "[######------]"},
+		{1, "[############]"},
+		{-1, "[------------]"}, // 夹紧到 0
+		{2, "[############]"},  // 夹紧到 1
+	}
+
+	for _, testCase := range cases {
+		if got := progressBar(testCase.fraction, 12); got != testCase.want {
+			t.Errorf("progressBar(%.2f) = %q，期望 %q", testCase.fraction, got, testCase.want)
+		}
+	}
+
+	if got := progressBar(0.5, 0); got != "" {
+		t.Errorf("宽度为 0 应返回空串，得到 %q", got)
+	}
+}
+
+func TestRoundsFor(t *testing.T) {
+	cases := []struct {
+		duration time.Duration
+		round    time.Duration
+		want     int
+	}{
+		{15 * time.Second, 3 * time.Second, 5},
+		{2 * time.Second, 3 * time.Second, 1},
+		{0, 3 * time.Second, 0}, // 持续模式：不显示第 n/N 轮
+	}
+
+	for _, testCase := range cases {
+		options := discoverOptions{Duration: testCase.duration, Round: testCase.round}
+		if got := roundsFor(options); got != testCase.want {
+			t.Errorf("roundsFor(%s/%s) = %d，期望 %d",
+				testCase.duration, testCase.round, got, testCase.want)
+		}
+	}
+}
+
+func TestDiscoveryStatusText(t *testing.T) {
+	selection := common.InterfaceSelection{Name: "en0", IPv4: "192.168.1.117", PrefixLen: 24}
+
+	text := discoveryStatusText(selection, 2, 5, 3*time.Second, 15*time.Second, 1)
+
+	for _, fragment := range []string{"[", "20%", "第 2/5 轮", "en0", "192.168.1.0/24", "已发现 1 台"} {
+		if !strings.Contains(text, fragment) {
+			t.Errorf("状态文本缺少 %q: %s", fragment, text)
+		}
+	}
+
+	// 持续模式：没有总时长就没有进度条，但要显示已用时间。
+	continuous := discoveryStatusText(selection, 3, 0, 7*time.Second, 0, 0)
+	if strings.Contains(continuous, "[") {
+		t.Errorf("持续模式不应有进度条: %s", continuous)
+	}
+
+	if !strings.Contains(continuous, "第 3 轮") || !strings.Contains(continuous, "已用") {
+		t.Errorf("持续模式文本缺少轮次/已用时间: %s", continuous)
 	}
 }

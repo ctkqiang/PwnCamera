@@ -108,6 +108,9 @@ func ResolveRtspPorts(ctx context.Context, host string, kb model.RtspKnowledgeBa
 
 	utilities.Note("回退到知识库端口表（事实标准端口优先）")
 
+	utilities.StartProgress("检测 RTSP 端口...")
+	defer utilities.StopProgress()
+
 	for _, port := range prioritizeRtspPorts(kb.Ports) {
 		if tested[port] {
 			continue
@@ -542,6 +545,9 @@ func DiscoverChannels(ctx context.Context, base model.RtspAttempt, timeout time.
 	}
 
 	tested := map[int]bool{initialChannel: true}
+
+	utilities.StartProgress("枚举 RTSP 通道...")
+	defer utilities.StopProgress()
 
 	for channel := 1; channel <= initialChannel+63; channel++ {
 		if channel <= 0 || tested[channel] {

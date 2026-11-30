@@ -185,7 +185,15 @@ func runDiscovery(ctx context.Context, options discoverOptions) error {
 	utilities.Info("开始监听 WS-Discovery 组播应答（每轮 %s）", utilities.FormatDuration(options.Round))
 	utilities.Note("组播不跨网段；被防火墙 / VPN / Termux 限制时用 --sweep 走 TCP 扫描")
 
-	blocked := runMulticastRounds(ctx, options, selections, seen, &found, started)
+	// 动态行：TTY 上是一个原地转圈的 spinner + 进度条；
+	// 管道 / CI 里自动降级成每 5 秒一行心跳。
+	totalRounds := roundsFor(options)
+
+	utilities.StartLive(discoveryStatusText(selections[0], 0, totalRounds, 0, options.Duration, 0))
+
+	blocked := runMulticastRounds(ctx, options, selections, seen, &found, started, totalRounds)
+
+	utilities.StopLive("")
 
 	if blocked && !options.Sweep && ctx.Err() == nil {
 		printMulticastDiagnosis(selections)
@@ -208,6 +216,7 @@ func runMulticastRounds(
 	seen map[string]bool,
 	found *discoverCounts,
 	started time.Time,
+	totalRounds int,
 ) bool {
 	deadline := started.Add(options.Duration)
 
@@ -228,18 +237,14 @@ func runMulticastRounds(
 
 		pass++
 
-		for index, selection := range selections {
+		for _, selection := range selections {
 			if options.Duration > 0 && !time.Now().Before(deadline) {
 				break
 			}
 
-			// 心跳行：即使组播一个回应都没有，也能看出「还在等」。
-			utilities.Info("第 %d 轮 [%d/%d] · %s · 已用 %s/%s · 已发现 %d 台",
-				pass, index+1, len(selections),
-				displayInterface(selection),
-				utilities.FormatDuration(time.Since(started)),
-				durationLabel(options.Duration),
-				len(seen))
+			// 动态行：即使组播一个回应都没有，也能看出「还在等」。
+			utilities.UpdateLive(discoveryStatusText(
+				selection, pass, totalRounds, time.Since(started), options.Duration, len(seen)))
 
 			devices, err := onvif.Discover(ctx, selection.IPv4, options.Round)
 			if err != nil {
@@ -362,6 +367,81 @@ func availableInterfaces() string {
 	}
 
 	return strings.Join(names, ", ")
+}
+
+// roundsFor 计算组播总轮次；持续模式返回 0（不显示第 n/N 轮）。
+func roundsFor(options discoverOptions) int {
+	if options.Duration <= 0 || options.Round <= 0 {
+		return 0
+	}
+
+	rounds := int(options.Duration / options.Round)
+	if rounds < 1 {
+		rounds = 1
+	}
+
+	return rounds
+}
+
+// discoveryStatusText 组装动态行文本：
+//
+//	[#####-------] 42% · en0 192.168.1.0/24 · 第 2/5 轮 · 已发现 0 台
+//
+// 进度条用 ASCII（#/-），不依赖 Unicode 块字符，CJK 宽度设置下不会错位。
+func discoveryStatusText(
+	selection common.InterfaceSelection,
+	pass int,
+	totalRounds int,
+	elapsed time.Duration,
+	duration time.Duration,
+	discovered int,
+) string {
+	parts := make([]string, 0, 5)
+
+	if duration > 0 {
+		fraction := float64(elapsed) / float64(duration)
+		parts = append(parts, progressBar(fraction, 12), fmt.Sprintf("%3.0f%%", fraction*100))
+	}
+
+	if pass > 0 {
+		if totalRounds > 0 {
+			parts = append(parts, fmt.Sprintf("第 %d/%d 轮", pass, totalRounds))
+		} else {
+			parts = append(parts, fmt.Sprintf("第 %d 轮", pass))
+		}
+	}
+
+	parts = append(parts, displayInterface(selection))
+
+	if duration <= 0 {
+		parts = append(parts, "已用 "+utilities.FormatDuration(elapsed))
+	}
+
+	parts = append(parts, fmt.Sprintf("已发现 %d 台", discovered))
+
+	return strings.Join(parts, " · ")
+}
+
+// progressBar 生成百分比条：[####--------]。
+func progressBar(fraction float64, width int) string {
+	if width <= 0 {
+		return ""
+	}
+
+	if fraction < 0 {
+		fraction = 0
+	}
+
+	if fraction > 1 {
+		fraction = 1
+	}
+
+	filled := int(fraction*float64(width) + 0.5)
+	if filled > width {
+		filled = width
+	}
+
+	return "[" + strings.Repeat("#", filled) + strings.Repeat("-", width-filled) + "]"
 }
 
 // durationLabel 输出总时长标签；持续模式显示「∞」。

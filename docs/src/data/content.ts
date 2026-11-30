@@ -213,7 +213,7 @@ export const quickStart = [
   {
     title: '先看网段里有什么',
     code: `pwncamera discover en0`,
-    desc: '默认 15 秒，每轮打印心跳；组播被 VPN / 防火墙 / Termux 限制时用 --sweep 走 TCP 扫描，不依赖组播也能发现设备。',
+    desc: '默认 15 秒：交互终端上原地转圈显示进度条与已发现数量；组播被 VPN / 防火墙 / Termux 限制时用 --sweep 走 TCP 扫描，不依赖组播也能发现设备。',
   },
   {
     title: '一次完整评估',
@@ -397,7 +397,7 @@ export const faqs: FaqItem[] = [
   {
     question: 'discover 扫不到设备，或看起来像卡住？',
     answer:
-      'discover 默认只跑 15 秒并每轮打印心跳（轮次/已用/已发现），不会静默等待。扫不到通常是组播被拦：VPN 路由、企业防火墙、macOS 未授予「本地网络」权限、Termux 拿不到 MulticastLock。直接改用 pwncamera discover en0 --sweep：先 TCP 探活再用 SOAP 确认是否为 ONVIF 设备，不依赖组播；也可以 pwncamera scan <IP> 对已知地址评估。',
+      'discover 默认只跑 15 秒，交互终端上是一行原地转圈的 spinner + 进度条（轮次/已用/已发现），管道里降级为每 5 秒一行心跳，不会静默等待。扫不到通常是组播被拦：VPN 路由、企业防火墙、macOS 未授予「本地网络」权限、Termux 拿不到 MulticastLock。直接改用 pwncamera discover en0 --sweep：先 TCP 探活再用 SOAP 确认是否为 ONVIF 设备，不依赖组播；也可以 pwncamera scan <IP> 对已知地址评估。',
   },
   {
     question: 'Termux 上没有 ping / ffmpeg 怎么办？',
