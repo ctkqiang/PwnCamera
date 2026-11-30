@@ -123,7 +123,7 @@ var examples = [][2]string{
 
 // PrintBanner 输出启动 banner；由 app.Run 在交互场景调用一次。
 //
-// 布局：字标居中，下面两行说明（版本/代号、定位），宽屏再加一行许可证。
+// 布局：字标居中，下面两行说明（组织、版本与定位），宽屏再加一行许可证。
 // 终端窄到放不下字标时退回单行品牌，避免折行把 ASCII 字标打散。
 func PrintBanner() {
 	version := displayVersion()
@@ -163,7 +163,7 @@ func PrintBanner() {
 	// 署名放在字标正下方：先认组织，再读工具与版本。
 	utilities.Println(centered(indent, artWidth, utilities.Bold(utilities.Red(organizationName))))
 
-	headline := constants.TOOL_NAME + " " + version + " · " + constants.CODENAME
+	headline := constants.TOOL_NAME + " " + version
 
 	subtitle := "ONVIF / RTSP 摄像头评估工具 · 单文件二进制"
 	if utilities.SizeNow() == utilities.SizeWide {
@@ -218,7 +218,7 @@ func stripAnsi(text string) string {
 func compactBannerLines(version string) []string {
 	return []string{
 		organizationName,
-		constants.TOOL_NAME + " " + version + " · " + constants.CODENAME,
+		constants.TOOL_NAME + " " + version,
 		"ONVIF / RTSP 评估 · Termux 可用",
 	}
 }

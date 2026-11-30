@@ -5,11 +5,10 @@ import (
 	"log/slog"
 )
 
-// 程序身份信息。代号与仓库地址是发布通道的一部分（update 依赖它
-// 查询 GitHub Releases），二进制名 pwncamera 与仓库 PwnCamera 对齐。
+// 程序身份信息。仓库地址是发布通道的一部分（update 依赖它查询
+// GitHub Releases），二进制名 pwncamera 与仓库 PwnCamera 对齐。
 const (
 	TOOL_NAME = "pwncamera"
-	CODENAME  = "panopticon"
 	REPO      = "https://github.com/ctkqiang/PwnCamera"
 
 	// MODULE_PATH 是 go install 用的模块路径（不带协议前缀）。

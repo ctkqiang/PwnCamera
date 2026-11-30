@@ -34,7 +34,6 @@ const versionUsage = `用法: pwncamera version [--json]
 // versionReport 是 --json 的输出结构。
 type versionReport struct {
 	Version      string `json:"version"`
-	Codename     string `json:"codename"`
 	Organization string `json:"organization"`
 	Source       string `json:"source"`
 	Commit       string `json:"commit,omitempty"`
@@ -63,7 +62,6 @@ func Version(arguments []string) error {
 
 	report := versionReport{
 		Version:      displayVersion(),
-		Codename:     constants.CODENAME,
 		Organization: organizationName,
 		Source:       version.Source(constants.BuildVersion),
 		Commit:       version.Commit(),
@@ -88,7 +86,6 @@ func Version(arguments []string) error {
 	pairs := []utilities.KeyValue{
 		{Key: "版本", Value: report.Version},
 		{Key: "组织", Value: report.Organization},
-		{Key: "代号", Value: report.Codename},
 		{Key: "来源", Value: report.Source},
 	}
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.3] — 移除内部代号
+
+### 清理
+
+- 删除 `CODENAME = "panopticon"` 及全部残留：启动 banner、`pwncamera version`、
+  `version --json`、MOTD 数据。
+- banner 头部改为 `pwncamera vX.Y.Z`，不再夹带对用户没有信息量的内部代号。
+
 ## [0.7.2] — banner 署名与版本信息
 
 ### 改进
@@ -161,7 +169,7 @@
   （main 提交自动递增 patch tag 并调起 Release）。
 - **就地升级**：`pwncamera update` 从 Releases 下载匹配当前平台的包，
   校验 sha256 后原子替换；Windows 退化为写 `.new` 文件。
-- **`pwncamera version`**：输出版本、代号、GOOS/GOARCH、Go 版本与数据目录。
+- **`pwncamera version`**：输出版本、GOOS/GOARCH、Go 版本与数据目录。
 
 ### UI
 
