@@ -36,6 +36,9 @@ var bannerWordmark = []string{
 // bannerWordmarkWidth 是字标的显示宽（纯 ASCII，宽度即列数）。
 const bannerWordmarkWidth = 67
 
+// organizationName 是项目署名，出现在启动 banner 与 version 命令里。
+const organizationName = "哪吒网络安全"
+
 // helpSignatureCap 限定签名列最大显示宽；超过的命令签名独占一行。
 const helpSignatureCap = 34
 
@@ -157,7 +160,10 @@ func PrintBanner() {
 		utilities.Println(paint(gutter + line))
 	}
 
-	headline := version + " · " + constants.CODENAME
+	// 署名放在字标正下方：先认组织，再读工具与版本。
+	utilities.Println(centered(indent, artWidth, utilities.Bold(utilities.Red(organizationName))))
+
+	headline := constants.TOOL_NAME + " " + version + " · " + constants.CODENAME
 
 	subtitle := "ONVIF / RTSP 摄像头评估工具 · 单文件二进制"
 	if utilities.SizeNow() == utilities.SizeWide {
@@ -208,10 +214,25 @@ func stripAnsi(text string) string {
 	return builder.String()
 }
 
-// printCompactBanner 是窄屏 banner：一行品牌 + 一行定位，不占垂直空间。
+// compactBannerLines 返回窄屏 banner 的纯文本行（不含颜色，便于测试宽度）。
+func compactBannerLines(version string) []string {
+	return []string{
+		organizationName,
+		constants.TOOL_NAME + " " + version + " · " + constants.CODENAME,
+		"ONVIF / RTSP 评估 · Termux 可用",
+	}
+}
+
+// printCompactBanner 是窄屏 banner：组织名 + 品牌行 + 定位行，不占垂直空间。
 func printCompactBanner(version string) {
-	utilities.Printf("%s %s\n", utilities.Bold(constants.TOOL_NAME), utilities.Dim(version+" · "+constants.CODENAME))
-	utilities.Printf("%s\n", utilities.Dim("ONVIF / RTSP 评估 · Termux 可用"))
+	lines := compactBannerLines(version)
+
+	utilities.Println(utilities.Bold(utilities.Red(lines[0])))
+
+	for _, line := range lines[1:] {
+		utilities.Println(utilities.Dim(line))
+	}
+
 	utilities.Println()
 }
 

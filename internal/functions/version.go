@@ -33,15 +33,16 @@ const versionUsage = `用法: pwncamera version [--json]
 
 // versionReport 是 --json 的输出结构。
 type versionReport struct {
-	Version   string `json:"version"`
-	Codename  string `json:"codename"`
-	Source    string `json:"source"`
-	Commit    string `json:"commit,omitempty"`
-	BuildTime string `json:"build_time,omitempty"`
-	Platform  string `json:"platform"`
-	Go        string `json:"go"`
-	Repo      string `json:"repo"`
-	DataDir   string `json:"data_dir"`
+	Version      string `json:"version"`
+	Codename     string `json:"codename"`
+	Organization string `json:"organization"`
+	Source       string `json:"source"`
+	Commit       string `json:"commit,omitempty"`
+	BuildTime    string `json:"build_time,omitempty"`
+	Platform     string `json:"platform"`
+	Go           string `json:"go"`
+	Repo         string `json:"repo"`
+	DataDir      string `json:"data_dir"`
 }
 
 // Version 输出构建信息。
@@ -61,15 +62,16 @@ func Version(arguments []string) error {
 	}
 
 	report := versionReport{
-		Version:   displayVersion(),
-		Codename:  constants.CODENAME,
-		Source:    version.Source(constants.BuildVersion),
-		Commit:    version.Commit(),
-		BuildTime: version.BuildTime(),
-		Platform:  runtime.GOOS + "/" + runtime.GOARCH,
-		Go:        runtime.Version(),
-		Repo:      constants.REPO,
-		DataDir:   storage.Runtime().Root,
+		Version:      displayVersion(),
+		Codename:     constants.CODENAME,
+		Organization: organizationName,
+		Source:       version.Source(constants.BuildVersion),
+		Commit:       version.Commit(),
+		BuildTime:    version.BuildTime(),
+		Platform:     runtime.GOOS + "/" + runtime.GOARCH,
+		Go:           runtime.Version(),
+		Repo:         constants.REPO,
+		DataDir:      storage.Runtime().Root,
 	}
 
 	if jsonOutput {
@@ -85,6 +87,7 @@ func Version(arguments []string) error {
 
 	pairs := []utilities.KeyValue{
 		{Key: "版本", Value: report.Version},
+		{Key: "组织", Value: report.Organization},
 		{Key: "代号", Value: report.Codename},
 		{Key: "来源", Value: report.Source},
 	}

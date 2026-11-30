@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.7.2] — banner 署名与版本信息
+
+### 改进
+
+- 启动 banner 在 ASCII 字标下方增加组织署名 **哪吒网络安全**
+  （完整 banner 居中、窄屏紧凑 banner 首行；颜色用红色强调）；
+- `pwncamera version` 与 `version --json` 增加「组织」字段；
+- 文档站首页信息补「哪吒网络安全 出品」。
+
 ## [0.7.1] — 输出不再与 spinner 串行 + ONVIF 探活收紧
 
 ### 修复

@@ -97,7 +97,7 @@ export const hero = {
   badges: ['ONVIF', 'RTSP', 'WS-Discovery', 'Go 1.22+', '9 个平台', 'GPLv3'],
   primaryCta: '立即安装',
   secondaryCta: '查看命令',
-  meta: ['当前版本 v0.1.0', '466 条厂商档案', '零运行时依赖', '仅限授权测试'],
+  meta: ['哪吒网络安全 出品', '当前版本 v0.1.0', '466 条厂商档案', '零运行时依赖', '仅限授权测试'],
 }
 
 export const heroTerminal: TerminalLine[] = [

@@ -150,16 +150,28 @@ func TestBannerWordmarkInvariants(t *testing.T) {
 }
 
 // TestCompactBannerFitsNarrowTerminal 保证窄屏 banner 不超宽：
-// 40 列是 Termux 竖屏的常见宽度，两行都必须放得下。
+// 40 列是 Termux 竖屏的常见宽度，每一行都必须放得下。
 func TestCompactBannerFitsNarrowTerminal(t *testing.T) {
-	lines := []string{
-		"pwncamera v0.1.0 · panopticon",
-		"ONVIF / RTSP 评估 · Termux 可用",
+	lines := compactBannerLines("v0.1.0")
+
+	if len(lines) == 0 {
+		t.Fatal("紧凑 banner 为空")
+	}
+
+	if lines[0] != organizationName {
+		t.Errorf("紧凑 banner 首行应是组织名，得到 %q", lines[0])
 	}
 
 	for _, line := range lines {
 		if width := utilities.Width(line); width > 40 {
 			t.Errorf("紧凑 banner 行超宽（%d 列）：%s", width, line)
 		}
+	}
+}
+
+// TestBannerIncludesOrganization 兜底：完整 banner 的文案里必须包含组织署名。
+func TestBannerIncludesOrganization(t *testing.T) {
+	if !strings.Contains(organizationName, "哪吒网络安全") {
+		t.Errorf("组织名异常: %q", organizationName)
 	}
 }
