@@ -124,7 +124,7 @@ var examples = [][2]string{
 // 终端窄到放不下字标时退回单行品牌，避免折行把 ASCII 字标打散。
 func PrintBanner() {
 	version := displayVersion()
-	fmt.Println()
+	utilities.Println()
 
 	artWidth := bannerWordmarkWidth
 	contentWidth := utilities.ContentWidth()
@@ -154,7 +154,7 @@ func PrintBanner() {
 			paint = utilities.Dim
 		}
 
-		fmt.Println(paint(gutter + line))
+		utilities.Println(paint(gutter + line))
 	}
 
 	headline := version + " · " + constants.CODENAME
@@ -164,14 +164,14 @@ func PrintBanner() {
 		subtitle += " · 9 个平台"
 	}
 
-	fmt.Println(centered(indent, artWidth, utilities.Bold(headline)))
-	fmt.Println(centered(indent, artWidth, utilities.Dim(subtitle)))
+	utilities.Println(centered(indent, artWidth, utilities.Bold(headline)))
+	utilities.Println(centered(indent, artWidth, utilities.Dim(subtitle)))
 
 	if utilities.SizeNow() == utilities.SizeWide {
-		fmt.Println(centered(indent, artWidth, utilities.Dim("GPLv3 · 仅限已授权目标")))
+		utilities.Println(centered(indent, artWidth, utilities.Dim("GPLv3 · 仅限已授权目标")))
 	}
 
-	fmt.Println()
+	utilities.Println()
 }
 
 // centered 在给定缩进与宽度内居中一行文本（按显示宽，CJK 占 2 列）。
@@ -210,9 +210,9 @@ func stripAnsi(text string) string {
 
 // printCompactBanner 是窄屏 banner：一行品牌 + 一行定位，不占垂直空间。
 func printCompactBanner(version string) {
-	fmt.Printf("%s %s\n", utilities.Bold(constants.TOOL_NAME), utilities.Dim(version+" · "+constants.CODENAME))
-	fmt.Printf("%s\n", utilities.Dim("ONVIF / RTSP 评估 · Termux 可用"))
-	fmt.Println()
+	utilities.Printf("%s %s\n", utilities.Bold(constants.TOOL_NAME), utilities.Dim(version+" · "+constants.CODENAME))
+	utilities.Printf("%s\n", utilities.Dim("ONVIF / RTSP 评估 · Termux 可用"))
+	utilities.Println()
 }
 
 // Help 是 help 子命令的实现。可选参数为命令名，打印该命令的详细用法。
@@ -255,13 +255,13 @@ func printOverview() {
 func printUsageLine() {
 	hint := constants.TOOL_NAME + " 192.168.1.10   （等价 scan）"
 
-	fmt.Printf("%s  %s <命令> [参数]\n", utilities.Bold("用法"), constants.TOOL_NAME)
-	fmt.Printf("      %s\n", utilities.Dim(hint))
+	utilities.Printf("%s  %s <命令> [参数]\n", utilities.Bold("用法"), constants.TOOL_NAME)
+	utilities.Printf("      %s\n", utilities.Dim(hint))
 }
 
 // groupHeading 输出带填充线的分组标题；窄屏时不画填充线。
 func groupHeading(title string, note string) {
-	fmt.Println()
+	utilities.Println()
 
 	label := "── " + title + " "
 
@@ -274,33 +274,33 @@ func groupHeading(title string, note string) {
 
 	if utilities.SizeNow() == utilities.SizeCompact || width-utilities.Width(label)-utilities.Width(note)-1 < 3 {
 		if note == "" {
-			fmt.Println(utilities.Cyan(label + "──"))
+			utilities.Println(utilities.Cyan(label + "──"))
 			return
 		}
 
-		fmt.Println(utilities.Cyan(label+"──") + " " + utilities.Dim(note))
+		utilities.Println(utilities.Cyan(label+"──") + " " + utilities.Dim(note))
 		return
 	}
 
 	filler := strings.Repeat("─", width-utilities.Width(label)-utilities.Width(note)-1)
 
 	if note == "" {
-		fmt.Printf("%s%s\n", utilities.Dim(label+filler), "")
+		utilities.Printf("%s%s\n", utilities.Dim(label+filler), "")
 		return
 	}
 
-	fmt.Printf("%s %s\n", utilities.Dim(label+filler), utilities.Dim(note))
+	utilities.Printf("%s %s\n", utilities.Dim(label+filler), utilities.Dim(note))
 }
 
 // printCommands 输出一组命令：宽屏双列，窄屏签名/描述两行。
 func printCommands(commands []helpCommand) {
 	if utilities.SizeNow() == utilities.SizeCompact {
 		for _, command := range commands {
-			fmt.Printf("  %s\n", utilities.Green(command.Signature))
+			utilities.Printf("  %s\n", utilities.Green(command.Signature))
 
 			budget := utilities.ContentWidth() - 6
 			for _, line := range utilities.Wrap(command.Summary, budget) {
-				fmt.Printf("      %s\n", utilities.Dim(line))
+				utilities.Printf("      %s\n", utilities.Dim(line))
 			}
 		}
 
@@ -318,11 +318,11 @@ func printCommands(commands []helpCommand) {
 		width := utilities.Width(command.Signature)
 
 		if width > helpSignatureCap {
-			fmt.Printf("  %s\n", utilities.Green(command.Signature))
+			utilities.Printf("  %s\n", utilities.Green(command.Signature))
 
 			budget := utilities.ContentWidth() - 6
 			for _, line := range utilities.Wrap(command.Summary, budget) {
-				fmt.Printf("      %s\n", utilities.Dim(line))
+				utilities.Printf("      %s\n", utilities.Dim(line))
 			}
 
 			continue
@@ -332,16 +332,16 @@ func printCommands(commands []helpCommand) {
 		budget := utilities.ContentWidth() - 6 - signatureWidth
 
 		if budget > 0 && utilities.Width(command.Summary) > budget {
-			fmt.Printf("  %s%s\n", utilities.Green(command.Signature), padding)
+			utilities.Printf("  %s%s\n", utilities.Green(command.Signature), padding)
 
 			for _, line := range utilities.Wrap(command.Summary, budget+signatureWidth) {
-				fmt.Printf("      %s\n", utilities.Dim(line))
+				utilities.Printf("      %s\n", utilities.Dim(line))
 			}
 
 			continue
 		}
 
-		fmt.Printf("  %s%s  %s\n",
+		utilities.Printf("  %s%s  %s\n",
 			utilities.Green(command.Signature), padding,
 			utilities.Dim(command.Summary))
 	}
@@ -362,13 +362,13 @@ func printExamples() {
 
 	for _, example := range examples {
 		if compact {
-			fmt.Printf("  %s %s\n", utilities.Cyan("$"), example[0])
-			fmt.Printf("      %s\n", utilities.Dim(example[1]))
+			utilities.Printf("  %s %s\n", utilities.Cyan("$"), example[0])
+			utilities.Printf("      %s\n", utilities.Dim(example[1]))
 			continue
 		}
 
 		padding := strings.Repeat(" ", width-utilities.Width(example[0]))
-		fmt.Printf("  %s %s%s  %s\n",
+		utilities.Printf("  %s %s%s  %s\n",
 			utilities.Cyan("$"), example[0], padding,
 			utilities.Dim(example[1]))
 	}
@@ -395,16 +395,16 @@ func printFooter() {
 
 	for _, row := range rows {
 		if compact {
-			fmt.Printf("  %s\n", utilities.Green(row[0]))
-			fmt.Printf("      %s\n", utilities.Dim(row[1]))
+			utilities.Printf("  %s\n", utilities.Green(row[0]))
+			utilities.Printf("      %s\n", utilities.Dim(row[1]))
 			continue
 		}
 
 		padding := strings.Repeat(" ", width-utilities.Width(row[0]))
-		fmt.Printf("  %s%s  %s\n", utilities.Green(row[0]), padding, utilities.Dim(row[1]))
+		utilities.Printf("  %s%s  %s\n", utilities.Green(row[0]), padding, utilities.Dim(row[1]))
 	}
 
-	fmt.Println()
+	utilities.Println()
 }
 
 // topicUsage 返回某命令的详细用法文本。

@@ -225,11 +225,11 @@ func printUsage(usage string) {
 
 		for _, entry := range items {
 			if compact {
-				fmt.Printf("  %s\n", utilities.Green(entry.label))
+				utilities.Printf("  %s\n", utilities.Green(entry.label))
 
 				budget := contentWidth - 6
 				for _, line := range utilities.Wrap(entry.description, budget) {
-					fmt.Printf("      %s\n", utilities.Dim(line))
+					utilities.Printf("      %s\n", utilities.Dim(line))
 				}
 
 				continue
@@ -242,23 +242,23 @@ func printUsage(usage string) {
 			}
 
 			if budget > 0 && utilities.Width(entry.description) > budget {
-				fmt.Printf("  %s%s\n", utilities.Green(entry.label), padding)
-				fmt.Printf("    %s\n", "")
+				utilities.Printf("  %s%s\n", utilities.Green(entry.label), padding)
+				utilities.Printf("    %s\n", "")
 
 				for _, line := range utilities.Wrap(entry.description, contentWidth-4) {
-					fmt.Printf("    %s\n", utilities.Dim(line))
+					utilities.Printf("    %s\n", utilities.Dim(line))
 				}
 
 				continue
 			}
 
-			fmt.Printf("  %s%s  %s\n",
+			utilities.Printf("  %s%s  %s\n",
 				utilities.Green(entry.label), padding,
 				utilities.Dim(entry.description))
 		}
 	}
 
-	fmt.Println()
+	utilities.Println()
 }
 
 // splitUsageItem 把「  标签    描述」拆成两段；不匹配返回 ok=false。
@@ -295,17 +295,17 @@ func splitUsageItem(line string) (string, string, bool) {
 func printUsageRawLine(line string) {
 	switch {
 	case line == "":
-		fmt.Println()
+		utilities.Println()
 
 	case strings.HasPrefix(line, "用法:"):
-		fmt.Printf("%s%s\n", utilities.Bold("用法:"), strings.TrimPrefix(line, "用法:"))
+		utilities.Printf("%s%s\n", utilities.Bold("用法:"), strings.TrimPrefix(line, "用法:"))
 
 	case !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t"):
 		// 分组名：空行已由上一行的 "" 分支输出，这里不再补空行。
-		fmt.Printf("%s\n", utilities.Cyan(line))
+		utilities.Printf("%s\n", utilities.Cyan(line))
 
 	default:
-		fmt.Println(line)
+		utilities.Println(line)
 	}
 }
 

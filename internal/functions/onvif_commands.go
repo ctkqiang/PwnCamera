@@ -20,14 +20,14 @@ import (
 // Onvif 是 onvif 子命令的实现。
 func Onvif(arguments []string) error {
 	if len(arguments) == 0 {
-		fmt.Println(onvifUsage)
+		utilities.Println(onvifUsage)
 		return nil
 	}
 
 	action := strings.ToLower(arguments[0])
 
 	if action == "-h" || action == "--help" || action == "help" {
-		fmt.Println(onvifUsage)
+		utilities.Println(onvifUsage)
 		return nil
 	}
 

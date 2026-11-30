@@ -199,3 +199,57 @@ func containsAny(haystack string, needles ...string) bool {
 
 	return false
 }
+
+// TestBlockOutputInterruptsAnimation 验证结构化输出（Block）会先清掉动态行：
+// 否则就会出现「| 扫描中   主机 : ...」这种串行输出。
+func TestBlockOutputInterruptsAnimation(t *testing.T) {
+	var buffer bytes.Buffer
+	withTestLive(t, true, &buffer)
+
+	StartLive("扫描 192.168.1.0/24")
+	time.Sleep(20 * time.Millisecond)
+
+	Block([]KeyValue{{Key: "主机", Value: "192.168.1.10"}}, 0)
+
+	time.Sleep(20 * time.Millisecond)
+	StopLive("")
+
+	output := buffer.String()
+
+	if !strings.Contains(output, "主机 : 192.168.1.10") {
+		t.Fatalf("设备信息块丢失: %q", output)
+	}
+
+	// 块内容前必须是「回车 + 清行」，而不是直接贴在 spinner 文本后面。
+	if !strings.Contains(output, "\r\x1b[2K主机 : 192.168.1.10") {
+		index := strings.Index(output, "主机 : 192.168.1.10")
+		prefix := output[:index]
+		if len(prefix) > 40 {
+			prefix = prefix[len(prefix)-40:]
+		}
+
+		t.Errorf("块输出前没有清行动画，实际前缀: %q", prefix)
+	}
+}
+
+// TestBlankCollapsesConsecutive 保证 Blank 不会产生连续空行。
+func TestBlankCollapsesConsecutive(t *testing.T) {
+	var buffer bytes.Buffer
+	withTestLive(t, false, &buffer)
+
+	Printf("第一行\n")
+	Blank()
+	Blank()
+	Blank()
+	Printf("第二行\n")
+
+	output := buffer.String()
+
+	if strings.Contains(output, "\n\n\n") {
+		t.Errorf("出现连续空行: %q", output)
+	}
+
+	if !strings.Contains(output, "\n\n第二行") {
+		t.Errorf("应保留一个空行分隔: %q", output)
+	}
+}

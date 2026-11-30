@@ -3,7 +3,6 @@ package utilities
 import (
 	"bufio"
 	"errors"
-	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -32,7 +31,7 @@ func Confirm(prompt string, defaultValue bool) (bool, error) {
 		}
 
 		if ColorEnabled() {
-			fmt.Printf(
+			Printf(
 				"%s>%s %s [%sy%s/%sn%s] (default: %s): ",
 				constants.ColorCyan, constants.ColorReset,
 				prompt,
@@ -41,17 +40,17 @@ func Confirm(prompt string, defaultValue bool) (bool, error) {
 				hint,
 			)
 		} else {
-			fmt.Printf("> %s [y/n] (default: %s): ", prompt, hint)
+			Printf("> %s [y/n] (default: %s): ", prompt, hint)
 		}
 
 		line, err := stdinReader.ReadString('\n')
 		if err != nil && line == "" {
 			// 非交互 stdin（脚本管道）：按默认值推进，避免卡死。
 			if errors.Is(err, os.ErrClosed) || line == "" {
-				fmt.Println()
+				Println()
 				return defaultValue, nil
 			}
-			fmt.Println()
+			Println()
 			return defaultValue, nil
 		}
 
@@ -80,7 +79,7 @@ func Select(title string, items []string, prompt string) (string, error) {
 	pauseForOutput()
 	defer resumeAfterOutput()
 
-	fmt.Printf("> %s\n", title)
+	Printf("> %s\n", title)
 
 	numbered := make([]KeyValue, 0, len(items))
 	for index, item := range items {
@@ -93,7 +92,7 @@ func Select(title string, items []string, prompt string) (string, error) {
 	Block(numbered, 3)
 
 	for {
-		fmt.Printf("%s: ", prompt)
+		Printf("%s: ", prompt)
 
 		line, err := stdinReader.ReadString('\n')
 		if err != nil && line == "" {
@@ -120,20 +119,20 @@ func SelectChannel(channels []ChannelChoice, prompt string, extraOption string) 
 		return nil, errors.New("没有可选的通道")
 	}
 
-	fmt.Println()
+	Println()
 
 	if extraOption != "" {
-		fmt.Printf("   0) %s\n", extraOption)
+		Printf("   0) %s\n", extraOption)
 	}
 
 	for index, channel := range channels {
-		fmt.Printf("   %d) Channel %d: %s\n", index+1, channel.Channel, channel.URL)
+		Printf("   %d) Channel %d: %s\n", index+1, channel.Channel, channel.URL)
 	}
 
-	fmt.Println()
+	Println()
 
 	for {
-		fmt.Printf("> %s: ", prompt)
+		Printf("> %s: ", prompt)
 
 		line, err := stdinReader.ReadString('\n')
 		if err != nil && line == "" {
@@ -168,7 +167,7 @@ type ChannelChoice struct {
 
 // ReadLine 读取一行并去掉首尾空白，供交互式 shell 复用。
 func ReadLine(prompt string) (string, error) {
-	fmt.Printf("%s", prompt)
+	Printf("%s", prompt)
 
 	line, err := stdinReader.ReadString('\n')
 	if err != nil && line == "" {

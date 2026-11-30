@@ -2,7 +2,6 @@ package utilities
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"os"
 
@@ -48,7 +47,7 @@ func ArgumentsHandler() {
 				full := append([]string{command.Name}, command.Arguments...)
 
 				if executionError := scanHandler(full); executionError != nil {
-					fmt.Printf("执行错误: %v\n", executionError)
+					Printf("执行错误: %v\n", executionError)
 					os.Exit(1)
 				}
 
@@ -56,19 +55,19 @@ func ArgumentsHandler() {
 			}
 		}
 
-		fmt.Printf("错误: 未知函数 '%s'\n", command.Name)
-		fmt.Printf("用法: %s <函数名> [参数...]\n", os.Args[0])
-		fmt.Printf("提示: 直接运行 %s help 查看全部子命令\n", os.Args[0])
+		Printf("错误: 未知函数 '%s'\n", command.Name)
+		Printf("用法: %s <函数名> [参数...]\n", os.Args[0])
+		Printf("提示: 直接运行 %s help 查看全部子命令\n", os.Args[0])
 		os.Exit(1)
 	}
 
 	if executionError := targetFunction(command.Arguments); executionError != nil {
 		if errors.Is(executionError, ErrInterrupted) {
-			fmt.Println("已中止")
+			Println("已中止")
 			os.Exit(2)
 		}
 
-		fmt.Printf("执行错误: %v\n", executionError)
+		Printf("执行错误: %v\n", executionError)
 		os.Exit(1)
 	}
 }

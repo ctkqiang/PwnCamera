@@ -116,11 +116,11 @@ func (c *Client) securityHeader() string {
 		`</wsse:Security>`
 }
 
-// call 发送一条 SOAP 请求，返回 Body 内的原始 XML。
+// post 发送 SOAP 请求并返回原始状态码、响应头与正文。
 //
-// 错误分三类：网络层（连不上）、HTTP 层（401/400）、SOAP Fault。
-// 只有 HTTP 200 且无 Fault 才算成功，其余都把设备原文带回给上层。
-func (c *Client) call(ctx context.Context, endpoint string, action string, body string) ([]byte, error) {
+// 与 call 的区别：不对状态码做解释，交给调用方判断。
+// 探活（ProbeService）需要看正文才能区分「真 ONVIF」与「随便返回 200 的 Web 服务」。
+func (c *Client) post(ctx context.Context, endpoint string, action string, body string) (int, http.Header, []byte, error) {
 	envelope := `<?xml version="1.0" encoding="UTF-8"?>` +
 		`<s:Envelope xmlns:s="` + constants.ONVIF_SOAP_ENVELOPE_NS + `" ` +
 		`xmlns:tds="` + constants.ONVIF_DEVICE_NS + `" ` +
@@ -133,7 +133,7 @@ func (c *Client) call(ctx context.Context, endpoint string, action string, body 
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader([]byte(envelope)))
 	if err != nil {
-		return nil, err
+		return 0, nil, nil, err
 	}
 
 	request.Header.Set("Content-Type", `application/soap+xml; charset=utf-8; action="`+action+`"`)
@@ -141,27 +141,40 @@ func (c *Client) call(ctx context.Context, endpoint string, action string, body 
 
 	response, err := c.HTTP.Do(request)
 	if err != nil {
-		return nil, err
+		return 0, nil, nil, err
 	}
 	defer func() { _ = response.Body.Close() }()
 
 	payload, readError := io.ReadAll(io.LimitReader(response.Body, 4<<20))
 	if readError != nil {
-		return nil, readError
+		return 0, nil, nil, readError
 	}
 
-	if response.StatusCode == http.StatusUnauthorized {
+	return response.StatusCode, response.Header, payload, nil
+}
+
+// call 发送一条 SOAP 请求，返回 Body 内的原始 XML。
+//
+// 错误分三类：网络层（连不上）、HTTP 层（401/400）、SOAP Fault。
+// 只有 HTTP 200 且无 Fault 才算成功，其余都把设备原文带回给上层。
+func (c *Client) call(ctx context.Context, endpoint string, action string, body string) ([]byte, error) {
+	status, _, payload, err := c.post(ctx, endpoint, action, body)
+	if err != nil {
+		return nil, err
+	}
+
+	if status == http.StatusUnauthorized {
 		return nil, fmt.Errorf("ONVIF 认证失败 (401)")
 	}
 
 	// 400 常伴随明文错误说明（如「Sender not Authorized」），
 	// 直接透传原文比自造错误有用。
-	if response.StatusCode >= 400 {
+	if status >= 400 {
 		if fault := extractFault(payload); fault != "" {
-			return nil, fmt.Errorf("ONVIF HTTP %d: %s", response.StatusCode, fault)
+			return nil, fmt.Errorf("ONVIF HTTP %d: %s", status, fault)
 		}
 
-		return nil, fmt.Errorf("ONVIF HTTP %d", response.StatusCode)
+		return nil, fmt.Errorf("ONVIF HTTP %d", status)
 	}
 
 	if fault := extractFault(payload); fault != "" {

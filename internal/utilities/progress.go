@@ -52,6 +52,9 @@ var live = &liveSession{}
 
 // StartLive 开始一行动态状态；重复调用等同于更新文本。
 func StartLive(text string) {
+	outputMu.Lock()
+	defer outputMu.Unlock()
+
 	live.mu.Lock()
 	defer live.mu.Unlock()
 
@@ -112,6 +115,9 @@ func (s *liveSession) animate(stopCh <-chan struct{}, doneCh chan<- struct{}) {
 
 // UpdateLive 更新动态行文本；非 TTY 下按 livePlainInterval 限流成心跳行。
 func UpdateLive(text string) {
+	outputMu.Lock()
+	defer outputMu.Unlock()
+
 	live.mu.Lock()
 	defer live.mu.Unlock()
 
@@ -134,10 +140,13 @@ func UpdateLive(text string) {
 
 // StopLive 停止动态行并恢复光标；final 非空时在收尾后打一行普通日志。
 func StopLive(final string) {
+	outputMu.Lock()
+
 	live.mu.Lock()
 
 	if !live.active {
 		live.mu.Unlock()
+		outputMu.Unlock()
 
 		if final != "" {
 			Info("%s", final)
@@ -163,6 +172,8 @@ func StopLive(final string) {
 		fmt.Fprint(liveWriter, "\r\x1b[2K\x1b[?25h")
 		live.mu.Unlock()
 	}
+
+	outputMu.Unlock()
 
 	if final != "" {
 		Info("%s", final)
@@ -236,6 +247,9 @@ func (s *liveSession) writePlainLocked(text string) {
 
 // SetProgressStart 记录本轮进度起点，用于计算速率与 ETA。
 func SetProgressStart() {
+	outputMu.Lock()
+	defer outputMu.Unlock()
+
 	live.mu.Lock()
 	defer live.mu.Unlock()
 

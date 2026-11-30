@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/xml"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -22,8 +23,14 @@ const probeEnvelope = `<tds:GetSystemDateAndTime/>`
 
 // ProbeService 判断端口是否暴露 ONVIF Device 服务。
 //
-// 判定条件：200/401/403 直接算命中；400/405/415 但
-// 响应体里出现 onvif/soap 关键字，说明路径确实存在（只是请求不合法）。
+// 判定必须看「正文」，不能只看状态码：路由器、NAS、打印机的管理页面
+// 对任意 POST 都可能回 200 / 401，旧实现只看状态码，于是把
+// 192.168.1.1:80 这类设备误报成 ONVIF 摄像头。
+//
+// 规则：
+//   - 200：正文必须出现 SOAP/ONVIF 标记（Envelope、onvif、GetSystemDateAndTime）；
+//   - 400/405/415/500：正文带 onvif/soap/fault 才算（路径存在但请求不被接受）；
+//   - 401/403：有 WWW-Authenticate 或正文带 SOAP 标记才算。
 func ProbeService(ctx context.Context, host string, port int, timeout time.Duration) bool {
 	client := NewClient(model.OnvifAuth{Host: host, Port: port, UseHTTPS: port == 443 || port == 8443})
 
@@ -31,22 +38,52 @@ func ProbeService(ctx context.Context, host string, port int, timeout time.Durat
 	for _, path := range paths {
 		probeContext, cancel := context.WithTimeout(ctx, timeout)
 
-		endpoint := serviceURL(client.Auth, path)
-		_, err := client.call(probeContext, endpoint, "http://www.onvif.org/ver10/device/wsdl/GetSystemDateAndTime", probeEnvelope)
+		status, header, body, err := client.post(
+			probeContext,
+			serviceURL(client.Auth, path),
+			"http://www.onvif.org/ver10/device/wsdl/GetSystemDateAndTime",
+			probeEnvelope,
+		)
 
 		cancel()
 
-		if err == nil {
-			return true
+		if err != nil {
+			continue
 		}
 
-		message := strings.ToLower(err.Error())
-		if strings.Contains(message, "onvif") || strings.Contains(message, "soap") {
+		if looksLikeONVIF(status, header, body) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// looksLikeONVIF 根据状态码 + 正文 + 响应头判断是否是 ONVIF 端点。
+func looksLikeONVIF(status int, header http.Header, body []byte) bool {
+	lowered := strings.ToLower(string(body))
+
+	hasMarker := false
+	for _, marker := range []string{"onvif", "soap", "<s:envelope", "<env:envelope", "getsystemdateandtime"} {
+		if strings.Contains(lowered, marker) {
+			hasMarker = true
+			break
+		}
+	}
+
+	switch {
+	case status == http.StatusOK:
+		return hasMarker
+	case status == http.StatusBadRequest,
+		status == http.StatusMethodNotAllowed,
+		status == http.StatusUnsupportedMediaType,
+		status == http.StatusInternalServerError:
+		return hasMarker || strings.Contains(lowered, "fault")
+	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+		return header.Get("WWW-Authenticate") != "" || hasMarker
+	default:
+		return false
+	}
 }
 
 // Authenticate 尝试一对凭据，成功时返回可用客户端并补齐服务地址。

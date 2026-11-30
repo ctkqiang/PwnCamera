@@ -185,11 +185,11 @@ func (s *Step) print(prefix string, color string, title string, detail string) {
 // 前缀着色、正文原色；无颜色时退化为纯文本。
 func emitPrefixed(prefix string, color string, message string) {
 	if !ColorEnabled() {
-		fmt.Printf("%s %s\n", prefix, message)
+		Printf("%s %s\n", prefix, message)
 		return
 	}
 
-	fmt.Printf("%s%s%s %s\n", color, prefix, "\033[0m", message)
+	Printf("%s%s%s %s\n", color, prefix, "\033[0m", message)
 }
 
 // prefixSpace 生成明细行的占位前缀，宽度与前缀一致，保持对齐。

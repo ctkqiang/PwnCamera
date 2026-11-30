@@ -578,7 +578,7 @@ func printScanSummary(options *model.ScanOptions, onvifResult OnvifScanResult, r
 		utilities.Heading("下一步", "")
 
 		for _, command := range next {
-			fmt.Printf("  %s %s\n", utilities.Cyan("$"), command)
+			utilities.Printf("  %s %s\n", utilities.Cyan("$"), command)
 		}
 	}
 }

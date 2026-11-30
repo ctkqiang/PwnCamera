@@ -17,8 +17,8 @@ func Man(arguments []string) error {
 		pages := man.Pages()
 		sort.Strings(pages)
 
-		fmt.Println()
-		fmt.Printf("%s（%d）\n", utilities.Cyan("可用手册页"), len(pages))
+		utilities.Println()
+		utilities.Printf("%s（%d）\n", utilities.Cyan("可用手册页"), len(pages))
 
 		width := 0
 		for _, page := range pages {
@@ -29,10 +29,10 @@ func Man(arguments []string) error {
 
 		for _, page := range pages {
 			padding := strings.Repeat(" ", width-utilities.Width(page))
-			fmt.Printf("  %s%s  %s\n", utilities.Green(page), padding, utilities.Dim(man.Summary(page)))
+			utilities.Printf("  %s%s  %s\n", utilities.Green(page), padding, utilities.Dim(man.Summary(page)))
 		}
 
-		fmt.Printf("\n运行 %s 查看正文。\n\n", utilities.Dim("pwncamera man <页面>"))
+		utilities.Printf("\n运行 %s 查看正文。\n\n", utilities.Dim("pwncamera man <页面>"))
 
 		return nil
 	}
@@ -52,7 +52,7 @@ func Man(arguments []string) error {
 		return fmt.Errorf("没有手册页 %q\n可用页面: %s", page, strings.Join(available, ", "))
 	}
 
-	fmt.Println(content)
+	utilities.Println(content)
 
 	return nil
 }

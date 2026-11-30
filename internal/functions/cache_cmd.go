@@ -23,7 +23,7 @@ const placeholderDash = "—"
 // Cache 是 cache 子命令的实现。
 func Cache(arguments []string) error {
 	if len(arguments) == 0 {
-		fmt.Println(cacheUsage)
+		utilities.Println(cacheUsage)
 		return nil
 	}
 
@@ -31,7 +31,7 @@ func Cache(arguments []string) error {
 
 	switch action {
 	case "-h", "--help", "help":
-		fmt.Println(cacheUsage)
+		utilities.Println(cacheUsage)
 		return nil
 
 	case "path":

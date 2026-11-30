@@ -1,7 +1,6 @@
 package utilities
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
@@ -29,24 +28,24 @@ type tableColumn[T any] struct {
 
 // Heading 输出小节标题：左侧竖条 + 标题 + 暗灰说明。
 func Heading(title string, note string) {
-	fmt.Println()
+	Println()
 
 	bar := Paint("│", constants.ColorCyan)
 	label := Bold(title)
 
 	// 窄屏时说明另起一行，避免标题被挤压。
 	if note != "" && SizeNow() == SizeCompact {
-		fmt.Printf("%s %s\n", bar, label)
-		fmt.Printf("  %s\n", Dim(note))
+		Printf("%s %s\n", bar, label)
+		Printf("  %s\n", Dim(note))
 		return
 	}
 
 	if note == "" {
-		fmt.Printf("%s %s\n", bar, label)
+		Printf("%s %s\n", bar, label)
 		return
 	}
 
-	fmt.Printf("%s %s %s\n", bar, label, Dim(note))
+	Printf("%s %s %s\n", bar, label, Dim(note))
 }
 
 // Rule 输出一条暗灰分隔线，宽度随终端收缩（20..100）。
@@ -59,7 +58,7 @@ func Rule() {
 		width = 20
 	}
 
-	fmt.Println(Dim(strings.Repeat("─", width)))
+	Println(Dim(strings.Repeat("─", width)))
 }
 
 // KeyValue 是键值块的一行。
@@ -96,8 +95,8 @@ func Block(pairs []KeyValue, indent int) {
 		}
 
 		if compact {
-			fmt.Printf("%s%s\n", prefix, Dim(pair.Key))
-			fmt.Printf("%s  %s\n", prefix, value)
+			Printf("%s%s\n", prefix, Dim(pair.Key))
+			Printf("%s  %s\n", prefix, value)
 
 			continue
 		}
@@ -113,18 +112,18 @@ func Block(pairs []KeyValue, indent int) {
 		if valueBudget > 0 && Width(value) > valueBudget {
 			lines := Wrap(value, valueBudget)
 
-			fmt.Printf("%s%s%s%s : %s\n",
+			Printf("%s%s%s%s : %s\n",
 				prefix, Dim(pair.Key), padding, "", lines[0])
 
 			valueIndent := prefix + strings.Repeat(" ", labelWidth+3)
 			for _, line := range lines[1:] {
-				fmt.Printf("%s%s\n", valueIndent, line)
+				Printf("%s%s\n", valueIndent, line)
 			}
 
 			continue
 		}
 
-		fmt.Printf("%s%s%s : %s\n", prefix, Dim(pair.Key), padding, value)
+		Printf("%s%s%s : %s\n", prefix, Dim(pair.Key), padding, value)
 	}
 }
 
@@ -150,7 +149,7 @@ func renderStringTable(title string, headers []string, rows [][]string, colorize
 	}
 
 	if len(rows) == 0 {
-		fmt.Println("  " + Dim("(无数据)"))
+		Println("  " + Dim("(无数据)"))
 		return
 	}
 
@@ -272,14 +271,14 @@ func (r tableRow) cell(index int) string {
 func renderStacked(headers []string, rows [][]string) {
 	for index, row := range rows {
 		if index > 0 {
-			fmt.Println()
+			Println()
 		}
 
 		if len(row) == 0 {
 			continue
 		}
 
-		fmt.Printf("  %s\n", Bold(row[0]))
+		Printf("  %s\n", Bold(row[0]))
 
 		for column := 1; column < len(row) && column < len(headers); column++ {
 			value := row[column]
@@ -287,7 +286,7 @@ func renderStacked(headers []string, rows [][]string) {
 				value = "—"
 			}
 
-			fmt.Printf("    %s %s\n", Dim(headers[column]+":"), value)
+			Printf("    %s %s\n", Dim(headers[column]+":"), value)
 		}
 	}
 }
@@ -295,7 +294,7 @@ func renderStacked(headers []string, rows [][]string) {
 // renderTable 输出等宽表格；标题为空时省略标题行。
 func renderTable[T any](title string, columns []tableColumn[T], items []T) {
 	if len(items) == 0 {
-		fmt.Println("  " + Dim("(无数据)"))
+		Println("  " + Dim("(无数据)"))
 		return
 	}
 
@@ -350,11 +349,11 @@ func renderTable[T any](title string, columns []tableColumn[T], items []T) {
 		Heading(title, "")
 	}
 
-	fmt.Println(Dim(formatRow(headers, widths, nil)))
-	fmt.Println(Dim(strings.Repeat("─", tableWidth(widths))))
+	Println(Dim(formatRow(headers, widths, nil)))
+	Println(Dim(strings.Repeat("─", tableWidth(widths))))
 
 	for index, row := range shown {
-		fmt.Println(formatRow(row, widths, rowColors[index]))
+		Println(formatRow(row, widths, rowColors[index]))
 	}
 }
 

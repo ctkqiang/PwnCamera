@@ -122,7 +122,7 @@ func Update(arguments []string) error {
 			return encodeError
 		}
 
-		fmt.Println(string(encoded))
+		utilities.Println(string(encoded))
 
 		return nil
 	}

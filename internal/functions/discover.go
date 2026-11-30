@@ -138,6 +138,12 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, error) {
 	options.Duration = time.Duration(*duration) * time.Second
 	options.Round = time.Duration(*round) * time.Second
 
+	// 总时长比单轮窗口还短时，把窗口收紧到总时长：
+	// 否则 --duration 1 会实际跑满 3 秒，看起来像「不听话」。
+	if options.Duration > 0 && options.Round > options.Duration {
+		options.Round = options.Duration
+	}
+
 	return options, nil
 }
 

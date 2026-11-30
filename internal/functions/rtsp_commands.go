@@ -22,14 +22,14 @@ import (
 // Rtsp 是 rtsp 子命令的实现。
 func Rtsp(arguments []string) error {
 	if len(arguments) == 0 {
-		fmt.Println(rtspUsage)
+		utilities.Println(rtspUsage)
 		return nil
 	}
 
 	action := strings.ToLower(arguments[0])
 
 	if action == "-h" || action == "--help" || action == "help" {
-		fmt.Println(rtspUsage)
+		utilities.Println(rtspUsage)
 		return nil
 	}
 

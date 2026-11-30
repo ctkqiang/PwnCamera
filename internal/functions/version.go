@@ -78,7 +78,7 @@ func Version(arguments []string) error {
 			return err
 		}
 
-		fmt.Println(string(encoded))
+		utilities.Println(string(encoded))
 
 		return nil
 	}
