@@ -365,7 +365,15 @@ pwncamera update             # 下载 → sha256 校验 → 原子替换
 pwncamera update --version v0.2.0 --force
 ```
 
-不需要再 `go install`：升级后原地替换当前二进制（Windows 写 `.new`）。
+已安装的用户升级（两条路，效果相同）：
+
+```bash
+pwncamera update              # 下载预编译发布包，原地替换
+pwncamera update --via-go     # 用 go install 重新编译安装（go install 用户更自然）
+go install github.com/ctkqiang/pwncamera@latest   # 最原始的方式，等价于上一条
+```
+
+不需要卸载重装：升级后原地替换当前二进制（Windows 写 `.new`）。
 
 - 交互终端启动时每天最多检查一次，有新版本打一行提醒；脚本/CI 不检查；
   `PWNCAMERA_NO_UPDATE_CHECK=1` 关闭。

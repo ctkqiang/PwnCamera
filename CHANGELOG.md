@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.4] — go install 用户的升级路径
+
+### 新增
+
+- `pwncamera update --via-go`：用 `go install <module>@latest` 升级，
+  适合以 go install 安装的用户（不依赖预编译资产，复用本机 Go 工具链）；
+  支持 `--version` 指定版本。
+- `pwncamera version` 的「升级」一行按安装方式给出命令：
+  go install 构建显示 `pwncamera update --via-go（或 go install …@latest）`。
+- `pwncamera update` 在 go install 构建上会提示同样的替代路径。
+
+### 文档
+
+- README / man install / 文档站 FAQ 补充「已有安装如何升级」的两条路径。
+
 ## [0.7.3] — 移除内部代号
 
 ### 清理

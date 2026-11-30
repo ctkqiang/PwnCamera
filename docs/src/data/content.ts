@@ -412,7 +412,7 @@ export const faqs: FaqItem[] = [
   {
     question: '怎么升级？需要重新 go install 吗？',
     answer:
-      '不需要。直接 pwncamera update：按当前系统与架构下载发布包，校验 sha256 后原地替换（Windows 写 .new）。也可以 --check 只看、--json 给脚本、--version v0.2.0 指定版本。交互终端启动时每天最多检查一次，有新版本会提示一行；脚本/CI 不检查，PWNCAMERA_NO_UPDATE_CHECK=1 可关闭。',
+      '不需要。go install 安装的用户可以继续 pwncamera update --via-go（等价 go install github.com/ctkqiang/pwncamera@latest），或用 pwncamera update 下载预编译发布包，校验 sha256 后原地替换（Windows 写 .new）。也可以 --check 只看、--json 给脚本、--version v0.2.0 指定版本。交互终端启动时每天最多检查一次，有新版本会提示一行；脚本/CI 不检查，PWNCAMERA_NO_UPDATE_CHECK=1 可关闭。',
   },
   {
     question: '升级会不会把工具弄坏？',

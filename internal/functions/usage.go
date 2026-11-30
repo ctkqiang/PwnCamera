@@ -188,11 +188,14 @@ const updateUsage = `用法: pwncamera update [选项]
   --version <tag>                  安装指定版本（如 v0.2.0，可省略 v）
   --force                          版本相同时强制重装
   --json                           以 JSON 输出检查结果（脚本用）
+  --via-go                         用 go install 升级（go install 安装的用户适用）
   -h, --help                       显示本帮助
 
 说明:
   从 GitHub Releases 下载与当前系统/架构匹配的包，校验 sha256 后原地替换；
   Windows 会写出 pwncamera.exe.new 由用户手动替换。
+  go install 安装的用户可加 --via-go：等价 go install github.com/ctkqiang/pwncamera@latest，
+  不依赖预编译资产；两者升级到同一路径（GOBIN 或 GOPATH/bin）。
   发布通道可用环境变量覆盖（镜像 / 离线 / 测试）：
     PWNCAMERA_RELEASE_API=https://mirror.example/repos/...
   升级提醒：交互终端上每天最多检查一次，有新版本时提示一行；
@@ -203,6 +206,8 @@ const updateUsage = `用法: pwncamera update [选项]
   $ pwncamera update --json
   $ pwncamera update
   $ pwncamera update --version v0.2.0 --force
+  $ pwncamera update --via-go
+  $ pwncamera update --via-go --version v0.2.0
   $ PWNCAMERA_RELEASE_API=https://ghproxy.example/... pwncamera update`
 
 const manUsage = `用法: pwncamera man [page]

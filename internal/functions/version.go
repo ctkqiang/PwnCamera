@@ -31,6 +31,16 @@ const versionUsage = `用法: pwncamera version [--json]
   $ pwncamera version --json
   $ pwncamera --version`
 
+// upgradeHint 按安装方式给出升级命令：
+// go install 装出来的二进制，继续用 go install 升级最自然。
+func upgradeHint() string {
+	if installedViaGo() {
+		return constants.TOOL_NAME + " update --via-go（或 go install " + constants.MODULE_PATH + "@latest）"
+	}
+
+	return constants.TOOL_NAME + " update"
+}
+
 // versionReport 是 --json 的输出结构。
 type versionReport struct {
 	Version      string `json:"version"`
@@ -107,7 +117,7 @@ func Version(arguments []string) error {
 		utilities.KeyValue{Key: "Go", Value: report.Go},
 		utilities.KeyValue{Key: "仓库", Value: report.Repo},
 		utilities.KeyValue{Key: "数据目录", Value: report.DataDir},
-		utilities.KeyValue{Key: "升级", Value: constants.TOOL_NAME + " update"},
+		utilities.KeyValue{Key: "升级", Value: upgradeHint()},
 	)
 
 	utilities.KeyValues(pairs)

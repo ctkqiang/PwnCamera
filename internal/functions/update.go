@@ -23,6 +23,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -76,6 +77,9 @@ type updateOptions struct {
 	TargetVersion string
 	Force         bool
 	JSON          bool
+	// ViaGo 用 `go install <module>@latest` 升级，而不是下载发布包。
+	// go install 安装的用户更熟悉这条路，也不需要预编译资产。
+	ViaGo bool
 }
 
 // updateReport 是 --json 的输出结构，供脚本消费。
@@ -96,6 +100,11 @@ func Update(arguments []string) error {
 	}
 
 	current := version.Normalize(constants.EffectiveVersion())
+
+	// go install 安装的用户：直接用同一套工具链重装，不依赖发布资产。
+	if options.ViaGo {
+		return upgradeViaGo(options)
+	}
 
 	info, err := fetchRelease(options.TargetVersion)
 	if err != nil {
@@ -135,6 +144,12 @@ func Update(arguments []string) error {
 		{Key: "发布页", Value: info.HTMLURL},
 	}, 2)
 
+	// go install 安装的二进制，换发布包也可以，但继续用 go install 更自然。
+	if installedViaGo() {
+		utilities.Note("当前是 go install 安装：可用 pwncamera update --via-go（等价 go install %s@latest）",
+			constants.MODULE_PATH)
+	}
+
 	if !available && !options.Force {
 		utilities.Success("已是最新版本 %s", latest)
 		utilities.Info("用 --force 可强制重装当前版本")
@@ -151,7 +166,7 @@ func Update(arguments []string) error {
 	}
 
 	if options.CheckOnly {
-		utilities.Info("升级命令：pwncamera update")
+		utilities.Info("升级命令：pwncamera update（或 %s update --via-go）", constants.TOOL_NAME)
 
 		return nil
 	}
@@ -170,6 +185,7 @@ func parseUpdateOptions(arguments []string) (updateOptions, error) {
 	flagSet.StringVar(&options.TargetVersion, "version", "", "安装指定版本（如 v0.2.0）")
 	flagSet.BoolVar(&options.Force, "force", false, "强制重装（即使版本相同）")
 	flagSet.BoolVar(&options.JSON, "json", false, "以 JSON 输出检查结果")
+	flagSet.BoolVar(&options.ViaGo, "via-go", false, "用 go install 升级（go install 安装的用户适用）")
 
 	flags, positional := SplitArguments(arguments, map[string]bool{
 		"--version": true,
@@ -244,6 +260,59 @@ func upgrade(info *release, tag string) error {
 	defer func() { _ = os.Remove(binary) }()
 
 	return replaceExecutable(binary, tag)
+}
+
+// goInstallSpec 生成 go install 的目标路径（纯函数，便于测试）。
+func goInstallSpec(targetVersion string) string {
+	module := constants.MODULE_PATH
+
+	if trimmed := strings.TrimSpace(targetVersion); trimmed != "" {
+		if !strings.HasPrefix(trimmed, "v") {
+			trimmed = "v" + trimmed
+		}
+
+		return module + "@" + trimmed
+	}
+
+	return module + "@latest"
+}
+
+// installedViaGo 判断当前二进制是否来自 go install。
+func installedViaGo() bool {
+	source := version.Source(constants.BuildVersion)
+
+	return strings.Contains(source, "go install")
+}
+
+// upgradeViaGo 用 `go install <module>@latest`（或指定版本）升级。
+//
+// 好处：复用用户的 Go 工具链与模块代理，不依赖当前平台是否有发布资产；
+// 代价：需要本机装有 Go（能 go install 安装的用户必然满足）。
+func upgradeViaGo(options updateOptions) error {
+	spec := goInstallSpec(options.TargetVersion)
+
+	utilities.Heading("升级", "go install")
+	utilities.Info("执行: go install %s", spec)
+	utilities.Note("产物落在 $(go env GOBIN) 或 $(go env GOPATH)/bin，与 pwncamera update 同一路径")
+
+	goBinary, lookErr := exec.LookPath("go")
+	if lookErr != nil {
+		return fmt.Errorf("未找到 go 工具链；请先用 go install %s 安装，或用 pwncamera update 下载发布包", spec)
+	}
+
+	command := exec.Command(goBinary, "install", spec)
+	command.Stdout = os.Stdout
+	command.Stderr = os.Stderr
+	command.Stdin = os.Stdin
+
+	if err := command.Run(); err != nil {
+		return fmt.Errorf("go install 失败: %w", err)
+	}
+
+	utilities.Success("已通过 go install 升级到 %s", spec)
+	utilities.Info("重新运行 %s version 确认", constants.TOOL_NAME)
+
+	return nil
 }
 
 // assetNames 返回发布里所有资产名，用于报错提示。

@@ -70,10 +70,20 @@ make cross-build    # 9 个目标
 ```bash
 pwncamera update --check              # 只检查
 pwncamera update                      # 下载 → 校验 sha256 → 原子替换
+pwncamera update --via-go             # 用 go install 升级（go install 用户适用）
 pwncamera update --version v0.2.0     # 安装指定版本
 pwncamera update --force              # 版本相同也重装
 pwncamera update --json               # 机器可读（current/latest/update_available）
 ```
+
+`--via-go` 等价于手动执行：
+
+```bash
+go install github.com/ctkqiang/pwncamera@latest
+```
+
+两者都会落到同一个位置（`$(go env GOBIN)` 或 `$(go env GOPATH)/bin`）。
+`pwncamera version` 的「升级」一行会按安装方式给出对应命令。
 
 替换策略：
 

@@ -248,3 +248,38 @@ func TestRefreshUpdateCheck(t *testing.T) {
 		t.Errorf("检查时间异常: %v", state.CheckedAt)
 	}
 }
+
+func TestGoInstallSpec(t *testing.T) {
+	cases := map[string]string{
+		"":         "github.com/ctkqiang/pwncamera@latest",
+		"v0.2.0":   "github.com/ctkqiang/pwncamera@v0.2.0",
+		"0.2.0":    "github.com/ctkqiang/pwncamera@v0.2.0",
+		"v0.2.0\n": "github.com/ctkqiang/pwncamera@v0.2.0",
+	}
+
+	for input, want := range cases {
+		if got := goInstallSpec(input); got != want {
+			t.Errorf("goInstallSpec(%q) = %q，期望 %q", input, got, want)
+		}
+	}
+}
+
+func TestParseUpdateOptionsViaGo(t *testing.T) {
+	options, err := parseUpdateOptions([]string{"--via-go"})
+	if err != nil {
+		t.Fatalf("--via-go 解析失败: %v", err)
+	}
+
+	if !options.ViaGo {
+		t.Error("--via-go 未生效")
+	}
+
+	options, err = parseUpdateOptions([]string{"--via-go", "--version", "0.2.0"})
+	if err != nil {
+		t.Fatalf("组合参数解析失败: %v", err)
+	}
+
+	if !options.ViaGo || options.TargetVersion != "v0.2.0" {
+		t.Errorf("组合参数异常: %+v", options)
+	}
+}
