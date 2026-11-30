@@ -354,6 +354,25 @@ PwnCamera/
 
 ---
 
+## 版本与升级
+
+```bash
+pwncamera version            # 版本 / 来源（发布包·go install·本地构建）/ 提交号
+pwncamera version --json     # 脚本用
+pwncamera --version          # 全局开关，只输出版本
+pwncamera update --check     # 检查
+pwncamera update             # 下载 → sha256 校验 → 原子替换
+pwncamera update --version v0.2.0 --force
+```
+
+不需要再 `go install`：升级后原地替换当前二进制（Windows 写 `.new`）。
+
+- 交互终端启动时每天最多检查一次，有新版本打一行提醒；脚本/CI 不检查；
+  `PWNCAMERA_NO_UPDATE_CHECK=1` 关闭。
+- 版本比较只取 `major.minor.patch`，`dirty`、`-3-gabc`、伪版本后缀都不参与，
+  所以 go install 与发布包可以互相升级。
+- 离线/镜像：`PWNCAMERA_RELEASE_API=<api base>`。
+
 ## 发布流程
 
 - `main` 有提交 → `tag.yml` 计算下一个 patch 版本（`v0.1.0` 起步，逐次 +1），

@@ -181,19 +181,29 @@ const cacheUsage = `用法: pwncamera cache <action>
   $ pwncamera cache show 192.168.1.10
   $ pwncamera cache clear`
 
-const updateUsage = `用法: pwncamera update [--check]
+const updateUsage = `用法: pwncamera update [选项]
 
-参数
-  --check                          只检查是否有新版本，不下载
+选项
+  --check, -c                      只检查是否有新版本
+  --version <tag>                  安装指定版本（如 v0.2.0，可省略 v）
+  --force                          版本相同时强制重装
+  --json                           以 JSON 输出检查结果（脚本用）
+  -h, --help                       显示本帮助
 
 说明:
-  从 GitHub Releases 下载与当前系统/架构匹配的二进制并原地替换；
-  Termux 上会匹配 android/arm64 资产。也可用
-  go install github.com/ctkqiang/pwncamera@latest 安装。
+  从 GitHub Releases 下载与当前系统/架构匹配的包，校验 sha256 后原地替换；
+  Windows 会写出 pwncamera.exe.new 由用户手动替换。
+  发布通道可用环境变量覆盖（镜像 / 离线 / 测试）：
+    PWNCAMERA_RELEASE_API=https://mirror.example/repos/...
+  升级提醒：交互终端上每天最多检查一次，有新版本时提示一行；
+  脚本或 CI（非 TTY）不检查，也可用 PWNCAMERA_NO_UPDATE_CHECK=1 关闭。
 
 示例:
   $ pwncamera update --check
-  $ pwncamera update`
+  $ pwncamera update --json
+  $ pwncamera update
+  $ pwncamera update --version v0.2.0 --force
+  $ PWNCAMERA_RELEASE_API=https://ghproxy.example/... pwncamera update`
 
 const manUsage = `用法: pwncamera man [page]
 

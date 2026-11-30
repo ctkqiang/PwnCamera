@@ -10,6 +10,8 @@
 package app
 
 import (
+	"os"
+
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/functions"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
@@ -30,15 +32,36 @@ var commandHandlers = map[string]utilities.CommandFunction{
 	"help":     functions.Help,
 }
 
+// commandName 返回用户输入的子命令名（不含参数），裸跑时为空。
+func commandName() string {
+	if len(os.Args) < 2 {
+		return ""
+	}
+
+	return os.Args[1]
+}
+
 func init() {
 	for name, handler := range commandHandlers {
 		utilities.RegisterCommand(name, handler)
 	}
 }
 
-// Run 是进程入口：初始化日志 → 打 banner → 分发子命令。
+// Run 是进程入口：初始化日志 → 处理全局开关 → 打 banner → 新版本提醒 → 分发。
 func Run() {
 	utilities.Init(constants.LevelInfo)
+
+	command := commandName()
+
+	// 全局 --version / -V：不打印 banner，直接给出版本（脚本友好）。
+	if command == "--version" || command == "-V" {
+		if err := functions.Version(nil); err != nil {
+			utilities.Error("%v", err)
+			os.Exit(1)
+		}
+
+		return
+	}
 
 	// banner 只在交互终端打印：被管道/脚本调用时不污染机器可读输出。
 	// 注意判定用的是 InteractiveOutput 而不是 ColorEnabled——NO_COLOR 只是
@@ -46,6 +69,9 @@ func Run() {
 	if utilities.InteractiveOutput() {
 		functions.PrintBanner()
 	}
+
+	// 新版本提醒：只读本地缓存、必要时后台刷新，不阻塞当前命令。
+	functions.MaybeNotifyUpdate(command)
 
 	// 这里刻意不注册 SIGINT/SIGTERM 处理器。
 	//

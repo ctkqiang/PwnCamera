@@ -11,6 +11,9 @@ const (
 	TOOL_NAME = "pwncamera"
 	CODENAME  = "panopticon"
 	REPO      = "https://github.com/ctkqiang/PwnCamera"
+
+	// MODULE_PATH 是 go install 用的模块路径（不带协议前缀）。
+	MODULE_PATH = "github.com/ctkqiang/pwncamera"
 )
 
 const (

@@ -25,15 +25,32 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
+	"github.com/ctkqiang/pwncamera/internal/version"
 )
 
-// releaseAPI 是「最新发布」接口；tag 查询失败时用 tags 接口兜底。
-const releaseAPI = "https://api.github.com/repos/ctkqiang/PwnCamera/releases/latest"
+// defaultReleaseAPI 是发布查询的基础地址。
+//
+// 可以用 PWNCAMERA_RELEASE_API 覆盖（指向镜像、代理或本地测试服务器）：
+//
+//	PWNCAMERA_RELEASE_API=https://ghproxy.example/repos/... pwncamera update
+//
+// 路径后缀固定为 /releases/latest 或 /releases/tags/<tag>。
+const defaultReleaseAPI = "https://api.github.com/repos/ctkqiang/PwnCamera"
+
+// releaseAPIBase 返回当前生效的发布 API 基础地址（去掉结尾斜杠）。
+func releaseAPIBase() string {
+	if override := strings.TrimSpace(os.Getenv("PWNCAMERA_RELEASE_API")); override != "" {
+		return strings.TrimRight(override, "/")
+	}
+
+	return defaultReleaseAPI
+}
 
 // httpTimeout 覆盖下载大文件的整体上限；12MB 左右的二进制在慢网下也够。
 const httpTimeout = 120 * time.Second
@@ -53,72 +70,157 @@ type release struct {
 	Assets  []releaseAsset `json:"assets"`
 }
 
+// updateOptions 是 update 子命令的运行参数。
+type updateOptions struct {
+	CheckOnly     bool
+	TargetVersion string
+	Force         bool
+	JSON          bool
+}
+
+// updateReport 是 --json 的输出结构，供脚本消费。
+type updateReport struct {
+	Current         string `json:"current"`
+	Latest          string `json:"latest"`
+	UpdateAvailable bool   `json:"update_available"`
+	Asset           string `json:"asset,omitempty"`
+	URL             string `json:"url,omitempty"`
+	Platform        string `json:"platform"`
+}
+
 // Update 是 update 子命令的实现。
 func Update(arguments []string) error {
-	checkOnly := false
-
-	for _, argument := range arguments {
-		switch argument {
-		case "--check", "-c":
-			checkOnly = true
-		case "-h", "--help":
-			printUsage(updateUsage)
-			return nil
-		default:
-			return fmt.Errorf("未知参数: %s（用 --check 只检查）", argument)
-		}
+	options, err := parseUpdateOptions(arguments)
+	if err != nil {
+		return err
 	}
 
-	current := strings.TrimPrefix(constants.EffectiveVersion(), "v")
+	current := version.Normalize(constants.EffectiveVersion())
+
+	info, err := fetchRelease(options.TargetVersion)
+	if err != nil {
+		return fmt.Errorf("检查更新失败: %w\n提示：离线或代理环境可用 PWNCAMERA_RELEASE_API 指向镜像", err)
+	}
+
+	latest := version.Normalize(info.TagName)
+	available := version.Compare(latest, current) > 0
+
+	assetName := assetNameFor(runtime.GOOS, runtime.GOARCH, strings.TrimPrefix(latest, "v"))
+
+	if options.JSON {
+		report := updateReport{
+			Current:         current,
+			Latest:          latest,
+			UpdateAvailable: available,
+			Asset:           assetName,
+			URL:             info.HTMLURL,
+			Platform:        runtime.GOOS + "/" + runtime.GOARCH,
+		}
+
+		encoded, encodeError := json.MarshalIndent(report, "", "  ")
+		if encodeError != nil {
+			return encodeError
+		}
+
+		fmt.Println(string(encoded))
+
+		return nil
+	}
 
 	utilities.Heading("版本", constants.TOOL_NAME)
 	utilities.Block([]utilities.KeyValue{
-		{Key: "当前", Value: constants.EffectiveVersion()},
+		{Key: "当前", Value: current},
+		{Key: "最新", Value: latest},
 		{Key: "平台", Value: runtime.GOOS + "/" + runtime.GOARCH},
+		{Key: "发布页", Value: info.HTMLURL},
 	}, 2)
 
-	latest, err := fetchLatestRelease()
+	if !available && !options.Force {
+		utilities.Success("已是最新版本 %s", latest)
+		utilities.Info("用 --force 可强制重装当前版本")
+
+		return nil
+	}
+
+	if !available && options.Force {
+		utilities.Warn("当前已是最新版本，按 --force 重新安装 %s", latest)
+	} else if version.IsDev(current) {
+		utilities.Warn("当前是开发构建，将安装发布版 %s", latest)
+	} else {
+		utilities.Warn("发现新版本 %s（当前 %s）", latest, current)
+	}
+
+	if options.CheckOnly {
+		utilities.Info("升级命令：pwncamera update")
+
+		return nil
+	}
+
+	return upgrade(info, latest)
+}
+
+// parseUpdateOptions 解析 update 的参数。
+func parseUpdateOptions(arguments []string) (updateOptions, error) {
+	options := updateOptions{}
+
+	flagSet := NewFlagSet("update")
+
+	flagSet.BoolVar(&options.CheckOnly, "check", false, "只检查是否有新版本")
+	flagSet.BoolVar(&options.CheckOnly, "c", false, "只检查（简写）")
+	flagSet.StringVar(&options.TargetVersion, "version", "", "安装指定版本（如 v0.2.0）")
+	flagSet.BoolVar(&options.Force, "force", false, "强制重装（即使版本相同）")
+	flagSet.BoolVar(&options.JSON, "json", false, "以 JSON 输出检查结果")
+
+	flags, positional := SplitArguments(arguments, map[string]bool{
+		"--version": true,
+	})
+
+	done, err := ParseFlagSet(flagSet, flags, updateUsage)
+	if done {
+		return options, err
+	}
+
 	if err != nil {
-		return fmt.Errorf("检查更新失败: %w", err)
+		return options, err
 	}
 
-	remote := strings.TrimPrefix(latest.TagName, "v")
-
-	if current == "dev" {
-		utilities.Warn("当前是开发构建（无版本号），无法比较")
-		utilities.Info("最新发布: %s  %s", latest.TagName, latest.HTMLURL)
-		return nil
+	if len(positional) > 0 {
+		return options, fmt.Errorf("未知参数: %s", strings.Join(positional, " "))
 	}
 
-	if compareVersions(remote, current) <= 0 {
-		utilities.Success("已是最新版本 %s", remote)
-		return nil
+	if options.TargetVersion != "" && !strings.HasPrefix(options.TargetVersion, "v") {
+		options.TargetVersion = "v" + options.TargetVersion
 	}
 
-	utilities.Warn("发现新版本 %s（当前 %s）", remote, constants.EffectiveVersion())
-	utilities.Info("发布页 %s", latest.HTMLURL)
-
-	if checkOnly {
-		return nil
-	}
-
-	return upgrade(latest, remote)
+	return options, nil
 }
 
 // upgrade 下载并替换当前二进制。
-func upgrade(info *release, version string) error {
-	assetName := assetNameFor(runtime.GOOS, runtime.GOARCH, version)
+func upgrade(info *release, tag string) error {
+	versionNumber := strings.TrimPrefix(tag, "v")
+	assetName := assetNameFor(runtime.GOOS, runtime.GOARCH, versionNumber)
 
 	asset, ok := findAsset(info, assetName)
 	if !ok {
-		// 按命名规则找不到时，退化为「同 OS/架构的任意资产」，
-		// 兼容发布流程改名或附加后缀的情况。
+		// 按命名规则找不到时退化为「同 OS/架构的任意资产」，兼容改名或附加后缀。
 		asset, ok = findAssetByPlatform(info, runtime.GOOS, runtime.GOARCH)
 	}
 
 	if !ok {
-		return fmt.Errorf("发布里没有匹配 %s/%s 的资产（期望 %s）\n可手动下载：%s",
-			runtime.GOOS, runtime.GOARCH, assetName, info.HTMLURL)
+		return fmt.Errorf("发布里没有匹配 %s/%s 的资产（期望 %s）\n可用资产: %s\n可手动下载：%s",
+			runtime.GOOS, runtime.GOARCH, assetName,
+			strings.Join(assetNames(info), ", "), info.HTMLURL)
+	}
+
+	// 先确认目标目录可写，避免下载完才发现没权限。
+	target, err := executablePath()
+	if err != nil {
+		return err
+	}
+
+	if err := ensureWritable(filepath.Dir(target)); err != nil {
+		return fmt.Errorf("安装目录不可写：%s\n请用 sudo 重试，或改用 go install %s@latest",
+			filepath.Dir(target), constants.MODULE_PATH)
 	}
 
 	utilities.Info("下载 %s（%.1f MB）", asset.Name, float64(asset.Size)/(1024*1024))
@@ -141,7 +243,48 @@ func upgrade(info *release, version string) error {
 
 	defer func() { _ = os.Remove(binary) }()
 
-	return replaceExecutable(binary, version)
+	return replaceExecutable(binary, tag)
+}
+
+// assetNames 返回发布里所有资产名，用于报错提示。
+func assetNames(info *release) []string {
+	names := make([]string, 0, len(info.Assets))
+	for _, asset := range info.Assets {
+		names = append(names, asset.Name)
+	}
+
+	sort.Strings(names)
+
+	return names
+}
+
+// executablePath 返回当前可执行文件的真实路径（解析符号链接）。
+func executablePath() (string, error) {
+	current, err := os.Executable()
+	if err != nil {
+		return "", fmt.Errorf("无法定位当前可执行文件: %w", err)
+	}
+
+	if resolved, resolveError := filepath.EvalSymlinks(current); resolveError == nil {
+		current = resolved
+	}
+
+	return current, nil
+}
+
+// ensureWritable 通过「在目录里建临时文件」判断写权限：
+// 比权限位判断可靠（ACL、只读挂载、容器里的奇怪属主都能覆盖）。
+func ensureWritable(directory string) error {
+	probe, err := os.CreateTemp(directory, ".pwncamera-write-*")
+	if err != nil {
+		return err
+	}
+
+	name := probe.Name()
+	_ = probe.Close()
+	_ = os.Remove(name)
+
+	return nil
 }
 
 // assetNameFor 生成发布资产名，规则必须与 .github/workflows/release.yml 一致。
@@ -455,7 +598,7 @@ func replaceExecutable(newBinary string, version string) error {
 	}
 
 	utilities.Success("已升级到 %s", version)
-	utilities.Info("重新运行 %s 生效", constants.TOOL_NAME)
+	utilities.Info("重新运行 %s version 确认；后续升级仍用 pwncamera update", constants.TOOL_NAME)
 
 	return nil
 }
@@ -504,11 +647,21 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(digest.Sum(nil)), nil
 }
 
-// fetchLatestRelease 请求 GitHub Releases API。
-func fetchLatestRelease() (*release, error) {
-	client := &http.Client{Timeout: 20 * time.Second}
+// fetchRelease 请求 GitHub Releases API；tag 为空取 latest，否则取指定 tag。
+func fetchRelease(tag string) (*release, error) {
+	return fetchReleaseWithTimeout(tag, 20*time.Second)
+}
 
-	request, err := http.NewRequest(http.MethodGet, releaseAPI, nil)
+// fetchReleaseWithTimeout 与 fetchRelease 相同，但可指定超时（后台检查用更短的）。
+func fetchReleaseWithTimeout(tag string, timeout time.Duration) (*release, error) {
+	endpoint := releaseAPIBase() + "/releases/latest"
+	if tag != "" {
+		endpoint = releaseAPIBase() + "/releases/tags/" + tag
+	}
+
+	client := &http.Client{Timeout: timeout}
+
+	request, err := http.NewRequest(http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -523,6 +676,10 @@ func fetchLatestRelease() (*release, error) {
 	defer func() { _ = response.Body.Close() }()
 
 	if response.StatusCode == http.StatusNotFound {
+		if tag != "" {
+			return nil, fmt.Errorf("发布 %s 不存在（先确认 tag 已发布）", tag)
+		}
+
 		return nil, errors.New("仓库还没有发布任何版本（先打 tag 触发 Release）")
 	}
 
@@ -545,59 +702,4 @@ func fetchLatestRelease() (*release, error) {
 	}
 
 	return &info, nil
-}
-
-// compareVersions 比较点分版本号，返回 -1/0/1。
-// 不做 SemVer 预发布标识比较：发布 tag 形态固定为 vMAJOR.MINOR.PATCH。
-func compareVersions(left string, right string) int {
-	leftParts := strings.Split(strings.TrimPrefix(left, "v"), ".")
-	rightParts := strings.Split(strings.TrimPrefix(right, "v"), ".")
-
-	length := len(leftParts)
-	if len(rightParts) > length {
-		length = len(rightParts)
-	}
-
-	for index := 0; index < length; index++ {
-		leftValue := 0
-		if index < len(leftParts) {
-			leftValue = atoiSafe(leftParts[index])
-		}
-
-		rightValue := 0
-		if index < len(rightParts) {
-			rightValue = atoiSafe(rightParts[index])
-		}
-
-		if leftValue > rightValue {
-			return 1
-		}
-
-		if leftValue < rightValue {
-			return -1
-		}
-	}
-
-	return 0
-}
-
-// atoiSafe 解析失败按 0 处理，避免版本号带后缀时 panic。
-func atoiSafe(value string) int {
-	number := 0
-	parsed := false
-
-	for _, char := range value {
-		if char < '0' || char > '9' {
-			break
-		}
-
-		number = number*10 + int(char-'0')
-		parsed = true
-	}
-
-	if !parsed {
-		return 0
-	}
-
-	return number
 }

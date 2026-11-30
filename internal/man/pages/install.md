@@ -68,17 +68,47 @@ make cross-build    # 9 个目标
 ## 升级
 
 ```bash
-pwncamera update --check    # 只查新版本
-pwncamera update            # 下载 → 校验 sha256 → 原子替换
+pwncamera update --check              # 只检查
+pwncamera update                      # 下载 → 校验 sha256 → 原子替换
+pwncamera update --version v0.2.0     # 安装指定版本
+pwncamera update --force              # 版本相同也重装
+pwncamera update --json               # 机器可读（current/latest/update_available）
 ```
 
 替换策略：
 
-- Unix：写入同目录临时文件后 `rename` 覆盖，原子生效。
-- Windows：运行中的 exe 无法覆盖，会写出 `pwncamera.exe.new`，
-  关闭程序后改名替换即可。
+- Unix：写入同目录临时文件后 `rename` 覆盖，原子生效；
+- Windows：运行中的 exe 无法覆盖，写出 `pwncamera.exe.new`，关闭程序后改名；
+- 安装目录不可写时会提前报错，并提示用 `sudo` 或 `go install`。
 
-也可继续用 `go install ...@latest` 升级。
+### 版本从哪来
+
+| 安装方式 | 版本形态 | `pwncamera version` 里的「来源」 |
+| --- | --- | --- |
+| 发布包 | `v0.2.0` | 发布包（ldflags 注入） |
+| `go install` | `v0.2.0` 或伪版本 `v0.2.1-0.2026…` | go install（伪版本） |
+| 本地 `make build` | `v0.1.0-3-gabc-dirty` | 本地开发构建 / VCS 构建 |
+
+比较只取 `major.minor.patch`：`-dirty`、`-3-gabc`、`-0.2026…` 这些后缀
+不参与比较，所以从任意安装方式升级都不会误判。
+
+### 升级提醒
+
+交互终端上，命令启动时读本地缓存（`~/.pwncamera/update-check.json`）：
+
+- 一天最多检查一次；过期后在**后台**请求 GitHub，不阻塞当前命令；
+- 发现新版本只打一行：`[!] 有新版本 v0.2.0（当前 v0.1.0）→ pwncamera update`；
+- 脚本 / 管道 / CI 不检查；`PWNCAMERA_NO_UPDATE_CHECK=1` 可永久关闭。
+
+### 镜像与离线环境
+
+发布查询地址可覆盖（指向代理、镜像或自建服务）：
+
+```bash
+PWNCAMERA_RELEASE_API=https://ghproxy.example/repos/ctkqiang/PwnCamera pwncamera update
+```
+
+路径后缀固定为 `/releases/latest` 或 `/releases/tags/<tag>`。
 
 ## 外部依赖
 

@@ -295,7 +295,7 @@ export const commandGroups: CommandGroup[] = [
       { command: 'vendors [keyword]', desc: '列出内建厂商（466 家）' },
       { command: 'cache list|show|clear|path', desc: '管理本机缓存' },
       { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/discover/cache/install）' },
-      { command: 'update [--check]', desc: '检查并升级到最新版本' },
+      { command: 'update [--check|--json]', desc: '检查并升级到最新版本（支持指定版本/强制重装）' },
       { command: 'version', desc: '版本、平台与数据目录' },
       { command: 'help [command]', desc: '总览或单命令用法' },
     ],
@@ -410,9 +410,14 @@ export const faqs: FaqItem[] = [
       '非 TTY 或 NO_COLOR=1 时自动去色，落盘内容保持纯文本。需要管道里保留颜色（例如 | less -R）用 FORCE_COLOR=1；排版宽度可用 COLUMNS=72 固定，方便截图与 CI 日志。',
   },
   {
+    question: '怎么升级？需要重新 go install 吗？',
+    answer:
+      '不需要。直接 pwncamera update：按当前系统与架构下载发布包，校验 sha256 后原地替换（Windows 写 .new）。也可以 --check 只看、--json 给脚本、--version v0.2.0 指定版本。交互终端启动时每天最多检查一次，有新版本会提示一行；脚本/CI 不检查，PWNCAMERA_NO_UPDATE_CHECK=1 可关闭。',
+  },
+  {
     question: '升级会不会把工具弄坏？',
     answer:
-      'update 先下载匹配平台的发布包，校验 sha256 通过后才替换；替换用同目录临时文件 + rename，是原子操作。Windows 无法覆盖运行中的 exe，会写出 pwncamera.exe.new 并提示手动改名。',
+      'update 先下载匹配平台的发布包，校验 sha256 通过后才替换；替换用同目录临时文件 + rename，是原子操作。Windows 无法覆盖运行中的 exe，会写出 pwncamera.exe.new 并提示手动改名。版本比较只取 major.minor.patch，go install 的伪版本与本地 dirty 构建都能正确判断。',
   },
   {
     question: '能否对公网摄像头直接跑？',

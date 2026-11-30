@@ -40,6 +40,10 @@ check "help 输出分组" "侦察" "$BIN" help
 check "help onvif 输出动作" "deface" "$BIN" help onvif
 check "help install 输出安装说明" "go install" "$BIN" help install
 check "version 输出平台" "平台" "$BIN" version
+check "version --json 输出结构" '"version"' "$BIN" version --json
+check "全局 --version 输出版本" "版本" "$BIN" --version
+check "version 非法参数" "未知参数" "$BIN" version --bogus
+check "update 帮助包含 --json" "--json" "$BIN" update --help
 check "man 列出手册页" "install" "$BIN" man
 check "man scan 输出正文" "退出码" "$BIN" man scan
 

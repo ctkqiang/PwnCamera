@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.7.0] — 版本语义化与一键升级
+
+### 新增
+
+- **`internal/version`**：统一的语义化版本层——解析/比较/规范化，
+  兼容发布包（ldflags）、go install（含伪版本）、`git describe` 的
+  `-3-gabc-dirty` 形态；`version` 命令展示来源、提交号与提交时间。
+- **一键升级**：`pwncamera update` 支持 `--check`、`--version <tag>`、
+  `--force`、`--json`；下载后校验 sha256、原子替换，Windows 写 `.new`。
+- **升级提醒**：交互终端启动时读本地缓存（24 小时一次），有新版本打一行
+  提示并在后台刷新；脚本/CI 不打扰，`PWNCAMERA_NO_UPDATE_CHECK=1` 关闭。
+- **全局 `--version` / `-V`**：不打印 banner，直接输出版本，脚本友好。
+- **镜像支持**：`PWNCAMERA_RELEASE_API` 覆盖发布查询地址（代理/离线/测试）。
+- 安装目录不可写时提前报错并提示 `sudo` 或 `go install`；
+  资产缺失时列出发布里可用的资产名。
+
+### 发布流程
+
+- `release.yml` 增加 tag 形态校验（必须 `vMAJOR.MINOR.PATCH`），
+  避免 `v0.1`、`nightly` 之类的 tag 产出无法比较的版本。
+
+### 测试
+
+- 版本解析/比较/规范化（含伪版本、dirty、dev）；
+- `update` 参数解析、API base 覆盖、release JSON 解析（latest 与指定 tag）；
+- 升级检查缓存读写（路径、0600 权限）与后台刷新；
+- 端到端：本地伪造 Releases，验证「查询 → 下载 → 校验 → 替换 → 运行新二进制」。
+
 ## [0.6.1] — 动态状态行（spinner）
 
 ### 改进

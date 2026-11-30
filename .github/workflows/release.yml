@@ -59,6 +59,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 版本比较只认 vMAJOR.MINOR.PATCH：其它形态（v0.1、nightly、带后缀）
+      # 会让 update 的比较逻辑失真，干脆在发版前拒绝。
+      - name: 校验版本 tag
+        run: |
+          set -e
+          if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "tag 必须形如 vMAJOR.MINOR.PATCH，当前: $VERSION"
+            exit 1
+          fi
+          echo "版本 tag 合法: $VERSION"
+
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
