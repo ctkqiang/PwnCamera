@@ -31,6 +31,28 @@ go build -o pwncamera-mcp ./cmd/mcp
 }
 ```
 
+## 用法
+
+接好之后不用在对话里写 JSON——直接说目标，模型按工具描述选动作：
+
+- 「看看局域网里有哪些摄像头」→ `discover_devices`
+- 「评估 192.168.1.10，ONVIF 试 admin/admin」→ `scan_target`
+- 「列出 192.168.1.10 的 ONVIF 流地址」→ `onvif_query`（`action=streams`）
+- 「抓一张 192.168.1.10 的画面」→ `rtsp_snapshot`（需要 ffmpeg）
+
+推荐流程（`initialize` 返回的 instructions 里同样给出）：
+`discover_devices` → `onvif_query`（info / streams）→ `rtsp_channels` → `rtsp_snapshot`。
+
+不接客户端时可以直接用管道验证（stdin 关闭后服务端退出）：
+
+```bash
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pwncamera_version","arguments":{}}}' \
+  | pwncamera mcp 2>/dev/null
+```
+
+`tools/call` 的结果在 `content[].text`；缺参或危险动作没带 `confirm=true` 返回
+`isError=true`，未知工具返回 JSON-RPC 错误并附可用工具列表。
+
 ## 协议行为
 
 | 方法 | 说明 |

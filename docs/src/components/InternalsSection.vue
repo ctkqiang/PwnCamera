@@ -8,7 +8,7 @@ import { internalsCards, repoUrl } from '../data/content'
   <section id="internals" class="section">
     <div class="wrap">
       <SectionHeading
-        index="04 / 原理"
+        index="05 / 原理"
         title="内部机制"
         desc="这一节解释「为什么这样判定」。排查异常时，先看这里的规则，再看 -v 输出。"
       />

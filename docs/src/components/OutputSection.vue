@@ -7,7 +7,7 @@ import { prefixRows, rtspStatusRows, widthRows } from '../data/content'
   <section id="output" class="section">
     <div class="wrap">
       <SectionHeading
-        index="05 / 输出"
+        index="06 / 输出"
         title="读懂输出"
         desc="前缀语义固定、步骤编号稳定、排版随终端宽度自适应——这三点让输出既适合人读，也适合脚本消费。"
       />

@@ -7,7 +7,7 @@ import { platforms, securityNotes } from '../data/content'
   <section id="platforms" class="section">
     <div class="wrap">
       <SectionHeading
-        index="06 / 平台"
+        index="07 / 平台"
         title="平台与安全边界"
         desc="只使用标准库，不依赖 cgo，九个目标都能静态构建；同一份代码在 Termux 上也能直接 go install。"
       />
