@@ -47,6 +47,20 @@ func serverVersion() string {
 	return version.Normalize(constants.EffectiveVersion())
 }
 
+// registeredToolNames 返回全部已注册工具名（排序），供启动日志与自检使用。
+func registeredToolNames() []string {
+	registry := buildTools()
+
+	names := make([]string, 0, len(registry))
+	for name := range registry {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	return names
+}
+
 // buildTools 注册全部工具。
 func buildTools() map[string]tool {
 	registry := make(map[string]tool)

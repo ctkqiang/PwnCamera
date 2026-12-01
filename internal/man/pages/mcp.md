@@ -64,6 +64,26 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | `ping` | 返回空结果 |
 | `resources/list`、`prompts/list` | 返回空列表（兼容客户端探测） |
 
+## 日志
+
+日志只写 stderr（stdout 是 JSON-RPC 通道，多一个字节都会破坏握手）：
+
+| 开关 | 输出 |
+| --- | --- |
+| 默认 | 启动信息（版本 / 工具数 / 协议版本 / pid）+ 每次请求（method / id / 工具名）+ 耗时与输出大小 + 错误 |
+| `-v` / `--verbose` / `PWNCAMERA_MCP_VERBOSE=1` | 追加报文原文、应答原文与工具输出预览 |
+
+```text
+[mcp] pwncamera v0.1.4 MCP 服务已启动（stdio / JSON-RPC 2.0）
+[mcp] 工具 15 个 · 协议 2025-06-18 / 2025-03-26 / 2024-11-05 · pid 4242
+[mcp] 日志: 默认（请求 / 耗时 / 错误）
+[mcp] -> tools/call id=3 name=scan_target
+[mcp] <- tools/call id=3 1.2s name=scan_target 812 字节
+[mcp] 输入已关闭，服务退出（共处理 8 条报文）
+```
+
+排障时把客户端配置里的 `args` 改成 `["mcp", "-v"]` 即可拿到完整报文。
+
 ## 工具
 
 | 工具 | 参数要点 |

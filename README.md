@@ -409,6 +409,7 @@ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp   # 手工构建，等价
 ```
 
 客户端只接受可执行文件路径时，把 `command` 指向 `build/pwncamera-mcp`，`args` 留空。
+排查协议问题时把 `args` 改成 `["mcp", "-v"]`，客户端日志里会多出逐条报文与工具输出预览。
 
 ### 用法
 
@@ -456,7 +457,9 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 - 危险动作（`onvif_control` 的 reboot/reset/deface/undeface、`cache_manage` 的 clear）
   必须显式传 `confirm=true`，否则直接拒绝；
 - 工具输出是纯文本（无 ANSI、无 spinner），直接进模型上下文；
-- stdout 只走 JSON-RPC，日志与启动信息全部在 stderr。
+- stdout 只走 JSON-RPC，日志与启动信息全部在 stderr；
+- 日志默认记录每次请求（method / id / 工具名）、耗时与输出大小；排查时用
+  `-v`（或 `PWNCAMERA_MCP_VERBOSE=1`）追加报文原文与工具输出预览。
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
 binary) to expose pwncamera as an MCP stdio server; 15 tools with bilingual

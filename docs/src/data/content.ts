@@ -359,9 +359,10 @@ export const mcpClientConfig = `{
 export const mcpSteps: McpStep[] = [
   {
     title: '启动服务端',
-    body: 'pwncamera mcp 在 stdin/stdout 上讲 JSON-RPC 2.0，日志走 stderr；客户端只接受可执行文件路径时，用 make mcp 构建独立入口。',
+    body: 'pwncamera mcp 在 stdin/stdout 上讲 JSON-RPC 2.0，日志走 stderr；客户端只接受可执行文件路径时，用 make mcp 构建独立入口。日志默认记录每次请求与工具名，-v 追加报文原文与输出预览。',
     code: `pwncamera mcp --help    # 用法
 pwncamera mcp           # stdio 服务端
+pwncamera mcp -v        # 排查：逐条报文日志
 make mcp && ./build/pwncamera-mcp`,
     label: 'shell',
   },
@@ -542,7 +543,7 @@ export const faqs: FaqItem[] = [
   {
     question: 'LLM 客户端怎么接入 pwncamera？',
     answer:
-      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 15 个工具（发现、局域网狩猎、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
+      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 15 个工具（发现、局域网狩猎、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
   },
   {
     question: '能否对公网摄像头直接跑？',

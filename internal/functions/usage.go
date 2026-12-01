@@ -244,7 +244,7 @@ const installUsage = `用法: pwncamera update --check | pwncamera update
   $ pwncamera update
   $ pwncamera man install`
 
-const mcpUsage = `用法: pwncamera mcp [--help]
+const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
 
 以 MCP（Model Context Protocol）服务端运行：通过 stdin/stdout 讲 JSON-RPC 2.0，
 日志走 stderr。供 Claude Desktop / Cursor / 自建 agent 等 LLM 客户端接入。
@@ -273,6 +273,12 @@ const mcpUsage = `用法: pwncamera mcp [--help]
   vendors_list        厂商知识库
   cache_manage        缓存查看/清理
   update_check        检查新版本
+
+日志 / Logging:
+  默认                             启动信息 + 每次请求（method / id / 工具名）+ 耗时、输出大小与错误
+  -v, --verbose                    追加报文原文、应答原文与工具输出预览
+  PWNCAMERA_MCP_VERBOSE=1          同上（环境变量，适合写进客户端配置）
+  所有日志只写 stderr，stdout 只走 JSON-RPC 报文
 
 安全 / Safety:
   仅限已授权目标；reboot/reset/deface/undeface 与 cache clear 必须显式 confirm=true。
