@@ -65,6 +65,11 @@ check "discover 帮助包含 --sweep" "--sweep" "$BIN" discover --help
 check "discover 单轮窗口校验" "至少 1 秒" "$BIN" discover --round 0
 check "discover 时长校验" "不能为负" "$BIN" discover --duration -1
 check "discover 扫描目标校验" "不是合法的" "$BIN" discover --sweep-only --sweep-target not-an-ip
+check "hunt 帮助包含 --all-http" "--all-http" "$BIN" hunt --help
+check "hunt 帮助包含 --json" "--json" "$BIN" hunt --help
+check "hunt 链路不能全关" "不能同时生效" "$BIN" hunt --no-onvif --no-rtsp --no-http
+check "hunt 端口规格校验" "端口规格无效" "$BIN" hunt --ports nope --target 127.0.0.1
+check "hunt 线程校验" "1 到 128" "$BIN" hunt --threads 999
 check "未知子命令" "未知函数" "$BIN" nosuch
 check "help 未知主题" "没有" "$BIN" help nosuch
 

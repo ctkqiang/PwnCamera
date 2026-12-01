@@ -80,7 +80,7 @@ func TestCurrentPlatformAssetMatches(t *testing.T) {
 }
 
 func TestParseUpdateOptions(t *testing.T) {
-	options, err := parseUpdateOptions(nil)
+	options, _, err := parseUpdateOptions(nil)
 	if err != nil {
 		t.Fatalf("默认参数报错: %v", err)
 	}
@@ -89,7 +89,7 @@ func TestParseUpdateOptions(t *testing.T) {
 		t.Errorf("默认值异常: %+v", options)
 	}
 
-	options, err = parseUpdateOptions([]string{"--check", "--json", "--force", "--version", "0.2.0"})
+	options, _, err = parseUpdateOptions([]string{"--check", "--json", "--force", "--version", "0.2.0"})
 	if err != nil {
 		t.Fatalf("合法参数报错: %v", err)
 	}
@@ -103,7 +103,7 @@ func TestParseUpdateOptions(t *testing.T) {
 		t.Errorf("目标版本 = %q，期望 v0.2.0", options.TargetVersion)
 	}
 
-	if _, err := parseUpdateOptions([]string{"--version"}); err == nil {
+	if _, _, err := parseUpdateOptions([]string{"--version"}); err == nil {
 		t.Error("--version 缺少值应报错")
 	}
 }
@@ -265,7 +265,7 @@ func TestGoInstallSpec(t *testing.T) {
 }
 
 func TestParseUpdateOptionsViaGo(t *testing.T) {
-	options, err := parseUpdateOptions([]string{"--via-go"})
+	options, _, err := parseUpdateOptions([]string{"--via-go"})
 	if err != nil {
 		t.Fatalf("--via-go 解析失败: %v", err)
 	}
@@ -274,12 +274,25 @@ func TestParseUpdateOptionsViaGo(t *testing.T) {
 		t.Error("--via-go 未生效")
 	}
 
-	options, err = parseUpdateOptions([]string{"--via-go", "--version", "0.2.0"})
+	options, _, err = parseUpdateOptions([]string{"--via-go", "--version", "0.2.0"})
 	if err != nil {
 		t.Fatalf("组合参数解析失败: %v", err)
 	}
 
 	if !options.ViaGo || options.TargetVersion != "v0.2.0" {
 		t.Errorf("组合参数异常: %+v", options)
+	}
+}
+
+// TestParseUpdateOptionsHelpStops 回归测试：`update --help` 只能打印帮助，
+// 不能让 Update 继续执行——否则它会真的下载并替换正在运行的二进制。
+func TestParseUpdateOptionsHelpStops(t *testing.T) {
+	_, done, err := parseUpdateOptions([]string{"--help"})
+	if err != nil {
+		t.Fatalf("--help 不应报错: %v", err)
+	}
+
+	if !done {
+		t.Fatal("--help 应返回 done=true，避免继续执行更新")
 	}
 }

@@ -48,6 +48,37 @@ func handleDiscover(arguments map[string]any) (string, error) {
 	return capture(func() error { return functions.Discover(argv) })
 }
 
+// handleHunt 执行局域网狩猎。
+func handleHunt(arguments map[string]any) (string, error) {
+	target := strings.TrimSpace(stringArg(arguments, "target", ""))
+	if target == "" {
+		return "", errors.New("缺少 target 参数（CIDR / 单个 IP / 网卡名 / all）")
+	}
+
+	argv := []string{"--target", target}
+
+	if ports := strings.TrimSpace(stringArg(arguments, "ports", "")); ports != "" {
+		argv = append(argv, "--ports", ports)
+	}
+
+	argv = append(argv, "--threads", strconv.Itoa(intArg(arguments, "threads", 32, 1, 128)))
+	argv = append(argv, "--timeout", strconv.Itoa(intArg(arguments, "timeout", 1, 1, 30)))
+
+	if boolArg(arguments, "deep", false) {
+		argv = append(argv, "--deep")
+	}
+
+	if boolArg(arguments, "all_http", false) {
+		argv = append(argv, "--all-http")
+	}
+
+	if boolArg(arguments, "no_http", false) {
+		argv = append(argv, "--no-http")
+	}
+
+	return capture(func() error { return functions.Hunt(argv) })
+}
+
 // handleScan 执行完整评估。
 func handleScan(arguments map[string]any) (string, error) {
 	target, err := requireTarget(arguments)

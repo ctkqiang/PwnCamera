@@ -94,9 +94,14 @@ type updateReport struct {
 
 // Update 是 update 子命令的实现。
 func Update(arguments []string) error {
-	options, err := parseUpdateOptions(arguments)
+	options, done, err := parseUpdateOptions(arguments)
 	if err != nil {
 		return err
+	}
+
+	// 帮助已经打印过：不能再往下走，否则 `update --help` 会真的下载并替换二进制。
+	if done {
+		return nil
 	}
 
 	current := version.Normalize(constants.EffectiveVersion())
@@ -175,7 +180,7 @@ func Update(arguments []string) error {
 }
 
 // parseUpdateOptions 解析 update 的参数。
-func parseUpdateOptions(arguments []string) (updateOptions, error) {
+func parseUpdateOptions(arguments []string) (updateOptions, bool, error) {
 	options := updateOptions{}
 
 	flagSet := NewFlagSet("update")
@@ -193,22 +198,22 @@ func parseUpdateOptions(arguments []string) (updateOptions, error) {
 
 	done, err := ParseFlagSet(flagSet, flags, updateUsage)
 	if done {
-		return options, err
+		return options, true, err
 	}
 
 	if err != nil {
-		return options, err
+		return options, true, err
 	}
 
 	if len(positional) > 0 {
-		return options, fmt.Errorf("未知参数: %s", strings.Join(positional, " "))
+		return options, false, fmt.Errorf("未知参数: %s", strings.Join(positional, " "))
 	}
 
 	if options.TargetVersion != "" && !strings.HasPrefix(options.TargetVersion, "v") {
 		options.TargetVersion = "v" + options.TargetVersion
 	}
 
-	return options, nil
+	return options, false, nil
 }
 
 // upgrade 下载并替换当前二进制。

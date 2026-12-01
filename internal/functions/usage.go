@@ -261,6 +261,7 @@ const mcpUsage = `用法: pwncamera mcp [--help]
   pwncamera_version   版本信息
   pwncamera_help      命令帮助
   discover_devices    发现 ONVIF 设备（组播 / TCP 扫描）
+  hunt_lan            局域网狩猎（ONVIF/RTSP/HTTP/MJPEG/WebRTC/手机 App）
   scan_target         完整评估（认证 → 枚举 → 通道）
   onvif_query         ONVIF 枚举（info/users/network/profiles/streams/...）
   onvif_control       ONVIF 控制（reboot/reset/move/deface/undeface）
@@ -279,6 +280,39 @@ const mcpUsage = `用法: pwncamera mcp [--help]
 示例 / Example:
   $ pwncamera mcp
   $ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp`
+
+const huntUsage = `用法: pwncamera hunt [网卡|CIDR|all] [选项]
+
+在局域网里找「像摄像头」的服务：ONVIF、RTSP、HTTP(S) 面板、MJPEG 流、
+WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Webcam / DroidCam）。
+
+目标
+  [网卡|CIDR|all]                   en0 / 192.168.1.0/24 / 192.168.1.10 / all
+  --target <CIDR|IP>                同上，显式指定
+
+扫描
+  --ports <列表>                    只扫描这些端口（逗号分隔，支持 1-1000 区间）
+  --deep                            并入 RTSP / ONVIF 知识库端口（更慢更全）
+  --threads <N>                     主机并发（默认 64，上限 128）
+  --timeout <秒>                    单次 TCP / HTTP 探测超时（默认 1）
+
+协议确认
+  --no-onvif                        跳过 ONVIF 确认
+  --no-rtsp                         跳过 RTSP 确认
+  --no-http                         跳过 HTTP(S) 指纹
+  --all-http                        普通 HTTP 面板也列出来（默认只报像摄像头的）
+
+输出
+  --json                            JSON 输出（字段稳定，适合脚本）
+  -v, --verbose                     输出判定依据
+
+示例:
+  $ pwncamera hunt en0
+  $ pwncamera hunt 192.168.1.0/24 --deep
+  $ pwncamera hunt --target 192.168.1.0/24 --json
+  $ pwncamera hunt en0 --all-http -v
+
+注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
 const helpUsage = `用法: pwncamera help [command]
 

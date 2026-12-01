@@ -47,9 +47,14 @@ type discoverOptions struct {
 
 // Discover 是 discover 子命令的实现。
 func Discover(arguments []string) error {
-	options, err := parseDiscoverOptions(arguments)
+	options, done, err := parseDiscoverOptions(arguments)
 	if err != nil {
 		return err
+	}
+
+	// 帮助已打印：直接返回，避免 `discover --help` 真的开始 15 秒发现。
+	if done {
+		return nil
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -81,7 +86,7 @@ func Discover(arguments []string) error {
 }
 
 // parseDiscoverOptions 解析参数。
-func parseDiscoverOptions(arguments []string) (discoverOptions, error) {
+func parseDiscoverOptions(arguments []string) (discoverOptions, bool, error) {
 	options := discoverOptions{
 		Duration: defaultDiscoverDuration,
 		Round:    defaultDiscoverRound,
@@ -109,15 +114,15 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, error) {
 
 	done, err := ParseFlagSet(flagSet, flags, discoverUsage)
 	if done {
-		return options, err
+		return options, true, err
 	}
 
 	if err != nil {
-		return options, err
+		return options, true, err
 	}
 
 	if len(positional) > 1 {
-		return options, fmt.Errorf("只接受一个网卡参数，收到 %d 个：%s",
+		return options, false, fmt.Errorf("只接受一个网卡参数，收到 %d 个：%s",
 			len(positional), strings.Join(positional, " "))
 	}
 
@@ -128,11 +133,11 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, error) {
 	utilities.SetVerbose(*verbose)
 
 	if *duration < 0 {
-		return options, errors.New("--duration 不能为负（0 表示持续到 CTRL-C）")
+		return options, false, errors.New("--duration 不能为负（0 表示持续到 CTRL-C）")
 	}
 
 	if *round < 1 {
-		return options, errors.New("--round 至少 1 秒")
+		return options, false, errors.New("--round 至少 1 秒")
 	}
 
 	options.Duration = time.Duration(*duration) * time.Second
@@ -144,7 +149,7 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, error) {
 		options.Round = options.Duration
 	}
 
-	return options, nil
+	return options, false, nil
 }
 
 // runDiscovery 是发现主流程：先组播，再按需 TCP 扫描兜底。

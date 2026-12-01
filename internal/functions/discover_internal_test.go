@@ -13,7 +13,7 @@ import (
 )
 
 func TestParseDiscoverOptionsDefaults(t *testing.T) {
-	options, err := parseDiscoverOptions(nil)
+	options, _, err := parseDiscoverOptions(nil)
 	if err != nil {
 		t.Fatalf("默认参数不应报错: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestParseDiscoverOptionsDefaults(t *testing.T) {
 }
 
 func TestParseDiscoverOptionsFlags(t *testing.T) {
-	options, err := parseDiscoverOptions([]string{"en0", "--duration", "0", "--sweep"})
+	options, _, err := parseDiscoverOptions([]string{"en0", "--duration", "0", "--sweep"})
 	if err != nil {
 		t.Fatalf("合法参数报错: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestParseDiscoverOptionsFlags(t *testing.T) {
 		t.Error("--sweep 未生效")
 	}
 
-	options, err = parseDiscoverOptions([]string{"--sweep-only", "--sweep-target", "10.0.0.0/24"})
+	options, _, err = parseDiscoverOptions([]string{"--sweep-only", "--sweep-target", "10.0.0.0/24"})
 	if err != nil {
 		t.Fatalf("合法参数报错: %v", err)
 	}
@@ -59,15 +59,15 @@ func TestParseDiscoverOptionsFlags(t *testing.T) {
 	}
 
 	// 非法值必须被拒绝，而不是静默变成 0 或负数。
-	if _, err := parseDiscoverOptions([]string{"--duration", "-1"}); err == nil {
+	if _, _, err := parseDiscoverOptions([]string{"--duration", "-1"}); err == nil {
 		t.Error("负时长应报错")
 	}
 
-	if _, err := parseDiscoverOptions([]string{"--round", "0"}); err == nil {
+	if _, _, err := parseDiscoverOptions([]string{"--round", "0"}); err == nil {
 		t.Error("0 秒单轮窗口应报错")
 	}
 
-	if _, err := parseDiscoverOptions([]string{"en0", "wlan0"}); err == nil {
+	if _, _, err := parseDiscoverOptions([]string{"en0", "wlan0"}); err == nil {
 		t.Error("多个网卡参数应报错")
 	}
 }
@@ -236,5 +236,18 @@ func TestDiscoveryStatusText(t *testing.T) {
 
 	if !strings.Contains(continuous, "第 3 轮") || !strings.Contains(continuous, "已用") {
 		t.Errorf("持续模式文本缺少轮次/已用时间: %s", continuous)
+	}
+}
+
+// TestParseDiscoverOptionsHelpStops 回归测试：`discover --help` 只能打印帮助，
+// 不能继续跑 15 秒组播发现。
+func TestParseDiscoverOptionsHelpStops(t *testing.T) {
+	_, done, err := parseDiscoverOptions([]string{"--help"})
+	if err != nil {
+		t.Fatalf("--help 不应报错: %v", err)
+	}
+
+	if !done {
+		t.Fatal("--help 应返回 done=true，避免继续执行发现")
 	}
 }

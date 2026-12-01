@@ -14,13 +14,16 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue" alt="license"></a>
 </p>
 
-`pwncamera` 是面向 **IP 摄像头（ONVIF / RTSP）** 的授权安全评估工具：
+`pwncamera` 是面向 **IP 摄像头（ONVIF / RTSP / HTTP(S) / WebRTC）** 的授权安全评估工具：
 发现设备、验证凭据、枚举配置、提取流地址、录像/抓拍，全部通过一个命令行完成。
 
 - **一个二进制**：Windows / macOS / Linux / FreeBSD / Termux 都可直接运行，无需 Python、无需 root。
 - **零运行时依赖**：ONVIF SOAP、WS-Discovery、RTSP Digest 全部用 Go 标准库实现；466 条厂商知识库编进二进制。
+- **不止 ONVIF / RTSP**：`pwncamera hunt` 一次扫完网段里的 ONVIF、RTSP、HTTP(S) 面板、
+  MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）与手机端 IP 摄像头 App（IP Webcam / DroidCam），
+  每条结果都带判定证据。
 - **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
-  14 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
+  15 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
 - **适配任意终端**：40 列竖屏到 200 列分屏都能读——窄屏自动改单列、宽屏才展开双列。
 - **面向脚本**：退出码区分「成功 / 失败 / 用户中止」，`NO_COLOR` 与非 TTY 自动输出纯文本。
@@ -121,8 +124,8 @@ npm run dev        # http://localhost:5173
 ```
 
 文档站覆盖安装方式、命令参考、内部机制（ONVIF 认证链、RTSP 状态码判定、
-通道枚举假阳性防护、缓存原子写）、MCP 接入（客户端配置、14 个工具与推荐流程）、
-输出规范、平台矩阵与常见问题。
+通道枚举假阳性防护、缓存原子写）、局域网狩猎（多协议指纹与边界）、MCP 接入
+（客户端配置、15 个工具与推荐流程）、输出规范、平台矩阵与常见问题。
 推送到 `main` 且改动涉及 `docs/**` 时，`.github/workflows/pages.yml`
 会自动构建并发布；首次启用需在仓库 **Settings → Pages** 选择
 **GitHub Actions** 作为来源。
@@ -133,7 +136,8 @@ npm run dev        # http://localhost:5173
 pwncamera help                         # 分组总览
 pwncamera help onvif                   # 单个子命令的完整用法
 pwncamera version                      # 版本 / 平台 / 数据目录
-pwncamera discover en0                 # 先看网段里有哪些摄像头
+pwncamera hunt en0                     # 狩猎网段：ONVIF/RTSP/HTTP/WebRTC/手机 App
+pwncamera discover en0                 # 只找 ONVIF 设备（组播）
 pwncamera scan 192.168.1.10            # 完整评估：ONVIF → 枚举 → RTSP
 pwncamera scan 192.168.1.10 --record auto   # 找到流后直接录像
 pwncamera onvif info 192.168.1.10 -ou admin -op admin
@@ -148,13 +152,16 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 ### 侦察
 
-> 发现不到设备？先试 `pwncamera discover en0 --sweep`。组播常被 VPN、
-> 防火墙、macOS 本地网络权限或 Termux 限制；`--sweep` 用 TCP 探活 + SOAP
-> 确认，不依赖组播。默认 15 秒结束；交互终端上是原地转圈的 spinner +
-> 进度条，管道里降级为每 5 秒一行心跳，不会静默卡住。
+> 发现不到设备？先跑 `pwncamera hunt en0`：TCP 扫描 + 多协议指纹，不依赖组播，
+> 一次覆盖 ONVIF、RTSP、HTTP(S)、MJPEG 与 WebRTC 网关。只关心 ONVIF 时用
+> `pwncamera discover en0 --sweep`。组播常被 VPN、防火墙、macOS 本地网络权限或
+> Termux 限制；`--sweep` 用 TCP 探活 + SOAP 确认，不依赖组播。discover 默认
+> 15 秒结束，交互终端上是原地转圈的 spinner + 进度条，管道里降级为每 5 秒
+> 一行心跳，不会静默卡住。
 
 | 命令 | 说明 |
 | --- | --- |
+| `hunt [网卡\|CIDR\|all]` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
 | `discover [网卡\|all]` | 发现 ONVIF 设备（默认 15 秒；`--sweep` 走 TCP 扫描兜底） |
 | `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流 |
 
@@ -270,6 +277,18 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
   （继续换路径有意义，不能判死）；其余为连得上但不通。
 - 仅实现 Digest `MD5` + `qop=auth`：摄像头固件不实现 SHA-256 / auth-int。
 
+### 局域网狩猎（hunt）
+
+- 先做 TCP 探活（默认 19 个端口：HTTP/HTTPS、RTSP、WebRTC 网关与手机 App 端口），
+  再对开放端口做协议确认：ONVIF 发 SOAP、RTSP 发 OPTIONS、HTTP(S) 拉面板与已知端点。
+- HTTP 只能靠指纹：面板标题 / `Server` 头、`/video` 等 MJPEG 端点、`/shot.jpg` 抓拍、
+  `/sensors.json`（IP Webcam）遥测、`/whep` 与 MediaMTX / go2rtc 的 API。每条命中都带证据；
+  普通路由器面板默认不报（`--all-http` 才列出）。
+- WebRTC 只覆盖 HTTP 信令面（WHEP / WHIP、MediaMTX `9997` API + `8889` WHEP、
+  go2rtc `1984`）；纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。
+- 手机端 App 是启发式识别：IP Webcam 用 `/sensors.json` + 标题确认，
+  DroidCam 用 TCP `4747` 默认端口确认；改了端口的 App 可能只能靠面板特征发现。
+
 ### 通道枚举的假阳性防护
 
 部分固件忽略通道标识符，对任意通道号都回 200。枚举前先发哨兵通道
@@ -332,8 +351,8 @@ make lint        # vet + test
 测试覆盖：目标/端口校验、字典文件解析、连接串归一化、RTSP URL 与
 Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识库完整性
 （466 厂商）、缓存往返与文件名清洗、MCP 握手与工具表（含危险动作必须
-`confirm=true`）。`tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行
-与 MCP 会话的端到端行为。
+`confirm=true`）、hunt 参数解析与网段展开、HTTP(S) 指纹判定（httptest 假设备）。
+`tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行与 MCP 会话的端到端行为。
 
 ### 目录结构
 
@@ -352,7 +371,8 @@ PwnCamera/
 │   ├── network/
 │   │   ├── common/             # ICMP、TCP 存活、网卡枚举、依赖检查
 │   │   ├── onvif/              # SOAP 信封、WS-Security、WS-Discovery、枚举、动作
-│   │   └── rtsp/               # URL 解析、Basic/Digest、DESCRIBE、横幅
+│   │   ├── rtsp/               # URL 解析、Basic/Digest、DESCRIBE、横幅
+│   │   └── httpcam/            # HTTP(S) 摄像头指纹：面板、MJPEG、WebRTC 网关
 │   ├── storage/                # 知识库解析、缓存、运行期路径、deface 档案
 │   ├── data/                   # 内嵌 YAML（厂商库、ONVIF 弱口令、MOTD）
 │   └── man/                    # 内嵌 Markdown 手册页
@@ -396,7 +416,7 @@ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp   # 手工构建，等价
 
 | 你可以说 | 模型调用 |
 | --- | --- |
-| 看看局域网里有哪些摄像头 | `discover_devices` |
+| 看看局域网里有哪些摄像头 | `hunt_lan`（多协议）或 `discover_devices`（只找 ONVIF） |
 | 评估 192.168.1.10，ONVIF 试 admin/admin | `scan_target` |
 | 列出 192.168.1.10 的 ONVIF 流地址 | `onvif_query`（`action=streams`） |
 | 抓一张 192.168.1.10 的画面 | `rtsp_snapshot`（需要 ffmpeg） |
@@ -415,13 +435,14 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 `tools/call` 的结果在 `content[].text`；缺参或危险动作没带 `confirm=true` 返回
 `isError=true` 与拒绝原因，未知工具返回 JSON-RPC 错误并附可用工具列表。
 
-已暴露 14 个工具（描述中英双语，模型用中文或英文提问都能对上）：
+已暴露 15 个工具（描述中英双语，模型用中文或英文提问都能对上）：
 
 | 工具 | 作用 |
 | --- | --- |
 | `pwncamera_version` / `pwncamera_help` | 版本信息 / 命令帮助 |
 | `discover_devices` | 发现设备（组播，`sweep=true` 走 TCP 扫描） |
 | `scan_target` | 完整评估（认证 → 枚举 → 通道） |
+| `hunt_lan` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
 | `onvif_query` | ONVIF 枚举：info/users/network/profiles/streams/snapshots/osd/logs/ptz |
 | `onvif_control` | ONVIF 控制：reboot/reset/move/deface/undeface |
 | `rtsp_banner` / `rtsp_probe` | 读横幅 / 探测单条 URL |
@@ -438,7 +459,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 - stdout 只走 JSON-RPC，日志与启动信息全部在 stderr。
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
-binary) to expose pwncamera as an MCP stdio server; 14 tools with bilingual
+binary) to expose pwncamera as an MCP stdio server; 15 tools with bilingual
 descriptions, so you can just name a target in chat; the recommended flow is
 discover → onvif query → channels → snapshot; destructive tools require
 `confirm=true`; stdout carries JSON-RPC only.
