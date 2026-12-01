@@ -20,11 +20,13 @@ const serverInstructions = `pwncamera 是 ONVIF / RTSP 摄像头评估工具（�
 破坏性工具（onvif_control 的 reboot/reset/deface/undeface、cache_manage 的 clear）
 必须显式传 confirm=true，否则会被拒绝执行。
 推荐流程：discover_devices → onvif_query(info, streams) → rtsp_channels → rtsp_snapshot。
+局域网里除 ONVIF 之外，手机端 IP 摄像头 App、MJPEG 网页流与 WebRTC 网关用 hunt_lan 发现（仅限已授权网段）。
 
 pwncamera is an ONVIF/RTSP camera assessment tool for AUTHORIZED testing only.
 Destructive tools (onvif_control reboot/reset/deface/undeface, cache_manage clear)
 require confirm=true explicitly, otherwise they are refused.
-Suggested flow: discover_devices → onvif_query(info, streams) → rtsp_channels → rtsp_snapshot.`
+Suggested flow: discover_devices → onvif_query(info, streams) → rtsp_channels → rtsp_snapshot.
+For non-ONVIF cameras on the LAN (phone IP-camera apps, MJPEG panels, WebRTC gateways), use hunt_lan — authorized networks only.`
 
 // tool 是一个 MCP 工具定义。
 type tool struct {
@@ -43,6 +45,20 @@ func bilingual(chinese string, english string) string {
 // serverVersion 返回 MCP serverInfo 里的版本号。
 func serverVersion() string {
 	return version.Normalize(constants.EffectiveVersion())
+}
+
+// registeredToolNames 返回全部已注册工具名（排序），供启动日志与自检使用。
+func registeredToolNames() []string {
+	registry := buildTools()
+
+	names := make([]string, 0, len(registry))
+	for name := range registry {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	return names
 }
 
 // buildTools 注册全部工具。
@@ -149,6 +165,31 @@ func buildTools() map[string]tool {
 			"skip_rtsp":      boolSchema(bilingual("跳过 RTSP 链路。", "Skip RTSP.")),
 		}, "target"),
 		handler: handleScan,
+	})
+
+	register(tool{
+		name:  "hunt_lan",
+		title: "局域网狩猎 / LAN hunt",
+		description: bilingual(
+			"在已授权网段里狩猎摄像头：TCP 探活 + ONVIF/RTSP/HTTP(S) 指纹，识别 MJPEG、抓拍端点、WebRTC 网关（MediaMTX/go2rtc）与手机端 IP 摄像头 App。耗时可能到一分钟。",
+			"Hunt cameras on an authorized subnet: TCP sweep + ONVIF/RTSP/HTTP(S) fingerprinting for MJPEG, snapshot endpoints, WebRTC gateways (MediaMTX/go2rtc) and phone IP-camera apps. May take up to a minute.",
+		),
+		schema: objectSchema(map[string]any{
+			"target": stringSchema(bilingual(
+				"网段（CIDR）、单个 IP、网卡名或 all。必须显式给出，避免误扫整个网络。",
+				"Subnet (CIDR), single IP, interface name, or all. Required to avoid scanning the network by accident.",
+			)),
+			"ports": stringSchema(bilingual(
+				"只扫描这些端口（逗号分隔，支持 1-1000 区间）。",
+				"Ports to scan (comma-separated, ranges like 1-1000).",
+			)),
+			"deep":     boolSchema(bilingual("并入 RTSP/ONVIF 知识库端口（更慢）。", "Also scan knowledge-base RTSP/ONVIF ports (slower).")),
+			"all_http": boolSchema(bilingual("普通 HTTP 面板也列出。", "Include generic HTTP panels.")),
+			"no_http":  boolSchema(bilingual("跳过 HTTP(S) 指纹。", "Skip HTTP(S) fingerprinting.")),
+			"threads":  integerSchema(bilingual("主机并发（默认 32）。", "Host concurrency (default 32)."), 1, 128),
+			"timeout":  integerSchema(bilingual("单次探测超时（秒）。", "Per-probe timeout in seconds."), 1, 30),
+		}, "target"),
+		handler: handleHunt,
 	})
 
 	register(tool{

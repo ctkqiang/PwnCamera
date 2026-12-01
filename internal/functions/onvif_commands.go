@@ -39,9 +39,14 @@ func Onvif(arguments []string) error {
 
 	rest := arguments[1:]
 
-	options, positional, err := parseOnvifOptions(rest)
+	options, positional, done, err := parseOnvifOptions(rest)
 	if err != nil {
 		return err
+	}
+
+	// 帮助已打印：不要再用空参数报「缺少目标」。
+	if done {
+		return nil
 	}
 
 	if len(positional) == 0 {
@@ -196,7 +201,7 @@ func isKnownOnvifAction(action string) bool {
 }
 
 // parseOnvifOptions 解析 onvif 子命令的通用开关，返回选项与位置参数。
-func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, error) {
+func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, bool, error) {
 	options := &model.ScanOptions{
 		Protocol: "tcp",
 		Threads:  1,
@@ -225,16 +230,16 @@ func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, error)
 
 	done, err := ParseFlagSet(flagSet, flags, onvifUsage)
 	if done {
-		return options, nil, err
+		return options, nil, true, err
 	}
 
 	if err != nil {
-		return options, nil, err
+		return options, nil, true, err
 	}
 
 	utilities.SetVerbose(*verbose)
 
-	return options, positional, nil
+	return options, positional, false, nil
 }
 
 // connectOnvif 完成「发现可用端口 → 认证」并返回客户端。

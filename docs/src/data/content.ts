@@ -107,7 +107,7 @@ export const hero = {
   eyebrow: 'ONVIF / RTSP · 摄像头安全评估',
   name: 'pwncamera',
   title: '把一台摄像头看透，只需要一条命令',
-  lead: '发现设备、验证凭据、枚举配置、提取流地址、通道枚举与拉流，全部收在一个命令行里。纯 Go 标准库实现，单文件二进制，macOS / Linux / Windows / FreeBSD / Termux 直接跑。',
+  lead: '发现设备（ONVIF / RTSP / HTTP / WebRTC）、验证凭据、枚举配置、提取流地址、通道枚举与拉流，全部收在一个命令行里。纯 Go 标准库实现，单文件二进制，macOS / Linux / Windows / FreeBSD / Termux 直接跑。',
   badges: ['ONVIF', 'RTSP', 'WS-Discovery', 'MCP', 'Go 1.22+', '9 个平台', 'GPLv3'],
   primaryCta: '立即安装',
   secondaryCta: '查看命令',
@@ -149,6 +149,11 @@ export const features: Feature[] = [
     body: '用 DESCRIBE 而不是 OPTIONS：401 才是口令错，404 / 454 判定为「凭据有效、路径无效」，不会把路径问题误报成密码错误。',
   },
   {
+    icon: '⌖',
+    title: '多协议狩猎',
+    body: 'hunt 先 TCP 探活再按端口做指纹：ONVIF / RTSP / MJPEG / 抓拍 / JSON 遥测 / WebRTC 信令，连手机上的 IP Webcam、DroidCam 与 MediaMTX、go2rtc 网关都能认出来，每条结果都带证据。',
+  },
+  {
     icon: '☷',
     title: '466 条厂商档案',
     body: '内建厂商路径、横幅标记与出厂凭据。ONVIF 拿到的厂商名会自动收窄 RTSP 路径集合，组合数从数千降到几十。',
@@ -176,7 +181,7 @@ export const features: Feature[] = [
   {
     icon: '⧉',
     title: 'MCP 接入',
-    body: 'pwncamera mcp 以 stdio MCP 服务端运行：14 个工具（发现、评估、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
+    body: 'pwncamera mcp 以 stdio MCP 服务端运行：15 个工具（发现、局域网狩猎、评估、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
   },
 ]
 
@@ -230,7 +235,12 @@ make cross-build    # 9 个目标`,
 
 export const quickStart = [
   {
-    title: '先看网段里有什么',
+    title: '一次扫完网段里的摄像头',
+    code: `pwncamera hunt en0`,
+    desc: '先 TCP 探活，再对开放端口做协议指纹：ONVIF、RTSP、HTTP(S) 面板、MJPEG、WebRTC 网关与手机端 IP 摄像头 App。每条命中带证据，普通路由器面板默认不报。',
+  },
+  {
+    title: '只关心 ONVIF 设备',
     code: `pwncamera discover en0`,
     desc: '默认 15 秒：交互终端上原地转圈显示进度条与已发现数量；组播被 VPN / 防火墙 / Termux 限制时用 --sweep 走 TCP 扫描，不依赖组播也能发现设备。',
   },
@@ -252,6 +262,21 @@ export const quickStart = [
 ]
 
 export const commandGroups: CommandGroup[] = [
+  {
+    id: 'hunt',
+    title: 'hunt · 局域网狩猎',
+    note: '多协议发现：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App',
+    rows: [
+      { command: 'hunt [iface|CIDR|all]', desc: '狩猎网段里的摄像头服务' },
+      { command: '--target <CIDR|IP>', desc: '显式指定网段或单个 IP' },
+      { command: '--ports <list>', desc: '只扫描这些端口（支持 1-1000 区间）' },
+      { command: '--deep', desc: '并入 RTSP / ONVIF 知识库端口（更慢）' },
+      { command: '--all-http', desc: '普通 HTTP 面板也列出来' },
+      { command: '--no-onvif / --no-rtsp / --no-http', desc: '跳过对应协议确认' },
+      { command: '--threads <N> / --timeout <sec>', desc: '并发与单次探测超时' },
+      { command: '--json', desc: '结构化输出（适合脚本）' },
+    ],
+  },
   {
     id: 'scan',
     title: 'scan · 完整评估',
@@ -334,9 +359,10 @@ export const mcpClientConfig = `{
 export const mcpSteps: McpStep[] = [
   {
     title: '启动服务端',
-    body: 'pwncamera mcp 在 stdin/stdout 上讲 JSON-RPC 2.0，日志走 stderr；客户端只接受可执行文件路径时，用 make mcp 构建独立入口。',
+    body: 'pwncamera mcp 在 stdin/stdout 上讲 JSON-RPC 2.0，日志走 stderr；客户端只接受可执行文件路径时，用 make mcp 构建独立入口。日志默认记录每次请求与工具名，-v 追加报文原文与输出预览。',
     code: `pwncamera mcp --help    # 用法
 pwncamera mcp           # stdio 服务端
+pwncamera mcp -v        # 排查：逐条报文日志
 make mcp && ./build/pwncamera-mcp`,
     label: 'shell',
   },
@@ -361,6 +387,7 @@ export const mcpTools: McpToolRow[] = [
   { tool: 'pwncamera_version', desc: '版本、来源、提交号与数据目录', args: '—' },
   { tool: 'pwncamera_help', desc: '命令总览或单命令用法', args: 'topic' },
   { tool: 'discover_devices', desc: '发现局域网 ONVIF 设备', args: 'interface · sweep · sweep_only · sweep_target · duration · no_cache' },
+  { tool: 'hunt_lan', desc: '局域网狩猎：ONVIF/RTSP/HTTP/MJPEG/WebRTC/手机 App', args: 'target*（CIDR/IP/网卡/all）· ports · deep · all_http · no_http · threads · timeout' },
   { tool: 'scan_target', desc: '完整评估：ONVIF 认证 → 枚举 → RTSP → 通道', args: 'target* · onvif_username/password · username/password · threads · timeout · no_video · skip_onvif · skip_rtsp' },
   { tool: 'onvif_query', desc: 'ONVIF 单项枚举', args: 'target* · action*（info/users/network/profiles/streams/snapshots/osd/logs/ptz）· onvif_port · username · password' },
   { tool: 'onvif_control', desc: 'ONVIF 控制，危险动作需确认', args: 'target* · action*（reboot/reset/move/deface/undeface）· confirm · direction · seconds · message' },
@@ -400,6 +427,18 @@ export const internalsCards: InternalsCard[] = [
 404 / 454      -> 凭据有效、路径无效（继续换路径）
 其它 / 连接失败 -> 连得上但不通`,
     points: ['仅实现 Digest MD5 + qop=auth：固件不实现 SHA-256 / auth-int', '只在「带凭据仍失败」时用 ffprobe 兜底，避免无谓进程开销'],
+  },
+  {
+    tag: '狩猎',
+    title: 'HTTP(S) 摄像头只能靠指纹',
+    body: '手机端 IP 摄像头 App、ESP32 摄像头、WebRTC 网关都只是普通 HTTP 服务：没有发现协议，只能看面板标题 / Server、已知端点与应答形态。判定要求二次确认（内容类型、JPEG 魔数、JSON 结构），普通路由器面板默认不报。',
+    code: `GET /video          -> multipart/x-mixed-replace    MJPEG
+GET /shot.jpg       -> image/jpeg                    抓拍
+GET /sensors.json   -> application/json              IP Webcam 遥测
+GET /whep           -> 405 · Allow: POST             WHEP 信令
+GET /api/streams    -> {"cam1": {...}}               go2rtc
+GET /v3/paths/list  -> {"items":[{"name":"cam1"}]}   MediaMTX`,
+    points: ['WebRTC 只覆盖 HTTP 信令面；纯 UDP 的 ICE / DTLS 端点扫不到', '默认 19 个端口；--deep 并入知识库端口，--all-http 展示普通面板'],
   },
   {
     tag: '通道',
@@ -497,9 +536,14 @@ export const faqs: FaqItem[] = [
       'update 先下载匹配平台的发布包，校验 sha256 通过后才替换；替换用同目录临时文件 + rename，是原子操作。Windows 无法覆盖运行中的 exe，会写出 pwncamera.exe.new 并提示手动改名。版本比较只取 major.minor.patch，go install 的伪版本与本地 dirty 构建都能正确判断。',
   },
   {
+    question: 'hunt 和 discover 有什么区别？',
+    answer:
+      'discover 只找 ONVIF 设备，默认依赖 WS-Discovery 组播（--sweep 才走 TCP 扫描）；hunt 先对网段做 TCP 探活，再按端口确认 ONVIF / RTSP / HTTP(S) 面板 / MJPEG / WebRTC 网关与手机端 IP 摄像头 App。只想找 ONVIF 用 discover；想「网段里凡是像摄像头的都看一眼」用 hunt。hunt 默认只报像摄像头的服务，普通路由器面板要加 --all-http 才列出；WebRTC 只覆盖 HTTP 信令面（WHEP / WHIP、MediaMTX / go2rtc API），纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。',
+  },
+  {
     question: 'LLM 客户端怎么接入 pwncamera？',
     answer:
-      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 14 个工具（发现、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
+      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 15 个工具（发现、局域网狩猎、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
   },
   {
     question: '能否对公网摄像头直接跑？',

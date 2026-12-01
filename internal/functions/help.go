@@ -61,6 +61,7 @@ var helpGroups = []helpGroup{
 		Title: "侦察",
 		Note:  "无需凭据",
 		Commands: []helpCommand{
+			{Signature: "hunt [iface|CIDR|all]", Summary: "狩猎局域网：ONVIF/RTSP/HTTP/WebRTC 摄像头", Usage: huntUsage},
 			{Signature: "discover [iface|all]", Summary: "持续发现 ONVIF 设备，CTRL-C 停止", Usage: discoverUsage},
 			{Signature: "scan <target> [flags]", Summary: "完整评估：认证 → 枚举 → 拉流", Usage: scanUsage},
 		},
@@ -115,7 +116,8 @@ var helpGroups = []helpGroup{
 
 // examples 是 help 尾部的常用示例：命令 + 一句话说明。
 var examples = [][2]string{
-	{"pwncamera discover en0", "发现同一网段里的摄像头"},
+	{"pwncamera hunt en0", "狩猎网段：ONVIF/RTSP/HTTP/WebRTC 摄像头"},
+	{"pwncamera discover en0", "只发现 ONVIF 设备"},
 	{"pwncamera scan 192.168.1.10 -v", "完整评估（-v 输出每一步的判定理由）"},
 	{"pwncamera onvif info 192.168.1.10 -ou admin -op admin", "已知账号时直接读设备画像"},
 	{"pwncamera rtsp record 192.168.1.10 --out auto", "找到流后录像"},
@@ -433,6 +435,7 @@ func printFooter() {
 func topicUsage(topic string) (string, bool) {
 	usage, ok := map[string]string{
 		"scan":     scanUsage,
+		"hunt":     huntUsage,
 		"install":  installUsage,
 		"discover": discoverUsage,
 		"onvif":    onvifUsage,
@@ -450,7 +453,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "hunt", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

@@ -11,12 +11,21 @@ import (
 func runSession(t *testing.T, requests []string) []map[string]any {
 	t.Helper()
 
+	responses, _ := runSessionWithOptions(t, requests, Options{})
+
+	return responses
+}
+
+// runSessionWithOptions 与 runSession 相同，但返回 stderr 日志，方便断言可观测性。
+func runSessionWithOptions(t *testing.T, requests []string, options Options) ([]map[string]any, string) {
+	t.Helper()
+
 	input := strings.NewReader(strings.Join(requests, "\n") + "\n")
 
 	var output bytes.Buffer
 	var logs bytes.Buffer
 
-	if err := Serve(input, &output, &logs); err != nil {
+	if err := ServeWithOptions(input, &output, &logs, options); err != nil {
 		t.Fatalf("Serve 报错: %v", err)
 	}
 
@@ -35,7 +44,7 @@ func runSession(t *testing.T, requests []string) []map[string]any {
 		responses = append(responses, payload)
 	}
 
-	return responses
+	return responses, logs.String()
 }
 
 func requestLine(id int, method string, params any) string {
@@ -243,5 +252,101 @@ func TestNotificationsProduceNoResponse(t *testing.T) {
 
 	if len(responses) != 1 {
 		t.Fatalf("通知不应产生应答，实际 %d 条", len(responses))
+	}
+}
+
+// TestLoggingObservability 校验默认日志能看出「谁在调什么、跑了多久、是否失败」。
+func TestLoggingObservability(t *testing.T) {
+	requests := []string{
+		requestLine(1, "initialize", map[string]any{
+			"protocolVersion": "2025-06-18",
+			"clientInfo":      map[string]any{"name": "claude-desktop", "version": "1.0"},
+		}),
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		requestLine(2, "tools/list", nil),
+		requestLine(3, "tools/call", map[string]any{
+			"name":      "pwncamera_version",
+			"arguments": map[string]any{},
+		}),
+		requestLine(4, "tools/call", map[string]any{
+			"name":      "no_such_tool",
+			"arguments": map[string]any{},
+		}),
+	}
+
+	responses, logs := runSessionWithOptions(t, requests, Options{})
+	if len(responses) != 4 {
+		t.Fatalf("应有 4 条应答，实际 %d", len(responses))
+	}
+
+	for _, fragment := range []string{
+		"-> initialize id=1",
+		"<- initialize id=1",
+		"握手完成 protocol=2025-06-18",
+		"客户端: claude-desktop 1.0",
+		".. notifications/initialized（通知，不回复）",
+		"-> tools/list id=2",
+		"<- tools/list id=2",
+		"个工具",
+		"-> tools/call id=3 name=pwncamera_version",
+		"<- tools/call id=3",
+		"name=pwncamera_version",
+		"!! tools/call id=4",
+		"未知工具: no_such_tool",
+		"共处理 5 条报文",
+	} {
+		if !strings.Contains(logs, fragment) {
+			t.Errorf("日志缺少 %q，实际日志:\n%s", fragment, logs)
+		}
+	}
+
+	if strings.Contains(logs, "请求原文") {
+		t.Errorf("默认模式不应输出报文原文")
+	}
+}
+
+// TestVerboseLogging 校验 -v 才会附加报文原文、应答原文与工具输出预览。
+func TestVerboseLogging(t *testing.T) {
+	requests := []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name":      "pwncamera_version",
+			"arguments": map[string]any{},
+		}),
+	}
+
+	_, logs := runSessionWithOptions(t, requests, Options{Verbose: true})
+
+	for _, fragment := range []string{
+		"工具清单: ",
+		"请求原文: ",
+		"工具输出预览: ",
+	} {
+		if !strings.Contains(logs, fragment) {
+			t.Errorf("详细日志缺少 %q，实际日志:\n%s", fragment, logs)
+		}
+	}
+}
+
+// TestLogsNeverReachStdout 回归测试：日志只能走 stderr，stdout 必须仍是纯 JSON-RPC。
+func TestLogsNeverReachStdout(t *testing.T) {
+	requests := []string{
+		requestLine(1, "ping", nil),
+	}
+
+	input := strings.NewReader(strings.Join(requests, "\n") + "\n")
+
+	var output bytes.Buffer
+
+	if err := Serve(input, &output, nil); err != nil {
+		t.Fatalf("Serve 报错: %v", err)
+	}
+
+	if strings.Contains(output.String(), "[mcp]") {
+		t.Fatalf("stdout 不应出现日志: %q", output.String())
+	}
+
+	var payload map[string]any
+	if err := json.Unmarshal(output.Bytes(), &payload); err != nil {
+		t.Fatalf("stdout 不是合法 JSON: %v\n%s", err, output.String())
 	}
 }

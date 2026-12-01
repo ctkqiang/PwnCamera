@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.9.0] — 局域网摄像头狩猎（hunt）
+
+### 新增
+
+- **`pwncamera hunt`**：局域网多协议狩猎。先 TCP 探活，再按端口确认
+  ONVIF、RTSP、HTTP(S) 面板、MJPEG 流、WebRTC 网关与手机端 IP 摄像头 App；
+  每条命中带证据，`--json` 给脚本。
+- **HTTP(S) 摄像头指纹**（`internal/network/httpcam`）：面板标题 / Server 特征、
+  MJPEG（`/video`、`/videostream.cgi`…）、抓拍（`/shot.jpg`…）、JSON 遥测
+  （`/sensors.json` = IP Webcam）、WebRTC 信令（`/whep`、`/whip`）。
+- **WebRTC 网关识别**：MediaMTX（`/v3/paths/list` + 8889 WHEP）、go2rtc
+  （`/api/streams`，按流名展开 `/api/webrtc?src=`）、Janus（`/janus/info`）。
+- **手机端**：IP Webcam（端点 + 标题）、DroidCam（TCP 4747）。
+- **规模控制**：默认只报像摄像头的服务，`--all-http` 才列出普通面板；
+  `--ports` 自定义端口、`--deep` 并入知识库端口、`--threads` / `--timeout` 控制耗时。
+- **MCP**：新增 `hunt_lan` 工具（共 15 个），LLM 客户端可对已授权网段发起狩猎。
+
+### 改进
+
+- **MCP 日志可观测性**：默认输出启动信息（版本 / 工具数 / 协议版本 / pid）、每次请求
+  （method / id / 工具名）、耗时与输出大小、错误；`-v` / `--verbose` 或
+  `PWNCAMERA_MCP_VERBOSE=1` 追加报文原文、应答原文与工具输出预览。日志只写 stderr。
+
+### 修复
+
+- **`--help` 后仍继续执行**：`update --help` 打印帮助后会真的下载并替换当前二进制
+  （`discover --help` / `hunt --help` 同样会继续跑扫描）。参数解析统一返回 `done` 信号，
+  帮助分支立即返回；ONVIF / RTSP 子命令也不会在帮助之后再报「缺少目标」。
+- 回归测试覆盖 `update` / `discover` / `hunt` 的 `--help` 短路。
+
+### 文档
+
+- README、`man hunt`、文档站命令表 / 内部机制 / FAQ 补齐 hunt 的用法与边界。
+
+### 测试
+
+- httptest 假设备：IP Webcam 端点组、go2rtc、MediaMTX、普通路由器面板不误报、
+  明文 HTTP 打到 TLS 端口时的协议回退；
+- hunt 参数解析、端口去重排序、网段展开与数值排序；
+- CLI 冒烟新增 hunt 帮助 / 参数校验。
+
 ## [0.8.0] — MCP 服务端（LLM 接入）
 
 ### 新增

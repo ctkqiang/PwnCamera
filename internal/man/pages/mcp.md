@@ -59,10 +59,30 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | --- | --- |
 | `initialize` | 协商协议版本（2025-06-18 / 2025-03-26 / 2024-11-05），返回工具能力与双语说明 |
 | `notifications/initialized` | 忽略 |
-| `tools/list` | 返回 14 个工具及 JSON Schema |
+| `tools/list` | 返回 15 个工具及 JSON Schema |
 | `tools/call` | 执行工具，返回 `content[].text`；失败时 `isError=true` |
 | `ping` | 返回空结果 |
 | `resources/list`、`prompts/list` | 返回空列表（兼容客户端探测） |
+
+## 日志
+
+日志只写 stderr（stdout 是 JSON-RPC 通道，多一个字节都会破坏握手）：
+
+| 开关 | 输出 |
+| --- | --- |
+| 默认 | 启动信息（版本 / 工具数 / 协议版本 / pid）+ 每次请求（method / id / 工具名）+ 耗时与输出大小 + 错误 |
+| `-v` / `--verbose` / `PWNCAMERA_MCP_VERBOSE=1` | 追加报文原文、应答原文与工具输出预览 |
+
+```text
+[mcp] pwncamera v0.1.4 MCP 服务已启动（stdio / JSON-RPC 2.0）
+[mcp] 工具 15 个 · 协议 2025-06-18 / 2025-03-26 / 2024-11-05 · pid 4242
+[mcp] 日志: 默认（请求 / 耗时 / 错误）
+[mcp] -> tools/call id=3 name=scan_target
+[mcp] <- tools/call id=3 1.2s name=scan_target 812 字节
+[mcp] 输入已关闭，服务退出（共处理 8 条报文）
+```
+
+排障时把客户端配置里的 `args` 改成 `["mcp", "-v"]` 即可拿到完整报文。
 
 ## 工具
 
@@ -70,6 +90,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | --- | --- |
 | `discover_devices` | `interface`、`sweep`、`sweep_only`、`sweep_target`、`duration`(≤300s)、`no_cache` |
 | `scan_target` | `target` 必填；`onvif_*`/`rtsp_*` 凭据、`threads`(≤32)、`timeout`、`no_video`(默认 true) |
+| `hunt_lan` | `target` 必填（CIDR/IP/网卡/all）；`ports`、`deep`、`all_http`、`no_http`、`threads`(≤128)、`timeout` |
 | `onvif_query` | `target`、`action`（info/users/network/profiles/streams/snapshots/osd/logs/ptz） |
 | `onvif_control` | `target`、`action`、`confirm`、PTZ 方向/秒数、OSD 文本 |
 | `rtsp_banner` / `rtsp_probe` | 目标或完整 `rtsp://` URL |

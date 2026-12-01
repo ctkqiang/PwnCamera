@@ -95,6 +95,31 @@ raise SystemExit(1 if failures else 0)
 
 status=$?
 
+# 日志可观测性：默认模式要能看到工具调用；-v 要能看到报文原文。
+# 两者都只校验 stderr，stdout 必须始终是纯 JSON-RPC。
+VERBOSE_SESSION="$(mktemp)"
+VERBOSE_STDERR="$(mktemp)"
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' >"$VERBOSE_SESSION"
+"$BIN" mcp -v <"$VERBOSE_SESSION" >/dev/null 2>"$VERBOSE_STDERR"
+
+if [ "$status" -eq 0 ]; then
+  if grep -q "tools/call" "$STDERR"; then
+    printf '  \033[32m✓\033[0m stderr 记录请求与工具调用\n'
+  else
+    printf '  \033[31m✗\033[0m stderr 未记录 tools/call\n'
+    status=1
+  fi
+
+  if grep -q "请求原文" "$VERBOSE_STDERR"; then
+    printf '  \033[32m✓\033[0m -v 输出报文原文\n'
+  else
+    printf '  \033[31m✗\033[0m -v 未输出报文原文\n'
+    status=1
+  fi
+fi
+
+rm -f "$VERBOSE_SESSION" "$VERBOSE_STDERR"
+
 echo
 if [ "$status" -eq 0 ]; then
   echo "MCP 冒烟全部通过"

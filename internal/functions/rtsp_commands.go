@@ -38,9 +38,14 @@ func Rtsp(arguments []string) error {
 		return fmt.Errorf("未知的 RTSP 动作: %s\n\n%s", action, rtspUsage)
 	}
 
-	options, positional, url, output, err := parseRtspOptions(arguments[1:])
+	options, positional, url, output, done, err := parseRtspOptions(arguments[1:])
 	if err != nil {
 		return err
+	}
+
+	// 帮助已打印：不要再用空参数报「缺少目标」。
+	if done {
+		return nil
 	}
 
 	// probe 的目标可以从 --url 里推出来：让使用者少写一次 IP，
@@ -193,7 +198,7 @@ func isKnownRtspAction(action string) bool {
 }
 
 // parseRtspOptions 解析 rtsp 子命令参数，分离位置参数与专用开关。
-func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string, string, error) {
+func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string, string, bool, error) {
 	options := &model.ScanOptions{
 		Protocol: "tcp",
 		Threads:  1,
@@ -238,20 +243,20 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 
 	done, err := ParseFlagSet(flagSet, flags, rtspUsage)
 	if done {
-		return options, nil, "", "", err
+		return options, nil, "", "", true, err
 	}
 
 	if err != nil {
-		return options, nil, "", "", err
+		return options, nil, "", "", true, err
 	}
 
 	if options.Timeout <= 0 {
-		return options, nil, "", "", errors.New("--timeout 必须大于 0")
+		return options, nil, "", "", false, errors.New("--timeout 必须大于 0")
 	}
 
 	utilities.SetVerbose(*verbose)
 
-	return options, positional, url, output, nil
+	return options, positional, url, output, false, nil
 }
 
 // resolveWorkingAttempt 找到一条可用的 RTSP 组合：
