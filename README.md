@@ -354,6 +354,55 @@ PwnCamera/
 
 ---
 
+## MCP（LLM 接入）
+
+pwncamera 可以以 **MCP（Model Context Protocol）服务端**运行，让 Claude Desktop、
+Cursor、自建 agent 等 LLM 客户端直接调用它的能力，而不需要模型自己拼 shell 命令。
+
+```bash
+pwncamera mcp                 # stdio 服务端（JSON-RPC 2.0）
+go build -o pwncamera-mcp ./cmd && ./pwncamera-mcp   # 独立入口，等价
+```
+
+客户端配置（Claude Desktop / Cursor）：
+
+```json
+{
+  "mcpServers": {
+    "pwncamera": {
+      "command": "pwncamera",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+已暴露 14 个工具（描述中英双语，模型用中文或英文提问都能对上）：
+
+| 工具 | 作用 |
+| --- | --- |
+| `pwncamera_version` / `pwncamera_help` | 版本信息 / 命令帮助 |
+| `discover_devices` | 发现设备（组播，`sweep=true` 走 TCP 扫描） |
+| `scan_target` | 完整评估（认证 → 枚举 → 通道） |
+| `onvif_query` | ONVIF 枚举：info/users/network/profiles/streams/snapshots/osd/logs/ptz |
+| `onvif_control` | ONVIF 控制：reboot/reset/move/deface/undeface |
+| `rtsp_banner` / `rtsp_probe` | 读横幅 / 探测单条 URL |
+| `rtsp_bruteforce` / `rtsp_channels` | 凭据爆破 / 通道枚举 |
+| `rtsp_snapshot` | 抓拍单帧（需要 ffmpeg） |
+| `vendors_list` / `cache_manage` / `update_check` | 厂商库 / 缓存 / 检查更新 |
+
+约定：
+
+- 仅限**已授权目标**；MCP 说明里会再次强调；
+- 危险动作（`onvif_control` 的 reboot/reset/deface/undeface、`cache_manage` 的 clear）
+  必须显式传 `confirm=true`，否则直接拒绝；
+- 工具输出是纯文本（无 ANSI、无 spinner），直接进模型上下文；
+- stdout 只走 JSON-RPC，日志与启动信息全部在 stderr。
+
+English: run `pwncamera mcp` (or build `./cmd` as a separate binary) to expose
+pwncamera as an MCP stdio server; 14 tools with bilingual descriptions;
+destructive tools require `confirm=true`; stdout carries JSON-RPC only.
+
 ## 版本与升级
 
 ```bash

@@ -1,6 +1,6 @@
 .PHONY: all build install clean tidy format test vet lint run \
 	help version discover scan onvif rtsp vendors cache man update \
-	termux install-termux cross-build compile ltrace docs docs-build
+	termux install-termux cross-build compile ltrace docs docs-build mcp
 
 MAIN_PATH  := ./cmd/pwncamera
 BUILD_PATH := build
@@ -159,6 +159,12 @@ update:
 # 透传任意参数：make run ARGS="onvif info 192.168.1.10"
 run:
 	@$(RUN) $(ARGS)
+
+# 独立 MCP 服务端入口（与 `pwncamera mcp` 等价）
+mcp:
+	@mkdir -p $(BUILD_PATH)
+	@go build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME)-mcp ./cmd
+	@printf "  $(C_GREEN)✓$(C_RESET) %s  $(C_GRAY)%s$(C_RESET)\n" "$(BUILD_PATH)/$(APP_NAME)-mcp" "$(VERSION)"
 
 # ---------------------------------------------------------------- 文档站
 

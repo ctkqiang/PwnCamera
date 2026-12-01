@@ -49,7 +49,7 @@ func MaybeNotifyUpdate(command string) {
 	}
 
 	switch command {
-	case "update", "help", "man", "version":
+	case "update", "help", "man", "version", "mcp":
 		return
 	}
 

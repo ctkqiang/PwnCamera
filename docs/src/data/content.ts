@@ -294,7 +294,8 @@ export const commandGroups: CommandGroup[] = [
     rows: [
       { command: 'vendors [keyword]', desc: '列出内建厂商（466 家）' },
       { command: 'cache list|show|clear|path', desc: '管理本机缓存' },
-      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/discover/cache/install）' },
+      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/discover/cache/install/mcp）' },
+      { command: 'mcp', desc: '以 MCP 服务端运行，供 LLM 客户端接入' },
       { command: 'update [--check|--json]', desc: '检查并升级到最新版本（支持指定版本/强制重装）' },
       { command: 'version', desc: '版本、平台与数据目录' },
       { command: 'help [command]', desc: '总览或单命令用法' },
@@ -418,6 +419,11 @@ export const faqs: FaqItem[] = [
     question: '升级会不会把工具弄坏？',
     answer:
       'update 先下载匹配平台的发布包，校验 sha256 通过后才替换；替换用同目录临时文件 + rename，是原子操作。Windows 无法覆盖运行中的 exe，会写出 pwncamera.exe.new 并提示手动改名。版本比较只取 major.minor.patch，go install 的伪版本与本地 dirty 构建都能正确判断。',
+  },
+  {
+    question: 'LLM 客户端怎么接入 pwncamera？',
+    answer:
+      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 14 个工具（发现、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。工具描述中英双语；危险动作必须显式 confirm=true，否则拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
   },
   {
     question: '能否对公网摄像头直接跑？',
