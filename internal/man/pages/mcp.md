@@ -14,7 +14,7 @@ pwncamera mcp --help
 也可以构建独立入口（适合客户端只能填可执行文件路径的场景）：
 
 ```bash
-go build -o pwncamera-mcp ./cmd
+go build -o pwncamera-mcp ./cmd/mcp
 ./pwncamera-mcp
 ```
 

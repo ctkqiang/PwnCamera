@@ -29,7 +29,8 @@ all: build
 # ---------------------------------------------------------------- 构建
 
 build:
-	@start=$$(date +%s); \
+	@set -e; \
+	start=$$(date +%s); \
 	mkdir -p $(BUILD_PATH); \
 	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME) $(MAIN_PATH); \
 	size=$$(wc -c < "$(BUILD_PATH)/$(APP_NAME)" | tr -d ' '); \
@@ -94,6 +95,8 @@ cross-build:
 		[ "$$os" = "windows" ] && out="$$out.exe"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
 			go build -trimpath -ldflags "$(LDFLAGS)" -o "$$out" $(MAIN_PATH) || exit 1; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
+			go build -trimpath -o /dev/null ./cmd/mcp || exit 1; \
 		count=$$((count + 1)); \
 		printf "  $(C_CYAN)▸$(C_RESET) %s\n" "$$out"; \
 	done; \
@@ -162,8 +165,9 @@ run:
 
 # 独立 MCP 服务端入口（与 `pwncamera mcp` 等价）
 mcp:
-	@mkdir -p $(BUILD_PATH)
-	@go build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME)-mcp ./cmd
+	@set -e; \
+	mkdir -p $(BUILD_PATH); \
+	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME)-mcp ./cmd/mcp
 	@printf "  $(C_GREEN)✓$(C_RESET) %s  $(C_GRAY)%s$(C_RESET)\n" "$(BUILD_PATH)/$(APP_NAME)-mcp" "$(VERSION)"
 
 # ---------------------------------------------------------------- 文档站

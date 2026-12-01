@@ -6,7 +6,7 @@
 
 - **MCP 服务端**：`pwncamera mcp` 通过 stdio 讲 JSON-RPC 2.0，暴露 14 个工具
   （发现、完整评估、ONVIF 枚举/控制、RTSP 横幅/探测/爆破/通道/抓拍、
-  厂商库、缓存、更新检查）。独立入口：`go build -o pwncamera-mcp ./cmd`。
+  厂商库、缓存、更新检查）。独立入口：`go build -o pwncamera-mcp ./cmd/mcp`。
 - **双语工具描述**：每个工具的 description 中英各一段，模型用中文或英文提问都能对上；
   `initialize` 返回的 instructions 同样双语，并强调授权范围。
 - **安全边界**：`onvif_control` 的 reboot/reset/deface/undeface 与

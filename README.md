@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <code>ONVIF</code> · <code>RTSP</code> · <code>WS-Discovery</code> · Go 1.22+ · 单文件二进制
+  <code>ONVIF</code> · <code>RTSP</code> · <code>WS-Discovery</code> · <code>MCP</code> · Go 1.22+ · 单文件二进制
 </p>
 
 <p align="center">
@@ -19,6 +19,8 @@
 
 - **一个二进制**：Windows / macOS / Linux / FreeBSD / Termux 都可直接运行，无需 Python、无需 root。
 - **零运行时依赖**：ONVIF SOAP、WS-Discovery、RTSP Digest 全部用 Go 标准库实现；466 条厂商知识库编进二进制。
+- **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
+  14 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
 - **适配任意终端**：40 列竖屏到 200 列分屏都能读——窄屏自动改单列、宽屏才展开双列。
 - **面向脚本**：退出码区分「成功 / 失败 / 用户中止」，`NO_COLOR` 与非 TTY 自动输出纯文本。
@@ -185,7 +187,8 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `vendors [关键词]` | 内建 RTSP 厂商清单（466 家） |
 | `cache list\|show\|clear\|path` | 查看/清理 `~/.pwncamera` 缓存 |
 | `update [--check]` | 下载对应平台发布包并原地升级 |
-| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `cache` / `install`） |
+| `mcp` | 以 MCP 服务端运行（stdio，JSON-RPC 2.0），供 LLM 客户端接入 |
+| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `cache` / `install` / `mcp`） |
 | `version` | 版本、平台与数据目录 |
 | `help [命令]` | 总览或单命令用法 |
 
@@ -319,14 +322,17 @@ make vet         # go vet ./...
 make format      # go fmt ./...
 make cross-build # 9 个目标（含 android/arm64）
 make termux      # Termux 产物
+make mcp         # 独立 MCP 服务端 → build/pwncamera-mcp
 make lint        # vet + test
-./tests/cli_smoke.sh ./build/pwncamera   # 命令行行为冒烟
+./tests/cli_smoke.sh ./build/pwncamera           # 命令行行为冒烟
+./tests/mcp_smoke.sh ./build/pwncamera           # MCP 会话冒烟（握手/工具/拦截）
 ```
 
 测试覆盖：目标/端口校验、字典文件解析、连接串归一化、RTSP URL 与
 Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识库完整性
-（466 厂商）、缓存往返与文件名清洗。`tests/cli_smoke.sh` 覆盖参数校验的
-端到端行为。
+（466 厂商）、缓存往返与文件名清洗、MCP 握手与工具表（含危险动作必须
+`confirm=true`）。`tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行
+与 MCP 会话的端到端行为。
 
 ### 目录结构
 
@@ -334,12 +340,14 @@ Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识�
 PwnCamera/
 ├── main.go                     # go install <module> 的入口
 ├── cmd/pwncamera/main.go       # go install <module>/cmd/pwncamera 的入口
+├── cmd/mcp/main.go             # 独立 MCP 服务端入口（等价于 pwncamera mcp）
 ├── internal/
-│   ├── app/                    # 命令注册与启动（两个 main 共用）
+│   ├── app/                    # 命令注册与启动（各 main 共用）
 │   ├── constants/              # 版本注入、颜色、超时、ONVIF/RTSP 常量
 │   ├── model/                  # 数据结构（Target/ScanOptions/Cache/Rtsp/Onvif）
 │   ├── utilities/              # 分发、着色日志、表格/小节、进度、交互确认
 │   ├── functions/              # 每子命令一文件 + 编排层 + 帮助文本
+│   ├── mcp/                    # MCP 服务端：JSON-RPC 协议、工具表、处理器
 │   ├── network/
 │   │   ├── common/             # ICMP、TCP 存活、网卡枚举、依赖检查
 │   │   ├── onvif/              # SOAP 信封、WS-Security、WS-Discovery、枚举、动作
@@ -360,8 +368,10 @@ pwncamera 可以以 **MCP（Model Context Protocol）服务端**运行，让 Cla
 Cursor、自建 agent 等 LLM 客户端直接调用它的能力，而不需要模型自己拼 shell 命令。
 
 ```bash
+pwncamera mcp --help          # 用法与客户端配置片段
 pwncamera mcp                 # stdio 服务端（JSON-RPC 2.0）
-go build -o pwncamera-mcp ./cmd && ./pwncamera-mcp   # 独立入口，等价
+make mcp                      # 独立二进制 → build/pwncamera-mcp
+go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp   # 手工构建，等价
 ```
 
 客户端配置（Claude Desktop / Cursor）：
@@ -376,6 +386,8 @@ go build -o pwncamera-mcp ./cmd && ./pwncamera-mcp   # 独立入口，等价
   }
 }
 ```
+
+客户端只接受可执行文件路径时，把 `command` 指向 `build/pwncamera-mcp`，`args` 留空。
 
 已暴露 14 个工具（描述中英双语，模型用中文或英文提问都能对上）：
 
@@ -399,9 +411,9 @@ go build -o pwncamera-mcp ./cmd && ./pwncamera-mcp   # 独立入口，等价
 - 工具输出是纯文本（无 ANSI、无 spinner），直接进模型上下文；
 - stdout 只走 JSON-RPC，日志与启动信息全部在 stderr。
 
-English: run `pwncamera mcp` (or build `./cmd` as a separate binary) to expose
-pwncamera as an MCP stdio server; 14 tools with bilingual descriptions;
-destructive tools require `confirm=true`; stdout carries JSON-RPC only.
+English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
+binary) to expose pwncamera as an MCP stdio server; 14 tools with bilingual
+descriptions; destructive tools require `confirm=true`; stdout carries JSON-RPC only.
 
 ## 版本与升级
 

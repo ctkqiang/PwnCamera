@@ -1,7 +1,7 @@
 // cmd/mcp 是独立的 MCP 服务端入口，供不方便用 `pwncamera mcp` 的客户端
 // 直接指定可执行文件路径：
 //
-//	go build -o pwncamera-mcp ./cmd
+//	go build -o pwncamera-mcp ./cmd/mcp
 //
 // 与 `pwncamera mcp` 完全等价：stdin/stdout 讲 MCP，stderr 打日志。
 package main

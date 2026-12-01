@@ -248,7 +248,7 @@ const mcpUsage = `用法: pwncamera mcp [--help]
 
 以 MCP（Model Context Protocol）服务端运行：通过 stdin/stdout 讲 JSON-RPC 2.0，
 日志走 stderr。供 Claude Desktop / Cursor / 自建 agent 等 LLM 客户端接入。
-也可单独构建入口：go build -o pwncamera-mcp ./cmd
+也可单独构建入口：go build -o pwncamera-mcp ./cmd/mcp
 
 客户端配置 / Client config:
   {
@@ -278,7 +278,7 @@ const mcpUsage = `用法: pwncamera mcp [--help]
 
 示例 / Example:
   $ pwncamera mcp
-  $ go build -o pwncamera-mcp ./cmd && ./pwncamera-mcp`
+  $ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp`
 
 const helpUsage = `用法: pwncamera help [command]
 
