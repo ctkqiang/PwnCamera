@@ -13,13 +13,28 @@ import (
 // 交互层：爆破前的破坏性动作（设备重启、恢复出厂）必须由人确认，
 // 不能用默认值静默推进。
 
-// ErrPromptInterrupted 表示用户在交互过程中按下了 CTRL-C。
-var ErrPromptInterrupted = errors.New("CTRL-C detected. Aborting execution...")
+var (
+	// ErrPromptInterrupted 表示用户在交互过程中按下了 CTRL-C。
+	ErrPromptInterrupted = errors.New("CTRL-C detected. Aborting execution...")
+	// ErrNonInteractive 表示当前运行环境不允许交互（例如 MCP）。
+	ErrNonInteractive = errors.New("当前为非交互模式，无法读取终端输入")
+)
 
 var stdinReader = bufio.NewReader(os.Stdin)
 
 // Confirm 输出一行 Y/N 提问并等待输入，空回车返回 defaultValue。
 func Confirm(prompt string, defaultValue bool) (bool, error) {
+	// MCP 工具显式确认过（confirm=true）时不再追问。
+	if autoConfirm.Load() {
+		return true, nil
+	}
+
+	// 非交互模式（MCP / CI / 管道）不能读 stdin——那可能是协议通道。
+	if !Interactive() {
+		Note("%s（非交互模式，按默认值 %v 继续）", prompt, defaultValue)
+		return defaultValue, nil
+	}
+
 	// 读输入期间停掉动画，否则 spinner 会和提示行互相覆盖。
 	pauseForOutput()
 	defer resumeAfterOutput()
@@ -71,6 +86,10 @@ func Confirm(prompt string, defaultValue bool) (bool, error) {
 // Select 显示带序号的菜单并返回所选条目。items 为空时报错，
 // 越界输入重新提问而不是 panic。
 func Select(title string, items []string, prompt string) (string, error) {
+	if !Interactive() {
+		return "", ErrNonInteractive
+	}
+
 	if len(items) == 0 {
 		return "", errors.New("没有可选项")
 	}
@@ -112,6 +131,10 @@ func Select(title string, items []string, prompt string) (string, error) {
 
 // SelectChannel 展示 RTSP 通道列表，返回 nil 表示用户选了「其他」选项。
 func SelectChannel(channels []ChannelChoice, prompt string, extraOption string) (*ChannelChoice, error) {
+	if !Interactive() {
+		return nil, ErrNonInteractive
+	}
+
 	pauseForOutput()
 	defer resumeAfterOutput()
 

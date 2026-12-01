@@ -43,6 +43,11 @@ const (
 //  2. 终端 ioctl 查询结果
 //  3. 0 —— 未知，调用方不应截断
 func ContentWidth() int {
+	// 捕获模式没有「终端宽度」概念，返回 0 表示不截断、不折行。
+	if OutputCaptured() {
+		return 0
+	}
+
 	if raw := strings.TrimSpace(os.Getenv("COLUMNS")); raw != "" {
 		if width, err := strconv.Atoi(raw); err == nil && width >= minUsefulWidth {
 			return width

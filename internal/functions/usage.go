@@ -216,7 +216,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / onvif / rtsp / discover / cache / install
+  scan / onvif / rtsp / discover / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -243,6 +243,42 @@ const installUsage = `用法: pwncamera update --check | pwncamera update
   $ pwncamera update --check
   $ pwncamera update
   $ pwncamera man install`
+
+const mcpUsage = `用法: pwncamera mcp [--help]
+
+以 MCP（Model Context Protocol）服务端运行：通过 stdin/stdout 讲 JSON-RPC 2.0，
+日志走 stderr。供 Claude Desktop / Cursor / 自建 agent 等 LLM 客户端接入。
+也可单独构建入口：go build -o pwncamera-mcp ./cmd/mcp
+
+客户端配置 / Client config:
+  {
+    "mcpServers": {
+      "pwncamera": { "command": "pwncamera", "args": ["mcp"] }
+    }
+  }
+
+工具 / Tools:
+  pwncamera_version   版本信息
+  pwncamera_help      命令帮助
+  discover_devices    发现 ONVIF 设备（组播 / TCP 扫描）
+  scan_target         完整评估（认证 → 枚举 → 通道）
+  onvif_query         ONVIF 枚举（info/users/network/profiles/streams/...）
+  onvif_control       ONVIF 控制（reboot/reset/move/deface/undeface）
+  rtsp_banner         读 RTSP 横幅
+  rtsp_probe          探测单条 rtsp:// URL
+  rtsp_bruteforce     RTSP 凭据爆破
+  rtsp_channels       通道枚举
+  rtsp_snapshot       抓拍单帧
+  vendors_list        厂商知识库
+  cache_manage        缓存查看/清理
+  update_check        检查新版本
+
+安全 / Safety:
+  仅限已授权目标；reboot/reset/deface/undeface 与 cache clear 必须显式 confirm=true。
+
+示例 / Example:
+  $ pwncamera mcp
+  $ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp`
 
 const helpUsage = `用法: pwncamera help [command]
 

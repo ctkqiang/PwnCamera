@@ -1,0 +1,70 @@
+# mcp — 以 MCP 服务端运行，供 LLM 客户端接入
+
+`pwncamera mcp` 启动一个 **MCP（Model Context Protocol）stdio 服务端**：
+stdin/stdout 上讲 JSON-RPC 2.0，日志走 stderr。Claude Desktop、Cursor、
+自建 agent 都能把它当成一组「摄像头评估工具」调用。
+
+## 启动
+
+```bash
+pwncamera mcp
+pwncamera mcp --help
+```
+
+也可以构建独立入口（适合客户端只能填可执行文件路径的场景）：
+
+```bash
+go build -o pwncamera-mcp ./cmd/mcp
+./pwncamera-mcp
+```
+
+## 客户端配置
+
+```json
+{
+  "mcpServers": {
+    "pwncamera": {
+      "command": "pwncamera",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+## 协议行为
+
+| 方法 | 说明 |
+| --- | --- |
+| `initialize` | 协商协议版本（2025-06-18 / 2025-03-26 / 2024-11-05），返回工具能力与双语说明 |
+| `notifications/initialized` | 忽略 |
+| `tools/list` | 返回 14 个工具及 JSON Schema |
+| `tools/call` | 执行工具，返回 `content[].text`；失败时 `isError=true` |
+| `ping` | 返回空结果 |
+| `resources/list`、`prompts/list` | 返回空列表（兼容客户端探测） |
+
+## 工具
+
+| 工具 | 参数要点 |
+| --- | --- |
+| `discover_devices` | `interface`、`sweep`、`sweep_only`、`sweep_target`、`duration`(≤300s)、`no_cache` |
+| `scan_target` | `target` 必填；`onvif_*`/`rtsp_*` 凭据、`threads`(≤32)、`timeout`、`no_video`(默认 true) |
+| `onvif_query` | `target`、`action`（info/users/network/profiles/streams/snapshots/osd/logs/ptz） |
+| `onvif_control` | `target`、`action`、`confirm`、PTZ 方向/秒数、OSD 文本 |
+| `rtsp_banner` / `rtsp_probe` | 目标或完整 `rtsp://` URL |
+| `rtsp_bruteforce` / `rtsp_channels` | 目标 + 凭据 + 端口 |
+| `rtsp_snapshot` | 目标 + 凭据 + `out`（留空自动命名） |
+| `vendors_list` / `cache_manage` / `update_check` | 关键词 / list-show-clear-path / 无参数 |
+
+## 安全
+
+- 仅限**已获得书面授权**的目标；
+- `onvif_control` 的 reboot/reset/deface/undeface 与 `cache_manage clear`
+  必须 `confirm=true`，否则拒绝执行并返回提示；
+- 工具输出是纯文本（无 ANSI、无 spinner），可直接进模型上下文；
+- MCP 模式不会打印 banner，也不会做版本检查，避免污染 stdout。
+
+## 排障
+
+- 客户端连不上：确认 `command` 是 PATH 里的 `pwncamera`，且 `args` 为 `["mcp"]`；
+- 看不到工具：先发 `initialize` 再 `tools/list`；
+- 工具报「缺少 target」：检查 `arguments` 字段名是否与 Schema 一致。

@@ -70,7 +70,7 @@ func (s *liveSession) startLocked(text string) {
 	}
 
 	s.active = true
-	s.animated = liveTerminalCheck()
+	s.animated = liveTerminalCheck() && !OutputCaptured()
 	s.text = text
 	s.frame = 0
 	s.started = time.Now()

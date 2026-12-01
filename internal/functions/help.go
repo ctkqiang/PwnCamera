@@ -106,6 +106,7 @@ var helpGroups = []helpGroup{
 			{Signature: "cache list|show|clear|path", Summary: "查看/清理本机缓存", Usage: cacheUsage},
 			{Signature: "update [--check]", Summary: "检查并升级到最新版本", Usage: updateUsage},
 			{Signature: "man [page]", Summary: "离线手册", Usage: manUsage},
+			{Signature: "mcp", Summary: "以 MCP 服务端运行，供 LLM 客户端接入", Usage: mcpUsage},
 			{Signature: "version", Summary: "版本、平台与数据目录", Usage: versionUsage},
 			{Signature: "help [command]", Summary: "本帮助或单命令用法", Usage: helpUsage},
 		},
@@ -440,6 +441,7 @@ func topicUsage(topic string) (string, bool) {
 		"cache":    cacheUsage,
 		"update":   updateUsage,
 		"man":      manUsage,
+		"mcp":      mcpUsage,
 		"help":     helpUsage,
 	}[topic]
 
@@ -448,7 +450,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "help"}
+	topics := []string{"scan", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

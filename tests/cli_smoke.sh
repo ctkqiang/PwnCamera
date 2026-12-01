@@ -44,6 +44,8 @@ check "version --json 输出结构" '"version"' "$BIN" version --json
 check "全局 --version 输出版本" "版本" "$BIN" --version
 check "version 非法参数" "未知参数" "$BIN" version --bogus
 check "update 帮助包含 --json" "--json" "$BIN" update --help
+check "mcp 帮助包含客户端配置" "mcpServers" "$BIN" mcp --help
+check "mcp 帮助包含工具列表" "discover_devices" "$BIN" mcp --help
 check "man 列出手册页" "install" "$BIN" man
 check "man scan 输出正文" "退出码" "$BIN" man scan
 

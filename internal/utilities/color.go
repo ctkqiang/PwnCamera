@@ -13,6 +13,11 @@ import (
 // 注意这里只判断「能不能上色」，不判断「要不要打 banner」——两者
 // 的语义不同（banner 还取决于是否交互场景），调用方各自决策。
 func ColorEnabled() bool {
+	// 捕获输出（MCP / 测试）时绝不上色，避免 ANSI 混进 JSON 文本。
+	if OutputCaptured() {
+		return false
+	}
+
 	// NO_COLOR 是最强的显式关闭（no-color.org 约定）。
 	if os.Getenv("NO_COLOR") != "" {
 		return false

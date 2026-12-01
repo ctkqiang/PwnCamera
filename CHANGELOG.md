@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.8.0] — MCP 服务端（LLM 接入）
+
+### 新增
+
+- **MCP 服务端**：`pwncamera mcp` 通过 stdio 讲 JSON-RPC 2.0，暴露 14 个工具
+  （发现、完整评估、ONVIF 枚举/控制、RTSP 横幅/探测/爆破/通道/抓拍、
+  厂商库、缓存、更新检查）。独立入口：`go build -o pwncamera-mcp ./cmd/mcp`。
+- **双语工具描述**：每个工具的 description 中英各一段，模型用中文或英文提问都能对上；
+  `initialize` 返回的 instructions 同样双语，并强调授权范围。
+- **安全边界**：`onvif_control` 的 reboot/reset/deface/undeface 与
+  `cache_manage clear` 必须 `confirm=true`，否则直接拒绝。
+- **输出捕获**：工具执行期间把命令输出收集为纯文本（无 ANSI、无 spinner），
+  直接塞进 `content[].text`；MCP 模式下禁用交互提示，绝不读 stdin。
+- stdout 只走协议报文；banner、更新提醒、日志全部避开 stdout。
+
+### 测试
+
+- MCP 握手、tools/list（14 工具、双语描述）、`pwncamera_version` 调用、
+  未知工具、危险动作缺少 confirm、缺 target、ping、通知不回复；
+- 真实 stdio 会话冒烟：握手 → 工具列表 → 版本 → 厂商库 → 危险动作拦截。
+
 ## [0.7.4] — go install 用户的升级路径
 
 ### 新增
