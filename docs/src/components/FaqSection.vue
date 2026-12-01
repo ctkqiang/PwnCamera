@@ -7,7 +7,7 @@ import { faqs } from '../data/content'
   <section id="faq" class="section">
     <div class="wrap">
       <SectionHeading
-        index="07 / 常见问题"
+        index="08 / 常见问题"
         title="现场问题速查"
         desc="按「症状 → 原因 → 处置」组织，排查时先对照这里的判定规则。"
       />

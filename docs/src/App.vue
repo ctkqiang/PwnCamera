@@ -6,6 +6,7 @@ import FooterSection from './components/FooterSection.vue'
 import HeroSection from './components/HeroSection.vue'
 import InstallSection from './components/InstallSection.vue'
 import InternalsSection from './components/InternalsSection.vue'
+import McpSection from './components/McpSection.vue'
 import NavBar from './components/NavBar.vue'
 import OutputSection from './components/OutputSection.vue'
 import PlatformsSection from './components/PlatformsSection.vue'
@@ -22,6 +23,7 @@ import QuickStartSection from './components/QuickStartSection.vue'
       <InstallSection />
       <QuickStartSection />
       <CommandsSection />
+      <McpSection />
       <InternalsSection />
       <OutputSection />
       <PlatformsSection />

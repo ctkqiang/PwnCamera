@@ -77,12 +77,26 @@ export interface WidthRow {
   behavior: string
 }
 
+export interface McpStep {
+  title: string
+  body: string
+  code: string
+  label: string
+}
+
+export interface McpToolRow {
+  tool: string
+  desc: string
+  args: string
+}
+
 export const repoUrl = 'https://github.com/ctkqiang/PwnCamera'
 
 export const navItems: NavItem[] = [
   { id: 'install', label: '安装' },
   { id: 'start', label: '快速开始' },
   { id: 'commands', label: '命令' },
+  { id: 'mcp', label: 'MCP' },
   { id: 'internals', label: '原理' },
   { id: 'output', label: '输出' },
   { id: 'platforms', label: '平台' },
@@ -94,7 +108,7 @@ export const hero = {
   name: 'pwncamera',
   title: '把一台摄像头看透，只需要一条命令',
   lead: '发现设备、验证凭据、枚举配置、提取流地址、通道枚举与拉流，全部收在一个命令行里。纯 Go 标准库实现，单文件二进制，macOS / Linux / Windows / FreeBSD / Termux 直接跑。',
-  badges: ['ONVIF', 'RTSP', 'WS-Discovery', 'Go 1.22+', '9 个平台', 'GPLv3'],
+  badges: ['ONVIF', 'RTSP', 'WS-Discovery', 'MCP', 'Go 1.22+', '9 个平台', 'GPLv3'],
   primaryCta: '立即安装',
   secondaryCta: '查看命令',
   meta: ['哪吒网络安全 出品', '当前版本 v0.1.0', '466 条厂商档案', '零运行时依赖', '仅限授权测试'],
@@ -158,6 +172,11 @@ export const features: Feature[] = [
     icon: '↻',
     title: '自更新与校验',
     body: '按当前系统与架构匹配发布包，下载后校验 sha256 再原子替换；Windows 写 .new 由用户替换，避免覆盖运行中的程序。',
+  },
+  {
+    icon: '⧉',
+    title: 'MCP 接入',
+    body: 'pwncamera mcp 以 stdio MCP 服务端运行：14 个工具（发现、评估、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
   },
 ]
 
@@ -303,6 +322,63 @@ export const commandGroups: CommandGroup[] = [
   },
 ]
 
+export const mcpClientConfig = `{
+  "mcpServers": {
+    "pwncamera": {
+      "command": "pwncamera",
+      "args": ["mcp"]
+    }
+  }
+}`
+
+export const mcpSteps: McpStep[] = [
+  {
+    title: '启动服务端',
+    body: 'pwncamera mcp 在 stdin/stdout 上讲 JSON-RPC 2.0，日志走 stderr；客户端只接受可执行文件路径时，用 make mcp 构建独立入口。',
+    code: `pwncamera mcp --help    # 用法
+pwncamera mcp           # stdio 服务端
+make mcp && ./build/pwncamera-mcp`,
+    label: 'shell',
+  },
+  {
+    title: '写进客户端配置',
+    body: 'Claude Desktop / Cursor 在 mcpServers 里加一项：command 指向 pwncamera，args 为 ["mcp"]。常见位置：macOS 的 ~/Library/Application Support/Claude/claude_desktop_config.json，Cursor 的 ~/.cursor/mcp.json。',
+    code: mcpClientConfig,
+    label: 'json',
+  },
+  {
+    title: '在对话里直接说目标',
+    body: '模型按工具描述选择动作，不用手写 JSON：先发现、再评估，然后取流地址 / 通道 / 抓拍。服务端在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。',
+    code: `“看看局域网里有哪些摄像头”
+“评估 192.168.1.10，ONVIF 试 admin/admin”
+“列出 192.168.1.10 的 ONVIF 流地址”
+“抓一张 192.168.1.10 的画面”（需要 ffmpeg）`,
+    label: 'prompt',
+  },
+]
+
+export const mcpTools: McpToolRow[] = [
+  { tool: 'pwncamera_version', desc: '版本、来源、提交号与数据目录', args: '—' },
+  { tool: 'pwncamera_help', desc: '命令总览或单命令用法', args: 'topic' },
+  { tool: 'discover_devices', desc: '发现局域网 ONVIF 设备', args: 'interface · sweep · sweep_only · sweep_target · duration · no_cache' },
+  { tool: 'scan_target', desc: '完整评估：ONVIF 认证 → 枚举 → RTSP → 通道', args: 'target* · onvif_username/password · username/password · threads · timeout · no_video · skip_onvif · skip_rtsp' },
+  { tool: 'onvif_query', desc: 'ONVIF 单项枚举', args: 'target* · action*（info/users/network/profiles/streams/snapshots/osd/logs/ptz）· onvif_port · username · password' },
+  { tool: 'onvif_control', desc: 'ONVIF 控制，危险动作需确认', args: 'target* · action*（reboot/reset/move/deface/undeface）· confirm · direction · seconds · message' },
+  { tool: 'rtsp_banner', desc: '读 Server 横幅并反推厂商', args: 'target* · port' },
+  { tool: 'rtsp_probe', desc: '探测一条完整 RTSP URL', args: 'url*' },
+  { tool: 'rtsp_bruteforce', desc: '凭据 / 路径爆破，命中即停', args: 'target* · port · username · password · connection_string · threads · timeout' },
+  { tool: 'rtsp_channels', desc: '枚举 DVR/NVR 通道，含假阳性防护', args: 'target* · port · username · password · multi_channel' },
+  { tool: 'rtsp_snapshot', desc: '抓取单帧 JPEG（需要 ffmpeg）', args: 'target* · port · username · password · out' },
+  { tool: 'vendors_list', desc: '内建厂商知识库（可按关键词过滤）', args: 'keyword' },
+  { tool: 'cache_manage', desc: '查看 / 清理本机缓存，clear 需确认', args: 'action*（list/show/clear/path）· target · confirm' },
+  { tool: 'update_check', desc: '只读检查新版本，不下载', args: '—' },
+]
+
+// 不接客户端时，可以直接用管道验证 stdio 协议：stdin 关闭后服务端退出。
+export const mcpProtocolExample = `printf '%s\\n' \\
+  '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pwncamera_version","arguments":{}}}' \\
+  | pwncamera mcp 2>/dev/null`
+
 export const internalsCards: InternalsCard[] = [
   {
     tag: 'ONVIF',
@@ -423,7 +499,7 @@ export const faqs: FaqItem[] = [
   {
     question: 'LLM 客户端怎么接入 pwncamera？',
     answer:
-      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 14 个工具（发现、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。工具描述中英双语；危险动作必须显式 confirm=true，否则拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
+      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 14 个工具（发现、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
   },
   {
     question: '能否对公网摄像头直接跑？',
@@ -456,6 +532,7 @@ export const footer = {
         { label: '安装', href: '#install' },
         { label: '快速开始', href: '#start' },
         { label: '命令参考', href: '#commands' },
+        { label: 'MCP 接入', href: '#mcp' },
         { label: '内部机制', href: '#internals' },
       ],
     },

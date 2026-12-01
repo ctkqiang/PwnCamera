@@ -121,7 +121,8 @@ npm run dev        # http://localhost:5173
 ```
 
 文档站覆盖安装方式、命令参考、内部机制（ONVIF 认证链、RTSP 状态码判定、
-通道枚举假阳性防护、缓存原子写）、输出规范、平台矩阵与常见问题。
+通道枚举假阳性防护、缓存原子写）、MCP 接入（客户端配置、14 个工具与推荐流程）、
+输出规范、平台矩阵与常见问题。
 推送到 `main` 且改动涉及 `docs/**` 时，`.github/workflows/pages.yml`
 会自动构建并发布；首次启用需在仓库 **Settings → Pages** 选择
 **GitHub Actions** 作为来源。
@@ -389,6 +390,31 @@ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp   # 手工构建，等价
 
 客户端只接受可执行文件路径时，把 `command` 指向 `build/pwncamera-mcp`，`args` 留空。
 
+### 用法
+
+接好之后不用在对话里写 JSON——直接说目标，模型按工具描述选动作：
+
+| 你可以说 | 模型调用 |
+| --- | --- |
+| 看看局域网里有哪些摄像头 | `discover_devices` |
+| 评估 192.168.1.10，ONVIF 试 admin/admin | `scan_target` |
+| 列出 192.168.1.10 的 ONVIF 流地址 | `onvif_query`（`action=streams`） |
+| 抓一张 192.168.1.10 的画面 | `rtsp_snapshot`（需要 ffmpeg） |
+| 重启 192.168.1.10，我已获授权 | `onvif_control`（`action=reboot`、`confirm=true`） |
+
+服务端在 `initialize` 里返回的推荐流程：
+`discover_devices` → `onvif_query`（info / streams）→ `rtsp_channels` → `rtsp_snapshot`。
+
+不接客户端也能直接验证协议（stdin 关闭后服务端退出）：
+
+```bash
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"pwncamera_version","arguments":{}}}' \
+  | pwncamera mcp 2>/dev/null
+```
+
+`tools/call` 的结果在 `content[].text`；缺参或危险动作没带 `confirm=true` 返回
+`isError=true` 与拒绝原因，未知工具返回 JSON-RPC 错误并附可用工具列表。
+
 已暴露 14 个工具（描述中英双语，模型用中文或英文提问都能对上）：
 
 | 工具 | 作用 |
@@ -413,7 +439,9 @@ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp   # 手工构建，等价
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
 binary) to expose pwncamera as an MCP stdio server; 14 tools with bilingual
-descriptions; destructive tools require `confirm=true`; stdout carries JSON-RPC only.
+descriptions, so you can just name a target in chat; the recommended flow is
+discover → onvif query → channels → snapshot; destructive tools require
+`confirm=true`; stdout carries JSON-RPC only.
 
 ## 版本与升级
 
