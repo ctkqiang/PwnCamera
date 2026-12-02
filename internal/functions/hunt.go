@@ -114,6 +114,7 @@ type huntService struct {
 	App      string   `json:"app,omitempty"`
 	Title    string   `json:"title,omitempty"`
 	Server   string   `json:"server,omitempty"`
+	Auth     string   `json:"auth,omitempty"`
 	Media    []string `json:"media,omitempty"`
 	Streams  []string `json:"streams,omitempty"`
 	WebRTC   []string `json:"webrtc,omitempty"`
@@ -291,6 +292,16 @@ func runHunt(ctx context.Context, options huntOptions) error {
 	if !options.JSON {
 		utilities.Heading("局域网狩猎", label)
 
+		// Termux 双卡场景最常见的「0 结果」原因：默认路由走了蜂窝，
+		// 扫描的是运营商网段而不是摄像头所在的 Wi-Fi。
+		for _, marker := range []string{"rmnet", "ccmni", "pdp", "wwan", "clat"} {
+			if strings.Contains(strings.ToLower(label), marker) {
+				utilities.Warn("当前网卡像移动数据出口（%s），可能不是摄像头所在 Wi-Fi", marker)
+				utilities.Info("改用 Wi-Fi 网卡：pwncamera hunt wlan0；或指定网段：pwncamera hunt <CIDR>")
+				break
+			}
+		}
+
 		pairs := []utilities.KeyValue{
 			{Key: "目标", Value: label},
 			{Key: "主机", Value: fmt.Sprintf("%d 台", len(hosts))},
@@ -311,7 +322,7 @@ func runHunt(ctx context.Context, options huntOptions) error {
 
 	services := probeHuntServices(ctx, openPorts, options)
 
-	return reportHuntServices(services, len(hosts), len(openPorts), time.Since(started), label, options)
+	return reportHuntServices(services, len(hosts), openPorts, time.Since(started), label, options)
 }
 
 // huntHosts 把目标解析成主机列表与可读标签。
@@ -324,7 +335,7 @@ func huntHosts(options huntOptions) ([]string, string, error) {
 	if target != "" && (strings.Contains(target, "/") || net.ParseIP(target) != nil) {
 		localIP := ""
 
-		if selection := common.GetDefaultInterface(); selection.IPv4 != "" {
+		if selection := common.GetLANInterface(); selection.IPv4 != "" {
 			localIP = selection.IPv4
 		}
 
@@ -349,7 +360,9 @@ func huntHosts(options huntOptions) ([]string, string, error) {
 	labels := make([]string, 0, len(selections))
 
 	for _, selection := range selections {
-		subnet := common.FormatInterfaceSubnet(selection)
+		// 固定 /24：接口掩码在 Termux / 部分 Android ROM 上可能缺失或异常，
+		// 直接按掩码算会出现空网段或错误 /24；摄像头几乎都在同一 /24。
+		subnet := common.Network24(selection.IPv4)
 		if subnet == "" || seenNetworks[subnet] {
 			continue
 		}
@@ -361,7 +374,7 @@ func huntHosts(options huntOptions) ([]string, string, error) {
 			return nil, "", sweepError
 		}
 
-		labels = append(labels, displayInterface(selection))
+		labels = append(labels, huntInterfaceLabel(selection))
 
 		for _, host := range subnetHosts {
 			if seenHosts[host] {
@@ -398,12 +411,29 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 			return nil, errors.New("没有可用的 IPv4 网卡（检查是否联网 / 是否只有回环）")
 		}
 
+		// all 也跳过蜂窝：手机同时开 Wi-Fi 与移动数据时，扫运营商网段
+		// 只会浪费时间（还容易触发运营商侧的风控）。
+		lanOnly := make([]common.InterfaceSelection, 0, len(listed))
+		for _, selection := range listed {
+			if common.IsCellularInterfaceName(selection.Name) {
+				continue
+			}
+
+			lanOnly = append(lanOnly, selection)
+		}
+
+		if len(lanOnly) > 0 {
+			return lanOnly, nil
+		}
+
 		return listed, nil
 
 	case name == "":
-		selection := common.GetDefaultInterface()
+		// 优先 Wi-Fi / 以太网：Termux 上手机默认路由可能指向蜂窝（rmnet），
+		// 按默认出口扫描会扫到运营商网段而不是摄像头局域网。
+		selection := common.GetLANInterface()
 		if selection.IPv4 == "" {
-			return nil, errors.New("无法确定默认网卡地址，请用 --target 指定 CIDR 或 IP")
+			return nil, errors.New("无法确定局域网网卡地址，请用 --target 指定 CIDR 或 IP")
 		}
 
 		return []common.InterfaceSelection{selection}, nil
@@ -483,6 +513,10 @@ func scanHuntHosts(ctx context.Context, hosts []string, options huntOptions) map
 
 				if len(ports) > 0 {
 					openPorts[host] = ports
+
+					if utilities.VerboseEnabled() {
+						utilities.Verbose("%s 开放端口: %s", host, joinInts(ports))
+					}
 				}
 
 				completed++
@@ -714,7 +748,10 @@ func inspectHuntService(
 	// HTTP(S)：RTSP 已确认的端口不再当网页处理（避免 554 上误发 HTTP）。
 	if !options.NoHTTP && service.Protocol != "rtsp" {
 		probe := httpcam.ProbePort(ctx, host, port, httpcam.Options{Timeout: options.Timeout})
-		if probe != nil && (probe.Camera() || options.AllHTTP) {
+		// 需认证的网页面板也保留：大量摄像头/NVR 的 Web UI 对未认证请求
+		// 直接回 401，指纹（标题、MJPEG 端点）根本拿不到。把它们列为
+		// 「HTTP 面板（需认证）」候选，比直接丢掉更接近现场。
+		if probe != nil && (probe.Camera() || options.AllHTTP || probe.Auth != "") {
 			mergeHTTPProbe(service, probe)
 
 			if service.Protocol == "" {
@@ -767,6 +804,10 @@ func mergeHTTPProbe(service *huntService, probe *httpcam.Probe) {
 	if service.Server == "" {
 		service.Server = probe.Server
 	}
+
+	if service.Auth == "" {
+		service.Auth = probe.Auth
+	}
 }
 
 // containsPort 判断端口是否在列表里。
@@ -801,4 +842,19 @@ func appendUniqueStrings(existing []string, extra ...string) []string {
 	}
 
 	return existing
+}
+
+// huntInterfaceLabel 生成「wlan0 192.168.1.0/24」形式的网卡标签。
+func huntInterfaceLabel(selection common.InterfaceSelection) string {
+	name := selection.Name
+	if name == "" {
+		name = "默认网卡"
+	}
+
+	subnet := common.Network24(selection.IPv4)
+	if subnet == "" {
+		return name
+	}
+
+	return name + " " + subnet
 }

@@ -288,6 +288,10 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
   go2rtc `1984`）；纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。
 - 手机端 App 是启发式识别：IP Webcam 用 `/sensors.json` + 标题确认，
   DroidCam 用 TCP `4747` 默认端口确认；改了端口的 App 可能只能靠面板特征发现。
+- 默认只扫所选网卡所在 `/24`：Termux / 双卡手机优先 Wi-Fi（`wlan*`），不会误扫移动数据
+  （`rmnet`/`ccmni`）；接口掩码缺失时按 `/24` 兜底。
+- 摄像头 / NVR 的 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出而不是丢弃；
+  0 命中时打印开放端口与排查方向（AP 隔离 / VPN / 蜂窝出口 / 跨网段）。
 
 ### 通道枚举的假阳性防护
 

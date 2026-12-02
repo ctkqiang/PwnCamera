@@ -172,7 +172,9 @@ func GetDefaultInterface() InterfaceSelection {
 }
 
 func defaultLocalIPv4() string {
-	connection, err := net.Dial("udp", "8.8.8.8:80")
+	// 必须用 udp4：不加网络族时系统可能选中 IPv6 源地址，
+	// Termux / 双栈 Wi-Fi 上会拿到 2409:... 这类地址，后续按 IPv4 处理全部失败。
+	connection, err := net.Dial("udp4", "8.8.8.8:80")
 	if err != nil {
 		return ""
 	}
@@ -250,6 +252,115 @@ func FormatInterfaceSubnet(selection InterfaceSelection) string {
 	}
 
 	return fmt.Sprintf("%s/%d", network.String(), selection.PrefixLen)
+}
+
+// IsCellularInterfaceName 判断网卡名是否像移动数据出口。
+//
+// Termux / Android 上 rmnet、ccmni、pdp、wwan 都是蜂窝链路：手机同开
+// Wi-Fi 与移动数据时，默认路由可能指向蜂窝，按默认出口扫描会扫到
+// 运营商网段而不是摄像头所在的局域网。
+func IsCellularInterfaceName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+
+	for _, prefix := range []string{"rmnet", "ccmni", "pdp", "wwan", "clat", "seth", "v4-rmnet"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// IsLANInterfaceName 判断网卡名是否像 Wi-Fi / 以太网。
+func IsLANInterfaceName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+
+	for _, prefix := range []string{"wlan", "wlp", "wl", "en", "eth", "ap", "bridge"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// IsPrivateIPv4 判断是否为 RFC1918 私有地址。
+func IsPrivateIPv4(value string) bool {
+	parsed := net.ParseIP(strings.TrimSpace(value)).To4()
+	if parsed == nil {
+		return false
+	}
+
+	switch {
+	case parsed[0] == 10:
+		return true
+	case parsed[0] == 172 && parsed[1] >= 16 && parsed[1] <= 31:
+		return true
+	case parsed[0] == 192 && parsed[1] == 168:
+		return true
+	}
+
+	return false
+}
+
+// Network24 返回 IP 所在的 /24 网段。
+//
+// hunt 始终以 /24 为单位扫描：摄像头几乎都在同一 /24 内，扫更大网段
+// 对现场没有帮助，却会把耗时放大几十倍。这里不看接口掩码，是因为
+// Termux / 部分 Android ROM 返回的掩码可能缺失或异常（/32、前缀 0），
+// 用 /24 兜底比直接报「没有可用网段」更接近现场。
+func Network24(ip string) string {
+	parsed := net.ParseIP(strings.TrimSpace(ip)).To4()
+	if parsed == nil {
+		return ""
+	}
+
+	network := parsed.Mask(net.CIDRMask(24, 32))
+	if network == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("%s/24", network.String())
+}
+
+// GetLANInterface 返回最适合扫描局域网的网卡。
+//
+// 优先私有 IPv4 的 Wi-Fi / 以太网，跳过蜂窝接口；都找不到时退回
+// 默认路由出口。Termux 双卡（Wi-Fi + 移动数据）场景靠这个方法避免
+// 把「手机所在蜂窝网段」当成摄像头网段。
+func GetLANInterface() InterfaceSelection {
+	selections, err := ListDiscoveryInterfaces()
+	if err == nil {
+		var fallback InterfaceSelection
+
+		for _, selection := range selections {
+			if selection.IPv4 == "" || IsCellularInterfaceName(selection.Name) {
+				continue
+			}
+
+			if !IsPrivateIPv4(selection.IPv4) {
+				continue
+			}
+
+			if IsLANInterfaceName(selection.Name) {
+				return selection
+			}
+
+			if fallback.IPv4 == "" {
+				fallback = selection
+			}
+		}
+
+		if fallback.IPv4 != "" {
+			return fallback
+		}
+	}
+
+	if selection := GetDefaultInterface(); selection.IPv4 != "" {
+		return selection
+	}
+
+	return InterfaceSelection{}
 }
 
 // FormatInterfaceAddress 返回 ip/prefix 形式的地址，掩码未知时只给 IP。

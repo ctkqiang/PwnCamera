@@ -26,6 +26,13 @@ pwncamera hunt --help
 8443, 8554, 8888, 8889, 8899, 9000, 9997。`--ports` 可完全替换；
 `--deep` 并入 RTSP / ONVIF 知识库端口（更慢）。
 
+默认扫描所选网卡所在 /24：
+
+- Termux / 双卡手机会优先选 Wi-Fi（`wlan*` / `wlp*`），不会误扫移动数据
+  （`rmnet` / `ccmni` / `pdp`）；
+- 接口掩码缺失或异常（`/32`、前缀 0）时按 /24 兜底；
+- 摄像头几乎都在同一 /24，扫更大网段对现场没有帮助。
+
 ## 能识别什么
 
 | 目标 | 依据 |
@@ -38,6 +45,7 @@ pwncamera hunt --help
 | 手机端 App | IP Webcam（`/sensors.json` + 面板标题）、DroidCam（TCP 4747） |
 | WebRTC 网关 | MediaMTX（`/v3/paths/list` + 8889）、go2rtc（`/api/streams`）、WHEP/WHIP 信令 |
 | HTTP 面板 | 标题 / Server 命中摄像头特征；普通路由器面板默认不报 |
+| 需认证面板 | 根路径返回 401/403 的网页面板（摄像头/NVR Web UI 常要求登录），单独标注、不丢弃 |
 
 ## 输出
 
@@ -52,6 +60,18 @@ pwncamera hunt --help
 
 `--json` 输出字段稳定的结构化结果：`target` / `scanned_hosts` / `open_hosts` /
 `services[]`（host / port / protocol / kinds / app / media / streams / webrtc / evidence）。
+
+## 结果为什么是 0
+
+hunt 在零命中时会打印「开放端口」和排查方向。常见原因：
+
+| 现象 | 处置 |
+| --- | --- |
+| 0 台有开放端口 | 手机可能走移动数据：`pwncamera hunt wlan0`；或 Wi-Fi 开了 AP 隔离 / 访客网络 |
+| 有开放端口但无指纹 | `--all-http -v` 看网页面板；`--deep` 扩大端口；对具体 IP 跑 `pwncamera scan <IP>` |
+| 摄像头需要登录 | 会以「HTTP 面板（需认证）」列出，登录后再确认功能 |
+| 摄像头在别的网段 | `pwncamera hunt <CIDR>`（默认只扫本机 /24） |
+| 走 VPN / 代理 | 断开后重试（扫描请求被带出本网段） |
 
 ## 边界
 

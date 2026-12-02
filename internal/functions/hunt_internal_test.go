@@ -1,9 +1,16 @@
 package functions
 
 import (
+	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 	"github.com/ctkqiang/pwncamera/internal/network/httpcam"
 )
 
@@ -253,5 +260,72 @@ func TestParseHuntOptionsHelpStops(t *testing.T) {
 
 	if !done {
 		t.Fatal("--help 应返回 done=true，避免继续执行狩猎")
+	}
+}
+
+// TestHuntHeadlineAuthPanel 需认证面板必须与普通面板区分开。
+func TestHuntHeadlineAuthPanel(t *testing.T) {
+	service := huntService{Protocol: "http", Kinds: []string{httpcam.KindPanel}, Auth: "basic"}
+
+	if got := huntHeadline(service); got != "HTTP 面板（需认证）" {
+		t.Errorf("需认证面板标题错误: %q", got)
+	}
+
+	if huntIsCamera(service) {
+		t.Errorf("仅有登录页的面板不能算摄像头")
+	}
+
+	media := huntService{Protocol: "http", Kinds: []string{httpcam.KindPanel, httpcam.KindMJPEG}}
+	if !huntIsCamera(media) {
+		t.Errorf("MJPEG 面板应算摄像头")
+	}
+}
+
+// TestInspectHuntServiceKeepsAuthPanel 回归测试：
+// 摄像头 / NVR 的 Web UI 常对所有路径回 401，指纹拿不到时不能直接丢弃。
+func TestInspectHuntServiceKeepsAuthPanel(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("WWW-Authenticate", `Basic realm="camera"`)
+		writer.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+
+	raw := strings.TrimPrefix(server.URL, "http://")
+	host, portText, err := net.SplitHostPort(raw)
+	if err != nil {
+		t.Fatalf("解析测试服务地址失败: %v", err)
+	}
+
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatalf("解析端口失败: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	service := inspectHuntService(ctx, host, port, nil, huntOptions{Timeout: 300 * time.Millisecond})
+	if service == nil {
+		t.Fatal("需认证面板不应被丢弃")
+	}
+
+	if service.Auth != "basic" {
+		t.Errorf("认证方式应为 basic，实际 %q", service.Auth)
+	}
+
+	if huntIsCamera(*service) {
+		t.Errorf("仅有登录页的面板不能算摄像头")
+	}
+
+	if headline := huntHeadline(*service); !strings.Contains(headline, "需认证") {
+		t.Errorf("标题应提示需认证，实际 %q", headline)
+	}
+}
+
+// TestHuntInterfaceLabelAlwaysUsesNetwork24 接口掩码缺失时也要给出 /24 标签。
+func TestHuntInterfaceLabelAlwaysUsesNetwork24(t *testing.T) {
+	label := huntInterfaceLabel(common.InterfaceSelection{Name: "wlan0", IPv4: "192.168.1.117"})
+	if label != "wlan0 192.168.1.0/24" {
+		t.Errorf("接口标签错误: %q", label)
 	}
 }
