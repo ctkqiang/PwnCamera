@@ -148,6 +148,26 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 ---
 
+## 运行截图
+
+<p align="center">
+  <a href="assets/discover.png"><img src="assets/discover.png" alt="pwncamera discover 实际运行截图" width="880"></a>
+</p>
+
+<p align="center">
+  <sub><code>pwncamera discover</code> · 组播发现 ONVIF 设备，输出设备画像与结果摘要（点击看大图）</sub>
+</p>
+
+<p align="center">
+  <a href="assets/rtsp-record.png"><img src="assets/rtsp-record.png" alt="pwncamera rtsp record 实际运行截图" width="880"></a>
+</p>
+
+<p align="center">
+  <sub><code>pwncamera rtsp record &lt;目标&gt; --out auto</code> · 复用缓存凭据、自动命名并开始录像</sub>
+</p>
+
+---
+
 ## 命令一览
 
 ### 侦察
