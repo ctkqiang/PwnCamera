@@ -378,6 +378,10 @@ Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识�
 `confirm=true`）、hunt 参数解析与网段展开、HTTP(S) 指纹判定（httptest 假设备）。
 `tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行与 MCP 会话的端到端行为。
 
+CI：GitHub Actions（`.github/workflows/`）与 GitLab CI（`.gitlab-ci.yml`）跑同一套
+gofmt / vet / `go test -race` / 交叉编译 / 文档站构建；GitLab 侧额外把文档站产物
+发布到 Pages。发版仍只走 GitHub Releases（`pwncamera update` 的数据源）。
+
 ### 目录结构
 
 ```
@@ -401,6 +405,7 @@ PwnCamera/
 │   ├── data/                   # 内嵌 YAML（厂商库、ONVIF 弱口令、MOTD）
 │   └── man/                    # 内嵌 Markdown 手册页
 ├── tests/                      # 单元/端到端测试 + CLI 冒烟脚本
+├── .gitlab-ci.yml              # GitLab CI（与 GitHub Actions 对齐）
 ├── .github/workflows/          # CI、Release、main 自动打标
 └── makefile
 ```
