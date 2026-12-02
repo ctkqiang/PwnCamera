@@ -438,7 +438,7 @@ GET /sensors.json   -> application/json              IP Webcam 遥测
 GET /whep           -> 405 · Allow: POST             WHEP 信令
 GET /api/streams    -> {"cam1": {...}}               go2rtc
 GET /v3/paths/list  -> {"items":[{"name":"cam1"}]}   MediaMTX`,
-    points: ['WebRTC 只覆盖 HTTP 信令面；纯 UDP 的 ICE / DTLS 端点扫不到', '默认 19 个端口；--deep 并入知识库端口，--all-http 展示普通面板'],
+    points: ['WebRTC 只覆盖 HTTP 信令面；纯 UDP 的 ICE / DTLS 端点扫不到', '默认 19 个端口；--deep 并入知识库端口，--all-http 展示普通面板', '摄像头 Web UI 要求登录时以「需认证面板」保留；0 命中会打印开放端口与排查方向'],
   },
   {
     tag: '通道',
@@ -539,6 +539,11 @@ export const faqs: FaqItem[] = [
     question: 'hunt 和 discover 有什么区别？',
     answer:
       'discover 只找 ONVIF 设备，默认依赖 WS-Discovery 组播（--sweep 才走 TCP 扫描）；hunt 先对网段做 TCP 探活，再按端口确认 ONVIF / RTSP / HTTP(S) 面板 / MJPEG / WebRTC 网关与手机端 IP 摄像头 App。只想找 ONVIF 用 discover；想「网段里凡是像摄像头的都看一眼」用 hunt。hunt 默认只报像摄像头的服务，普通路由器面板要加 --all-http 才列出；WebRTC 只覆盖 HTTP 信令面（WHEP / WHIP、MediaMTX / go2rtc API），纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。',
+  },
+  {
+    question: 'hunt 在 Termux / 手机 Wi-Fi 上结果全是 0？',
+    answer:
+      '先看输出里的「开放端口」：0 台有开放端口时，手机很可能走的是移动数据（rmnet / ccmni）而不是 Wi-Fi，用 pwncamera hunt wlan0；也可能是 Wi-Fi 开了 AP 隔离 / 访客网络（手机访问不到局域网设备）、摄像头在别的网段（pwncamera hunt <CIDR>）、或 VPN / 代理把请求带出了本网段。有开放端口但没命中指纹时：pwncamera hunt <IP> --all-http -v 看网页面板与证据，--deep 扩大端口，或对具体 IP 跑 pwncamera scan。摄像头 / NVR 的 Web UI 要求登录时会以「HTTP 面板（需认证）」列出，不会丢弃。',
   },
   {
     question: 'LLM 客户端怎么接入 pwncamera？',

@@ -310,9 +310,16 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
 
 输出
   --json                            JSON 输出（字段稳定，适合脚本）
-  -v, --verbose                     输出判定依据
+  -v, --verbose                     输出判定依据（含每台主机的开放端口）
+
+说明
+  默认扫描所选网卡所在 /24。Termux / 双卡手机会优先选 Wi-Fi（wlan*），
+  不会误扫移动数据（rmnet/ccmni）；接口掩码缺失时按 /24 兜底。
+  摄像头 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出，而不是丢弃。
+  结果为空时会打印开放端口与排查方向（AP 隔离 / VPN / 蜂窝出口 / 跨网段）。
 
 示例:
+  $ pwncamera hunt wlan0
   $ pwncamera hunt en0
   $ pwncamera hunt 192.168.1.0/24 --deep
   $ pwncamera hunt --target 192.168.1.0/24 --json

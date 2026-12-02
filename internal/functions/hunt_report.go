@@ -5,6 +5,7 @@ package functions
 import (
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -85,6 +86,8 @@ func huntHeadline(service huntService) string {
 	case containsKind(service.Kinds, httpcam.KindMJPEG),
 		containsKind(service.Kinds, httpcam.KindSnapshot):
 		return "摄像头媒体服务"
+	case containsKind(service.Kinds, httpcam.KindPanel) && service.Auth != "":
+		return "HTTP 面板（需认证）"
 	case containsKind(service.Kinds, httpcam.KindPanel):
 		return "HTTP 面板"
 	}
@@ -112,11 +115,11 @@ func huntProtocolLabel(service huntService) string {
 	return "未知"
 }
 
-// reportHuntServices 输出收尾：JSON、空结果建议或汇总表 + 下一步。
+// reportHuntServices 输出收尾：JSON、零结果诊断或汇总表 + 下一步。
 func reportHuntServices(
 	services []huntService,
 	hosts int,
-	openHosts int,
+	openPorts map[string][]int,
 	elapsed time.Duration,
 	label string,
 	options huntOptions,
@@ -125,7 +128,7 @@ func reportHuntServices(
 		report := huntReport{
 			Target:         label,
 			ScannedHosts:   hosts,
-			OpenHosts:      openHosts,
+			OpenHosts:      len(openPorts),
 			ElapsedSeconds: mathRound(elapsed.Seconds()),
 			Services:       services,
 		}
@@ -143,11 +146,7 @@ func reportHuntServices(
 	utilities.Heading("结果", label)
 
 	if len(services) == 0 {
-		utilities.Warn("没有发现像摄像头的服务（扫描 %d 台主机，用时 %s）",
-			hosts, utilities.FormatDuration(elapsed))
-		utilities.Info("先确认网段对不对：%s", label)
-		utilities.Info("可以再试：%s（并入 RTSP / ONVIF 知识库端口）", utilities.Bold("pwncamera hunt --deep"))
-		utilities.Info("已知设备可直接评估：%s", utilities.Bold("pwncamera scan <IP>"))
+		reportHuntZeroResults(hosts, openPorts, elapsed, label)
 
 		return nil
 	}
@@ -160,28 +159,105 @@ func reportHuntServices(
 			evidence = utilities.Ellipsis(service.Evidence[0], 48)
 		}
 
-		identify := huntHeadline(service)
-
 		rows = append(rows, []string{
 			service.Host,
 			fmt.Sprintf("%d", service.Port),
 			strings.Join(service.Kinds, "/"),
-			identify,
+			huntHeadline(service),
 			evidence,
 		})
 	}
 
 	utilities.Table("发现", []string{"主机", "端口", "类型", "识别", "依据"}, rows)
 
-	utilities.Block([]utilities.KeyValue{
-		{Key: "相机/网关", Value: fmt.Sprintf("%d 个服务（%d 台主机）", len(services), uniqueHostCount(services))},
-		{Key: "扫描规模", Value: fmt.Sprintf("%d 台主机，其中 %d 台有开放端口", hosts, openHosts)},
+	cameras := make([]huntService, 0, len(services))
+	candidates := make([]huntService, 0, len(services))
+
+	for _, service := range services {
+		if huntIsCamera(service) {
+			cameras = append(cameras, service)
+		} else {
+			candidates = append(candidates, service)
+		}
+	}
+
+	pairs := []utilities.KeyValue{
+		{Key: "相机/网关", Value: fmt.Sprintf("%d 个服务（%d 台主机）", len(cameras), uniqueHostCount(cameras))},
+		{Key: "扫描规模", Value: fmt.Sprintf("%d 台主机，其中 %d 台有开放端口", hosts, len(openPorts))},
 		{Key: "用时", Value: utilities.FormatDuration(elapsed)},
-	}, 2)
+	}
+
+	if len(candidates) > 0 {
+		pairs = append(pairs, utilities.KeyValue{
+			Key:   "需认证面板",
+			Value: fmt.Sprintf("%d 个（摄像头 Web UI 常要求登录；用 pwncamera scan <IP> 深挖）", len(candidates)),
+		})
+	}
+
+	utilities.Block(pairs, 2)
 
 	printHuntNextSteps(services)
 
 	return nil
+}
+
+// reportHuntZeroResults 在「0 命中」时给出可执行的排查方向。
+//
+// 这是 Termux + 真实 Wi-Fi 现场最容易卡住的地方：结果为空时如果只打印
+// 「没发现」，用户无法区分「网段不对 / 走的是蜂窝 / AP 隔离 / 需登录」。
+func reportHuntZeroResults(
+	hosts int,
+	openPorts map[string][]int,
+	elapsed time.Duration,
+	label string,
+) {
+	utilities.Warn("没有命中摄像头指纹（扫描 %d 台主机，其中 %d 台有开放端口，用时 %s）",
+		hosts, len(openPorts), utilities.FormatDuration(elapsed))
+
+	if len(openPorts) > 0 {
+		printHuntOpenPorts(openPorts)
+
+		utilities.Heading("下一步", "")
+		utilities.Block([]utilities.KeyValue{
+			{Key: "1", Value: "pwncamera hunt <该主机> --all-http -v   # 看网页面板与判定证据"},
+			{Key: "2", Value: "pwncamera hunt <该主机> --deep           # 扩大端口（RTSP/ONVIF 知识库）"},
+			{Key: "3", Value: "pwncamera scan <该主机>                  # ONVIF/RTSP 深挖"},
+			{Key: "4", Value: "摄像头 Web UI 要求登录时，会以「需认证面板」形式出现"},
+		}, 2)
+
+		return
+	}
+
+	utilities.Heading("为什么是 0", "")
+
+	utilities.Block([]utilities.KeyValue{
+		{Key: "1", Value: "手机走的是移动数据（rmnet / ccmni）而不是 Wi-Fi：pwncamera hunt wlan0"},
+		{Key: "2", Value: "Wi-Fi 开了 AP 隔离 / 访客网络：手机访问不到摄像头，换主网络或关闭隔离"},
+		{Key: "3", Value: "摄像头在别的网段：pwncamera hunt <CIDR>"},
+		{Key: "4", Value: "VPN / 代理接管路由：断开后重试"},
+		{Key: "5", Value: "Termux：确认已连 Wi-Fi 并授予网络权限，再试 pwncamera hunt --target <CIDR> -v"},
+	}, 2)
+
+	utilities.Info("当前目标：%s", label)
+}
+
+// printHuntOpenPorts 在零命中时列出开放端口，避免「有服务但全被过滤」的错觉。
+func printHuntOpenPorts(openPorts map[string][]int) {
+	hosts := make([]string, 0, len(openPorts))
+	for host := range openPorts {
+		hosts = append(hosts, host)
+	}
+
+	sort.Slice(hosts, func(left, right int) bool {
+		return ipLess(hosts[left], hosts[right])
+	})
+
+	rows := make([][]string, 0, len(hosts))
+	for _, host := range hosts {
+		rows = append(rows, []string{host, joinInts(openPorts[host])})
+	}
+
+	utilities.Table("开放端口（未命中摄像头指纹）", []string{"主机", "开放端口"}, rows)
 }
 
 // printHuntNextSteps 给每条结果一句可执行的下一步命令。
@@ -226,6 +302,14 @@ func huntNextCommand(service huntService) string {
 		return fmt.Sprintf("手机端 DroidCam（%s:4747）：在 App 里输入本机地址即可取流", service.Host)
 	case len(service.Media) > 0:
 		return fmt.Sprintf("媒体端点：%s", service.Media[0])
+	case service.Auth != "" && !huntIsCamera(service):
+		scheme := service.Scheme
+		if scheme == "" {
+			scheme = "http"
+		}
+
+		return fmt.Sprintf("需认证面板：%s://%s:%d/（登录确认；若为摄像头用 pwncamera scan %s）",
+			scheme, service.Host, service.Port, service.Host)
 	case len(service.WebRTC) > 0:
 		return fmt.Sprintf("WebRTC 入口：%s", service.WebRTC[0])
 	}
@@ -245,6 +329,26 @@ func huntServiceURL(service huntService) string {
 	}
 
 	return fmt.Sprintf("%s://%s:%d/", scheme, service.Host, service.Port)
+}
+
+// huntIsCamera 判断一条结果是否算「相机/网关」，而不是仅有登录页的候选面板。
+func huntIsCamera(service huntService) bool {
+	switch service.Protocol {
+	case "onvif", "rtsp", "tcp":
+		return true
+	}
+
+	if service.App != "" {
+		return true
+	}
+
+	for _, kind := range service.Kinds {
+		if kind != httpcam.KindPanel {
+			return true
+		}
+	}
+
+	return false
 }
 
 // uniqueHostCount 统计结果里不同主机的数量。
