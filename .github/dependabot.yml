@@ -1,0 +1,78 @@
+# Dependabot：自动依赖更新。
+#
+# 覆盖仓库里真实存在的三类依赖：
+#   - Go 模块：根目录 go.mod / go.sum（当前只有 gopkg.in/yaml.v3）；
+#   - 文档站 npm：docs/package-lock.json（Vue / Vite / vue-tsc 等）；
+#   - GitHub Actions：.github/workflows/*.yml 里的 action 版本。
+#
+# 策略：
+#   - 每周一早上检查一次，避开工作日白天的 CI 高峰；
+#   - minor / patch 按生态分组合并成一个 PR，major 仍然单独提，强制人工评估；
+#   - 每个生态最多 5 个待合并 PR，避免刷屏；
+#   - 安全更新由 GitHub 的 Dependabot alerts 单独触发，不受这里的 schedule 限制。
+
+version: 2
+
+updates:
+  # ---------------------------------------------------------------- Go 模块
+  - package-ecosystem: "gomod"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+    groups:
+      go-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # ---------------------------------------------------------------- 文档站
+  - package-ecosystem: "npm"
+    directory: "/docs"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:10"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+    groups:
+      docs-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  # ---------------------------------------------------------------- CI
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "06:20"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+    groups:
+      actions-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
