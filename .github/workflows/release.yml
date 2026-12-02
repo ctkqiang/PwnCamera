@@ -57,7 +57,7 @@ jobs:
             goarch: amd64
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 版本比较只认 vMAJOR.MINOR.PATCH：其它形态（v0.1、nightly、带后缀）
       # 会让 update 的比较逻辑失真，干脆在发版前拒绝。
@@ -132,7 +132,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: 收集产物
         uses: actions/download-artifact@v4
