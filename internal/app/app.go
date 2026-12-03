@@ -132,6 +132,10 @@ func Run() {
 
 	// mcp 模式下 stdout 是 JSON-RPC 协议通道：绝不打 banner 或更新提示。
 	if command != "mcp" {
+		// 交互终端先清屏，banner 从干净页面开始；管道 / 重定向 / 捕获模式
+		// 由 ClearScreen 内部跳过，不会把 ANSI 写进日志或协议通道。
+		utilities.ClearScreen()
+
 		// banner 只在交互终端打印：被管道/脚本调用时不污染机器可读输出。
 		// 注意判定用的是 InteractiveOutput 而不是 ColorEnabled——NO_COLOR 只是
 		// 要求不上色，TTY 上仍应显示纯文本 banner。

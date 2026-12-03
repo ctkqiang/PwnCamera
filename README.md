@@ -400,6 +400,8 @@ pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
 显示行为：
 
 - 非 TTY（管道/重定向）不打印 banner、不带转义序列，适合脚本消费；
+- 启动清屏：交互终端进入命令前先清空上一屏，banner 从干净页面开始
+  （`PWNCAMERA_NO_CLEAR=1` 关闭；管道 / 重定向 / MCP 自动跳过）；
 - `NO_COLOR=1` 关闭颜色，交互终端上 banner 仍以纯文本显示；
 - `FORCE_COLOR=1` / `CLICOLOR_FORCE=1` 强制上色，便于 `| less -R` 或截图留档；
 - 窄终端按列优先级裁剪表格，重定向时保留完整列；
