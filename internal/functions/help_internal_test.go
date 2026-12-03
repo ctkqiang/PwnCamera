@@ -91,7 +91,7 @@ func TestHelpGroupsCoverRegistry(t *testing.T) {
 	// 与 internal/app 的注册表对应（app 依赖 functions，测试里不反向引入，
 	// 这里显式列出以保持单向依赖）。
 	expected := []string{
-		"scan", "discover", "onvif", "rtsp",
+		"scan", "audit", "discover", "onvif", "rtsp",
 		"vendors", "cache", "update", "man", "version", "help",
 	}
 

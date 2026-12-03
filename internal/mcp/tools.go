@@ -163,8 +163,31 @@ func buildTools() map[string]tool {
 			"threads":        integerSchema(bilingual("并发数（上限 32）。", "Concurrency (max 32)."), 1, 32),
 			"skip_onvif":     boolSchema(bilingual("跳过 ONVIF 链路。", "Skip ONVIF.")),
 			"skip_rtsp":      boolSchema(bilingual("跳过 RTSP 链路。", "Skip RTSP.")),
+			"audit":          boolSchema("扫描后追加被动安全态势评估与已知 CVE 指纹匹配。"),
 		}, "target"),
 		handler: handleScan,
+	})
+
+	register(tool{
+		name:        "audit_target",
+		title:       "被动安全态势与 CVE 评估",
+		description: "对目标执行只读、非破坏性的安全态势评估（未认证暴露面、弱认证/弱 TLS、已知 CVE 被动指纹匹配）。\n支持 offline=true 离线模式，仅凭厂商/型号/固件版本匹配已知高危 CVE，不发起任何网络探测。",
+		schema: objectSchema(map[string]any{
+			"target":         stringSchema("目标 IP 或主机名（离线模式可省略）。"),
+			"offline":        boolSchema("离线模式：只做被动 CVE 知识库匹配，不发网络包。"),
+			"vendor":         stringSchema("厂商名称（如 Hikvision、Dahua、Axis）。"),
+			"model":          stringSchema("设备型号（如 DS-2CD2042WD、Tapo C200）。"),
+			"firmware":       stringSchema("固件版本（如 V5.4.5、1.1.15）。"),
+			"banner":         stringSchema("RTSP/HTTP 横幅线索。"),
+			"json":           boolSchema("以结构化 JSON 输出完整态势报告。"),
+			"onvif_port":     integerSchema("指定 ONVIF 端口。", 1, 65535),
+			"onvif_username": stringSchema("ONVIF 用户名。"),
+			"onvif_password": stringSchema("ONVIF 口令。"),
+			"rtsp_port":      integerSchema("指定 RTSP 端口。", 1, 65535),
+			"no_cache":       boolSchema("不读取本地缓存。"),
+			"timeout":        integerSchema("单次只读探测超时（秒）。", 1, 30),
+		}),
+		handler: handleAudit,
 	})
 
 	register(tool{

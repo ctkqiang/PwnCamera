@@ -111,7 +111,58 @@ func handleScan(arguments map[string]any) (string, error) {
 		argv = append(argv, "--skip-rtsp")
 	}
 
+	if boolArg(arguments, "audit", false) {
+		argv = append(argv, "--audit")
+	}
+
 	return capture(func() error { return functions.Scan(argv) })
+}
+
+// handleAudit 执行被动安全态势评估与已知 CVE 匹配。
+func handleAudit(arguments map[string]any) (string, error) {
+	offline := boolArg(arguments, "offline", false)
+	argv := make([]string, 0, 12)
+
+	if offline {
+		argv = append(argv, "--offline")
+	}
+
+	if target := stringArg(arguments, "target", ""); target != "" {
+		validated, err := functions.ValidateTarget(target)
+		if err != nil {
+			return "", err
+		}
+		argv = append(argv, validated)
+	} else if !offline {
+		return "", errors.New("缺少 target 参数（或传 offline=true 进行离线 CVE 匹配）")
+	}
+
+	if vendor := stringArg(arguments, "vendor", ""); vendor != "" {
+		argv = append(argv, "--vendor", vendor)
+	}
+	if deviceModel := stringArg(arguments, "model", ""); deviceModel != "" {
+		argv = append(argv, "--model", deviceModel)
+	}
+	if firmware := stringArg(arguments, "firmware", ""); firmware != "" {
+		argv = append(argv, "--firmware", firmware)
+	}
+	if banner := stringArg(arguments, "banner", ""); banner != "" {
+		argv = append(argv, "--banner", banner)
+	}
+	if boolArg(arguments, "json", false) {
+		argv = append(argv, "--json")
+	}
+	if boolArg(arguments, "no_cache", false) {
+		argv = append(argv, "--no-cache")
+	}
+
+	argv = appendPort(argv, "-oP", intArg(arguments, "onvif_port", 0, 1, 65535))
+	argv = appendCredential(argv, "-ou", stringArg(arguments, "onvif_username", ""))
+	argv = appendCredential(argv, "-op", stringArg(arguments, "onvif_password", ""))
+	argv = appendPort(argv, "-P", intArg(arguments, "rtsp_port", 0, 1, 65535))
+	argv = append(argv, "--timeout", strconv.Itoa(intArg(arguments, "timeout", 3, 1, 30)))
+
+	return capture(func() error { return functions.Audit(argv) })
 }
 
 // handleOnvifQuery 执行 ONVIF 查询。
