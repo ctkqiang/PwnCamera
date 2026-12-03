@@ -113,7 +113,7 @@ make termux           # 交叉编译 Termux 产物
 ## 文档站
 
 在线文档（Vue 3 + TypeScript 构建，静态部署在 GitHub Pages）：
-<https://ctkqiang.github.io/PwnCamera/>
+<https://www.ctkqiang.xin/PwnCamera/>
 
 站点版权：© 哪吒网络安全 · 仅限已授权目标使用。文档源码在 [`docs/`](docs/)，本地预览：
 
