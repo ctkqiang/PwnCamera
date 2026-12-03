@@ -24,7 +24,9 @@ import (
 	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
+	"github.com/ctkqiang/pwncamera/internal/network/camproto"
 	"github.com/ctkqiang/pwncamera/internal/network/common"
+	"github.com/ctkqiang/pwncamera/internal/network/discovery"
 	"github.com/ctkqiang/pwncamera/internal/network/httpcam"
 	"github.com/ctkqiang/pwncamera/internal/network/onvif"
 	"github.com/ctkqiang/pwncamera/internal/network/rtsp"
@@ -52,9 +54,9 @@ var huntONVIFTimeout = time.Duration(constants.ONVIF_PROBE_TIMEOUT * float64(tim
 // huntDefaultTimeout 是单次 TCP / HTTP 探测的超时。
 const huntDefaultTimeout = time.Second
 
-// baseHuntPorts 是默认端口：覆盖标准摄像机、手机端 IP 摄像头 App 与
-// WebRTC 网关。刻意不把 RTSP 知识库的 63 个端口全放进来——那会让
-// 一次 /24 扫描从十几秒变成几分钟；需要时用 --deep。
+// baseHuntPorts 是默认端口：覆盖标准摄像机、手机端 IP 摄像头 App、
+// WebRTC 网关，以及雄迈/大华私有监控端口。刻意不把 RTSP 知识库的 63 个端口全放进来——
+// 那会让一次 /24 扫描从十几秒变成几分钟；需要时用 --deep。
 var baseHuntPorts = []int{
 	80, 81, 88, 443, // HTTP / HTTPS 面板
 	554, 8554, // RTSP
@@ -65,7 +67,9 @@ var baseHuntPorts = []int{
 	8443,       // HTTPS 面板
 	8888, 8889, // MediaMTX HLS / WebRTC
 	8899, 9000, // 常见摄像机 HTTP
-	9997, // MediaMTX API
+	9997,  // MediaMTX API
+	34567, // 雄迈 / XMEye DVRIP
+	37777, // 大华 DHIP 私有协议
 }
 
 // deepExtraPorts 是 --deep 额外补的常见摄像头/网关端口。
@@ -79,8 +83,6 @@ var deepExtraPorts = []int{
 	8880,  // 常见摄像头 HTTP
 	9001,  // 常见摄像头 HTTP
 	10080, // 常见摄像头 HTTP
-	34567, // XMEye / 通用 P2P
-	37777, // Dahua
 }
 
 // huntOptions 是 hunt 子命令的运行参数。
@@ -91,9 +93,12 @@ type huntOptions struct {
 	Timeout time.Duration
 	Threads int
 
-	NoONVIF bool
-	NoRTSP  bool
-	NoHTTP  bool
+	NoONVIF       bool
+	NoRTSP        bool
+	NoHTTP        bool
+	NoProprietary bool
+	MDNS          bool
+	SSDP          bool
 	// AllHTTP 把普通 HTTP 面板也列出来，而不只报「像摄像头」的服务。
 	AllHTTP bool
 	Deep    bool
@@ -164,6 +169,9 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	noONVIF := flagSet.Bool("no-onvif", false, "跳过 ONVIF 确认")
 	noRTSP := flagSet.Bool("no-rtsp", false, "跳过 RTSP 确认")
 	noHTTP := flagSet.Bool("no-http", false, "跳过 HTTP(S) 指纹")
+	noProprietary := flagSet.Bool("no-proprietary", false, "跳过雄迈/大华私有协议指纹")
+	useMDNS := flagSet.Bool("mdns", false, "追加 mDNS / DNS-SD 摄像头发现")
+	useSSDP := flagSet.Bool("ssdp", false, "追加 SSDP / UPnP 摄像头发现")
 	allHTTP := flagSet.Bool("all-http", false, "普通 HTTP 面板也列出来")
 	jsonOutput := flagSet.Bool("json", false, "以 JSON 输出（适合脚本）")
 
@@ -201,6 +209,9 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	options.NoONVIF = *noONVIF
 	options.NoRTSP = *noRTSP
 	options.NoHTTP = *noHTTP
+	options.NoProprietary = *noProprietary
+	options.MDNS = *useMDNS
+	options.SSDP = *useSSDP
 	options.AllHTTP = *allHTTP
 	options.Deep = *deep
 	options.JSON = *jsonOutput
@@ -218,7 +229,7 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 		return options, false, errors.New("--timeout 必须在 1 到 30 秒之间")
 	}
 
-	if options.NoONVIF && options.NoRTSP && options.NoHTTP {
+	if options.NoONVIF && options.NoRTSP && options.NoHTTP && !options.MDNS && !options.SSDP {
 		return options, false, errors.New("--no-onvif / --no-rtsp / --no-http 不能同时生效")
 	}
 
@@ -321,6 +332,11 @@ func runHunt(ctx context.Context, options huntOptions) error {
 	}
 
 	services := probeHuntServices(ctx, openPorts, options)
+
+	if options.MDNS || options.SSDP {
+		extra := runHuntBroadcastDiscovery(ctx, options)
+		services = mergeHuntServices(services, extra)
+	}
 
 	return reportHuntServices(services, len(hosts), openPorts, time.Since(started), label, options)
 }
@@ -722,6 +738,36 @@ func inspectHuntService(
 		return service
 	}
 
+	// 雄迈 / XMEye DVRIP-Web 私有协议（TCP 34567）。
+	if !options.NoProprietary && camproto.IsXMEyePort(port) {
+		if result := camproto.ProbeXMEye(ctx, host, port, options.Timeout); result != nil {
+			service.Protocol = result.Protocol
+			service.Kinds = append(service.Kinds, result.Kind)
+			service.App = result.App
+			service.Evidence = append(service.Evidence, result.Evidence...)
+			if result.AuthRequired {
+				service.Auth = "dvrip"
+			}
+
+			return service
+		}
+	}
+
+	// 大华 DHIP 私有协议（TCP 37777）。
+	if !options.NoProprietary && camproto.IsDahuaPort(port) {
+		if result := camproto.ProbeDahua(ctx, host, port, options.Timeout); result != nil {
+			service.Protocol = result.Protocol
+			service.Kinds = append(service.Kinds, result.Kind)
+			service.App = result.App
+			service.Evidence = append(service.Evidence, result.Evidence...)
+			if result.AuthRequired {
+				service.Auth = "dhip"
+			}
+
+			return service
+		}
+	}
+
 	// ONVIF：只对知识库端口做 SOAP 确认，避免向任意 HTTP 服务发 SOAP。
 	if !options.NoONVIF && httpcam.IsONVIFPort(port, options.onvifPorts) {
 		if onvif.ProbeService(ctx, host, port, huntONVIFTimeout) {
@@ -857,4 +903,118 @@ func huntInterfaceLabel(selection common.InterfaceSelection) string {
 	}
 
 	return name + " " + subnet
+}
+
+// runHuntBroadcastDiscovery 执行 hunt 模式下的 mDNS / SSDP 补充发现。
+func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntService {
+	window := 3 * time.Second
+	if options.Timeout > window {
+		window = options.Timeout
+	}
+
+	interfaceIP := ""
+	if selection := common.GetLANInterface(); selection.IPv4 != "" {
+		interfaceIP = selection.IPv4
+	}
+
+	results := make([]huntService, 0, 4)
+
+	if options.MDNS {
+		if !options.JSON {
+			utilities.Info("追加 mDNS / DNS-SD 局域网发现（窗口 %s）", utilities.FormatDuration(window))
+		}
+
+		if found, err := discovery.DiscoverMDNS(ctx, interfaceIP, window); err == nil {
+			for _, item := range found {
+				service := discoveryToHuntService(item)
+				results = append(results, service)
+				if !options.JSON {
+					printHuntService(service)
+				}
+			}
+		} else if !options.JSON {
+			utilities.Warn("mDNS 发现失败: %v", err)
+		}
+	}
+
+	if options.SSDP {
+		if !options.JSON {
+			utilities.Info("追加 SSDP / UPnP 局域网发现（窗口 %s）", utilities.FormatDuration(window))
+		}
+
+		if found, err := discovery.DiscoverSSDP(ctx, interfaceIP, window); err == nil {
+			for _, item := range found {
+				service := discoveryToHuntService(item)
+				results = append(results, service)
+				if !options.JSON {
+					printHuntService(service)
+				}
+			}
+		} else if !options.JSON {
+			utilities.Warn("SSDP 发现失败: %v", err)
+		}
+	}
+
+	return results
+}
+
+func discoveryToHuntService(item discovery.Service) huntService {
+	service := huntService{
+		Host:     item.Host,
+		Port:     item.Port,
+		Protocol: item.Source,
+		Kinds:    []string{item.Source},
+		App:      item.App,
+		Title:    item.Instance,
+		Server:   item.Server,
+		Evidence: append([]string(nil), item.Evidence...),
+	}
+
+	if item.Protocol == "rtsp" {
+		service.Kinds = appendUniqueStrings(service.Kinds, "rtsp")
+	} else if item.Protocol == "onvif" {
+		service.Kinds = appendUniqueStrings(service.Kinds, httpcam.KindONVIF)
+	}
+
+	return service
+}
+
+func mergeHuntServices(primary []huntService, extra []huntService) []huntService {
+	if len(extra) == 0 {
+		return primary
+	}
+
+	indexByKey := make(map[string]int, len(primary)+len(extra))
+	merged := make([]huntService, 0, len(primary)+len(extra))
+
+	for _, item := range primary {
+		key := fmt.Sprintf("%s|%d", item.Host, item.Port)
+		indexByKey[key] = len(merged)
+		merged = append(merged, item)
+	}
+
+	for _, item := range extra {
+		key := fmt.Sprintf("%s|%d", item.Host, item.Port)
+		if idx, exists := indexByKey[key]; exists {
+			merged[idx].Kinds = appendUniqueStrings(merged[idx].Kinds, item.Kinds...)
+			merged[idx].Evidence = appendUniqueStrings(merged[idx].Evidence, item.Evidence...)
+			if merged[idx].App == "" {
+				merged[idx].App = item.App
+			}
+			continue
+		}
+
+		indexByKey[key] = len(merged)
+		merged = append(merged, item)
+	}
+
+	sort.Slice(merged, func(left, right int) bool {
+		if merged[left].Host != merged[right].Host {
+			return ipLess(merged[left].Host, merged[right].Host)
+		}
+
+		return merged[left].Port < merged[right].Port
+	})
+
+	return merged
 }

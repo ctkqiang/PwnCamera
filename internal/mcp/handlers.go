@@ -45,6 +45,18 @@ func handleDiscover(arguments map[string]any) (string, error) {
 		argv = append(argv, "--no-cache")
 	}
 
+	if boolArg(arguments, "mdns", false) {
+		argv = append(argv, "--mdns")
+	}
+
+	if boolArg(arguments, "ssdp", false) {
+		argv = append(argv, "--ssdp")
+	}
+
+	if boolArg(arguments, "all_protocols", false) {
+		argv = append(argv, "--all-protocols")
+	}
+
 	return capture(func() error { return functions.Discover(argv) })
 }
 
@@ -74,6 +86,18 @@ func handleHunt(arguments map[string]any) (string, error) {
 
 	if boolArg(arguments, "no_http", false) {
 		argv = append(argv, "--no-http")
+	}
+
+	if boolArg(arguments, "no_proprietary", false) {
+		argv = append(argv, "--no-proprietary")
+	}
+
+	if boolArg(arguments, "mdns", false) {
+		argv = append(argv, "--mdns")
+	}
+
+	if boolArg(arguments, "ssdp", false) {
+		argv = append(argv, "--ssdp")
 	}
 
 	return capture(func() error { return functions.Hunt(argv) })
