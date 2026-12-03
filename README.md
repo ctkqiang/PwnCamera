@@ -113,7 +113,7 @@ make termux           # 交叉编译 Termux 产物
 ## 文档站
 
 在线文档（Vue 3 + TypeScript 构建，静态部署在 GitHub Pages）：
-<https://ctkqiang.github.io/PwnCamera/>
+<https://www.ctkqiang.xin/PwnCamera/>
 
 站点版权：© 哪吒网络安全 · 仅限已授权目标使用。文档源码在 [`docs/`](docs/)，本地预览：
 
@@ -183,7 +183,8 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | --- | --- |
 | `hunt [网卡\|CIDR\|all]` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
 | `discover [网卡\|all]` | 发现 ONVIF 设备（默认 15 秒；`--sweep` 走 TCP 扫描兜底） |
-| `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流 |
+| `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流（`--audit` 附带态势评估） |
+| `audit <目标> [选项]` | 被动安全态势评估与已知 CVE 指纹匹配（支持 `--offline` 与 `--json`） |
 
 ### ONVIF
 
@@ -471,7 +472,8 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | --- | --- |
 | `pwncamera_version` / `pwncamera_help` | 版本信息 / 命令帮助 |
 | `discover_devices` | 发现设备（组播，`sweep=true` 走 TCP 扫描） |
-| `scan_target` | 完整评估（认证 → 枚举 → 通道） |
+| `scan_target` | 完整评估（认证 → 枚举 → 通道，可选 `audit=true`） |
+| `audit_target` | 被动安全态势评估与已知 CVE 指纹匹配（支持离线模式） |
 | `hunt_lan` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
 | `onvif_query` | ONVIF 枚举：info/users/network/profiles/streams/snapshots/osd/logs/ptz |
 | `onvif_control` | ONVIF 控制：reboot/reset/move/deface/undeface |

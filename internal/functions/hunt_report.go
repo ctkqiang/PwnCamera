@@ -72,6 +72,20 @@ func huntHeadline(service huntService) string {
 		return "ONVIF 设备"
 	case "rtsp":
 		return "RTSP 服务"
+	case "dvrip":
+		return "雄迈 / XMEye DVRIP 服务"
+	case "dhip":
+		return "大华 DHIP 私有服务"
+	case "mdns":
+		if service.App != "" {
+			return service.App
+		}
+		return "mDNS 摄像头服务"
+	case "ssdp":
+		if service.App != "" {
+			return service.App
+		}
+		return "SSDP / UPnP 摄像头"
 	case "tcp":
 		return "摄像头应用端口"
 	}
@@ -102,6 +116,14 @@ func huntProtocolLabel(service huntService) string {
 		return "ONVIF"
 	case "rtsp":
 		return "RTSP"
+	case "dvrip":
+		return "DVRIP"
+	case "dhip":
+		return "DHIP"
+	case "mdns":
+		return "mDNS"
+	case "ssdp":
+		return "SSDP"
 	case "http":
 		if service.Scheme != "" {
 			return strings.ToUpper(service.Scheme)
@@ -298,6 +320,10 @@ func huntNextCommand(service huntService) string {
 		return fmt.Sprintf("pwncamera scan %s   # ONVIF + RTSP 完整评估", service.Host)
 	case service.Protocol == "rtsp" || containsKind(service.Kinds, "rtsp"):
 		return fmt.Sprintf("pwncamera rtsp banner %s   # 读 RTSP 横幅", service.Host)
+	case service.Protocol == "dvrip" || containsKind(service.Kinds, "xmeye"):
+		return fmt.Sprintf("pwncamera scan %s   # 雄迈设备（DVRIP %d）尝试 ONVIF/RTSP 评估", service.Host, service.Port)
+	case service.Protocol == "dhip" || containsKind(service.Kinds, "dahua"):
+		return fmt.Sprintf("pwncamera scan %s --vendor Dahua   # 大华设备（DHIP %d）评估", service.Host, service.Port)
 	case containsKind(service.Kinds, "droidcam"):
 		return fmt.Sprintf("手机端 DroidCam（%s:4747）：在 App 里输入本机地址即可取流", service.Host)
 	case len(service.Media) > 0:
@@ -334,7 +360,7 @@ func huntServiceURL(service huntService) string {
 // huntIsCamera 判断一条结果是否算「相机/网关」，而不是仅有登录页的候选面板。
 func huntIsCamera(service huntService) bool {
 	switch service.Protocol {
-	case "onvif", "rtsp", "tcp":
+	case "onvif", "rtsp", "tcp", "dvrip", "dhip", "mdns", "ssdp":
 		return true
 	}
 

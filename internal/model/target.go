@@ -66,6 +66,7 @@ type ScanOptions struct {
 	ClearCache bool
 
 	SkipReachability bool
+	Audit            bool
 	ListVendors      bool
 	CheckUpdates     bool
 	Update           bool

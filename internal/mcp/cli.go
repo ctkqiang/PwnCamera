@@ -30,7 +30,7 @@ const cliUsage = `用法 / Usage:
 说明 / Notes:
   - 通过 stdin/stdout 讲 MCP，日志走 stderr；
   - 仅对已授权目标使用；reboot/reset/deface/undeface 需要 confirm=true；
-  - 工具列表：discover_devices、hunt_lan、scan_target、onvif_query、onvif_control、
+  - 工具列表：discover_devices、hunt_lan、scan_target、audit_target、onvif_query、onvif_control、
     rtsp_banner、rtsp_probe、rtsp_bruteforce、rtsp_channels、rtsp_snapshot、
     vendors_list、cache_manage、update_check、pwncamera_version、pwncamera_help。
   - English: starts an MCP stdio server exposing pwncamera tools; authorized

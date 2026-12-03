@@ -21,7 +21,7 @@ var RtspYAML []byte
 //go:embed motd.yaml
 var MotdYAML []byte
 
-// CameraOuiYAML 是常见监控摄像头与模组的 IEEE MAC-OUI 离线前缀表。
+// CveAdvisoriesYAML 是常见 IP 摄像头/NVR 已知高危 CVE 的被动匹配知识库。
 //
-//go:embed camera_oui.yaml
-var CameraOuiYAML []byte
+//go:embed cve_advisories.yaml
+var CveAdvisoriesYAML []byte

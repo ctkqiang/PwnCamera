@@ -53,6 +53,7 @@ RTSP
   --no-cache                       不读不写缓存
   --fresh                          忽略缓存但写入新结果
   -srt, --skip-reachability        跳过可达性检查
+  --audit                          扫描完成后执行被动安全态势评估与已知 CVE 匹配
   -h, --help                       显示本帮助
 
 示例:
@@ -218,7 +219,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / onvif / rtsp / discover / cache / install / mcp
+  scan / audit / onvif / rtsp / discover / hunt / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -265,6 +266,7 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   discover_devices    发现 ONVIF 设备（组播 / TCP 扫描）
   hunt_lan            局域网狩猎（ONVIF/RTSP/HTTP/MJPEG/WebRTC/手机 App）
   scan_target         完整评估（认证 → 枚举 → 通道）
+  audit_target        被动安全态势评估与已知 CVE 指纹匹配（支持离线模式）
   onvif_query         ONVIF 枚举（info/users/network/profiles/streams/...）
   onvif_control       ONVIF 控制（reboot/reset/move/deface/undeface）
   rtsp_banner         读 RTSP 横幅
@@ -329,13 +331,48 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
+const auditUsage = `用法: pwncamera audit <目标> [选项]
+  pwncamera audit --offline --vendor <厂商> [--model <型号>] [--firmware <版本>]
+
+目标与模式
+  <目标>                           待评估设备 IP 或主机名（离线模式可省略）
+  --offline                        纯离线被动 CVE 指纹匹配，不发起任何网络请求
+  --json                           以结构化 JSON 输出完整安全态势报告
+
+画像补充（离线评估或手动覆盖）
+  --vendor <厂商>                  厂商名称（如 Hikvision / Dahua / Axis / TP-Link）
+  --model <型号>                   设备型号（如 DS-2CD2042WD / Tapo C200）
+  --firmware <版本>                固件版本（如 V5.4.5 / 1.1.15）
+  --banner <横幅>                  RTSP/HTTP 横幅线索
+
+只读探测选项
+  -oP, --onvif-port <端口>         指定 ONVIF 端口
+  -ou, --onvif-username <用户>     ONVIF 用户名
+  -op, --onvif-password <口令>     ONVIF 口令
+  -P, --rtsp-port <端口>           指定 RTSP 端口
+  --http-ports <端口列表>          自定义 HTTP/HTTPS 检查端口（逗号分隔）
+  --timeout <秒>                   单次只读探测超时（默认 3，上限 30）
+  --no-cache                       不读取本地缓存
+  -v, --verbose                    输出详细判定依据
+
+说明:
+  所有检查均为非破坏性、只读分析，不执行任何漏洞利用代码。
+  覆盖四类风险：未认证暴露面（匿名 ONVIF/RTSP/MJPEG/网关 API）、弱认证与明文口令、
+  传输安全（明文 Basic/弱 TLS/过期或自签名证书）、已知高危 CVE 固件版本被动匹配。
+
+示例:
+  $ pwncamera audit 192.168.1.10
+  $ pwncamera audit 192.168.1.10 --json
+  $ pwncamera audit --offline --vendor Hikvision --model DS-2CD2042WD --firmware V5.4.5
+  $ pwncamera scan 192.168.1.10 --audit`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / discover / onvif / rtsp / vendors / cache / update / man
+  scan / audit / hunt / discover / onvif / rtsp / vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help

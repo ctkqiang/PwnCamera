@@ -64,6 +64,7 @@ var helpGroups = []helpGroup{
 			{Signature: "hunt [iface|CIDR|all]", Summary: "狩猎局域网：ONVIF/RTSP/HTTP/WebRTC 摄像头", Usage: huntUsage},
 			{Signature: "discover [iface|all]", Summary: "持续发现 ONVIF 设备，CTRL-C 停止", Usage: discoverUsage},
 			{Signature: "scan <target> [flags]", Summary: "完整评估：认证 → 枚举 → 拉流", Usage: scanUsage},
+			{Signature: "audit <target> [flags]", Summary: "被动安全态势评估与已知 CVE 指纹匹配", Usage: auditUsage},
 		},
 	},
 	{
@@ -435,6 +436,7 @@ func printFooter() {
 func topicUsage(topic string) (string, bool) {
 	usage, ok := map[string]string{
 		"scan":     scanUsage,
+		"audit":    auditUsage,
 		"hunt":     huntUsage,
 		"install":  installUsage,
 		"discover": discoverUsage,
@@ -453,7 +455,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "hunt", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "audit", "hunt", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

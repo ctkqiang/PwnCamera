@@ -83,6 +83,15 @@ check "cache list 空缓存" "为空" "$BIN" cache list
 check "cache show 不存在" "读取缓存失败" "$BIN" cache show 10.0.0.1
 check "cache clear 空缓存" "没有缓存条目" "$BIN" cache clear
 
+echo "被动安全态势与 CVE 评估"
+check "audit 帮助" "被动" "$BIN" audit --help
+check "audit 离线缺画像参数报错" "至少需要提供" "$BIN" audit --offline
+check "audit 离线 CVE 命中（文本）" "CVE-2021-36260" "$BIN" audit --offline --vendor Hikvision --model DS-2CD2042WD --firmware V5.4.3
+check "audit 离线 CVE 命中（JSON）" '"risk_level"' "$BIN" audit --offline --vendor Hikvision --firmware V5.4.3 --json
+check "audit 高版本不误报" "未检测到明显的配置缺陷" "$BIN" audit --offline --vendor Hikvision --firmware V5.7.15
+check "scan 帮助包含 --audit" "--audit" "$BIN" scan --help
+check "man audit 输出手册" "置信度约定" "$BIN" man audit
+
 echo
 if [ "$failures" -eq 0 ]; then
   printf '\033[32m全部通过\033[0m\n'
