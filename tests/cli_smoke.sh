@@ -80,6 +80,9 @@ check "cache path 输出目录" "cache" "$BIN" cache path
 check "cache list 空缓存" "为空" "$BIN" cache list
 check "cache show 不存在" "读取缓存失败" "$BIN" cache show 10.0.0.1
 check "cache clear 空缓存" "没有缓存条目" "$BIN" cache clear
+check "diff 帮助" "基线" "$BIN" diff --help
+check "diff 缺参数报错" "用法" "$BIN" diff only-one.json
+check "man diff 输出手册" "整改复测" "$BIN" man diff
 
 echo
 if [ "$failures" -eq 0 ]; then

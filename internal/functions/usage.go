@@ -216,7 +216,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / onvif / rtsp / discover / cache / install / mcp
+  scan / onvif / rtsp / discover / hunt / diff / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -327,13 +327,28 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
+const diffUsage = `用法: pwncamera diff <基线.json> <复测.json> [选项]
+
+对比整改前后的两份 JSON 报告，自动识别安全态势报告（audit --json）与
+局域网狩猎报告（hunt --json），输出已修复、仍存在与新增回归项。
+
+选项
+  --json                           以 JSON 输出结构化对比结果
+  --fail-on-regression             存在新增风险或新增暴露服务时返回非零退出码（适配 CI）
+  -h, --help                       显示本帮助
+
+示例:
+  $ pwncamera diff before-audit.json after-audit.json
+  $ pwncamera diff before-hunt.json after-hunt.json --json
+  $ pwncamera diff baseline.json current.json --fail-on-regression`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / discover / onvif / rtsp / vendors / cache / update / man
+  scan / hunt / discover / onvif / rtsp / diff / vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help
