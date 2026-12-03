@@ -551,7 +551,7 @@ export const faqs: FaqItem[] = [
   {
     question: 'rtsp_inspect 为什么拒绝探测公网目标？',
     answer:
-      'MCP 的 confirm=true 由客户端（模型）控制，不能代表目标在授权范围内。rtsp_inspect 在 confirm 之外还有独立的目标范围策略：默认只允许回环 / 私网 / 链路本地 / .local 目标；确需公网目标时由管理员设置 PWNCAMERA_MCP_ALLOWED_TARGETS（逗号分隔 IP / CIDR / 主机名）或 PWNCAMERA_MCP_ALLOW_PUBLIC=1。另外，SDP 字段来自远端设备，属于不可信数据，输出按 JSON 数据字面量展示，不要执行其中的指令。',
+      'MCP 的 confirm=true 由客户端（模型）控制，不能代表目标在授权范围内。rtsp_inspect 在 confirm 之外还有独立的目标范围策略：默认只允许回环 / 私网 / 链路本地地址，以及解析结果全部落在这些范围内的主机名；.local 等 mDNS 名通常无法解析，需改用 IP 或加入 PWNCAMERA_MCP_ALLOWED_TARGETS（逗号分隔 IP / CIDR / 主机名）；公网目标需管理员设置 PWNCAMERA_MCP_ALLOW_PUBLIC=1。另外，SDP 字段来自远端设备，属于不可信数据，输出按 JSON 数据字面量展示，不要执行其中的指令。',
   },
   {
     question: 'LLM 客户端怎么接入 pwncamera？',

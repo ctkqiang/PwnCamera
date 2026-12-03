@@ -107,8 +107,9 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
   必须 `confirm=true`，否则拒绝执行并返回提示；
 - 工具输出是纯文本（无 ANSI、无 spinner），可直接进模型上下文；
 - MCP 模式不会打印 banner，也不会做版本检查，避免污染 stdout。
-- `rtsp_inspect` 的目标范围独立于 `confirm`：默认只允许回环 / 私网 / 链路本地 /
-  `.local`；公网目标需管理员设置 `PWNCAMERA_MCP_ALLOWED_TARGETS` 或
+- `rtsp_inspect` 的目标范围独立于 `confirm`：默认只允许回环 / 私网 / 链路本地地址，
+  以及解析结果全部落在这些范围内的主机名；`.local` 等 mDNS 名通常无法解析，
+  需用 IP 或加入 `PWNCAMERA_MCP_ALLOWED_TARGETS`。公网目标需管理员设置
   `PWNCAMERA_MCP_ALLOW_PUBLIC=1`。
 
 ## 排障

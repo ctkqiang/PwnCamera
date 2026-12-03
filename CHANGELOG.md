@@ -15,8 +15,9 @@
   设备控制，统一按 JSON 字符串字面量输出（降级为数据值），并过滤 Unicode 控制符与
   格式符（零宽、双向覆盖）；MCP 文本输出前置「不可信数据」提示。
 - **MCP 目标范围策略**：`rtsp_inspect` 在 `confirm=true` 之外新增独立校验，默认只允许
-  回环 / 私网 / 链路本地 / `.local`；公网目标需管理员设置
-  `PWNCAMERA_MCP_ALLOWED_TARGETS`（IP/CIDR/主机名）或 `PWNCAMERA_MCP_ALLOW_PUBLIC=1`。
+  回环 / 私网 / 链路本地地址，以及解析结果全部落在这些范围内的主机名；`.local` 等
+  mDNS 名通常无法解析，需用 IP 或加入 `PWNCAMERA_MCP_ALLOWED_TARGETS`（IP/CIDR/主机名）。
+  公网目标需管理员设置 `PWNCAMERA_MCP_ALLOW_PUBLIC=1`。
 
 ### 修复
 

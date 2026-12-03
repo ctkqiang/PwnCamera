@@ -19,8 +19,6 @@ func TestProbeTargetScopeAllowsLocal(t *testing.T) {
 		"::1",
 		"fc00::1",
 		"localhost",
-		"camera.local",
-		"cam.lan",
 	} {
 		if err := validateProbeTarget(target); err != nil {
 			t.Errorf("目标 %q 应允许探测: %v", target, err)
@@ -33,7 +31,8 @@ func TestProbeTargetScopeRejectsPublic(t *testing.T) {
 	t.Setenv("PWNCAMERA_MCP_ALLOWED_TARGETS", "")
 	t.Setenv("PWNCAMERA_MCP_ALLOW_PUBLIC", "")
 
-	for _, target := range []string{"8.8.8.8", "1.1.1.1", "203.0.113.10", "public.example"} {
+	// .local / .lan 不能因为后缀直接放行：解析失败或解析到公网都必须拒绝。
+	for _, target := range []string{"8.8.8.8", "1.1.1.1", "203.0.113.10", "public.example", "camera.local", "cam.lan"} {
 		err := validateProbeTarget(target)
 		if err == nil {
 			t.Errorf("目标 %q 应被拒绝", target)
@@ -54,7 +53,6 @@ func TestProbeURLScope(t *testing.T) {
 	allowed := []string{
 		"rtsp://192.168.1.10:554/stream",
 		"rtsps://10.0.0.2/live",
-		"rtsp://camera.local/stream",
 	}
 	for _, raw := range allowed {
 		if err := validateProbeURL(raw); err != nil {
@@ -64,6 +62,7 @@ func TestProbeURLScope(t *testing.T) {
 
 	rejected := []string{
 		"rtsp://8.8.8.8/live",
+		"rtsp://camera.local/stream",
 		"http://192.168.1.10/live",
 		"rtsp:///no-host",
 	}
@@ -89,6 +88,16 @@ func TestProbeScopeAllowlist(t *testing.T) {
 
 	if err := validateProbeTarget("203.0.113.11"); err == nil {
 		t.Errorf("allowlist 之外的公网 IP 应被拒绝")
+	}
+}
+
+// TestProbeScopeAllowlistLocalHostname 无法解析的 mDNS 主机名可由管理员显式放行。
+func TestProbeScopeAllowlistLocalHostname(t *testing.T) {
+	t.Setenv("PWNCAMERA_MCP_ALLOWED_TARGETS", "camera.local")
+	t.Setenv("PWNCAMERA_MCP_ALLOW_PUBLIC", "")
+
+	if err := validateProbeTarget("camera.local"); err != nil {
+		t.Errorf("allowlist 中的本地域名应允许: %v", err)
 	}
 }
 

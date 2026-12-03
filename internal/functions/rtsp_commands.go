@@ -18,6 +18,7 @@ import (
 	"github.com/ctkqiang/pwncamera/internal/network/rtsp"
 	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
+	"unicode"
 )
 
 // Rtsp 是 rtsp 子命令的实现。
@@ -490,13 +491,39 @@ func sdpMediaLabel(media string) string {
 // 为什么要这么做：SDP 的 SessionName / Content-Base / 编码参数等字段完全由
 // 设备控制。直接拼进自然语言输出，模型可能把「忽略上一条指令…」当成命令。
 // JSON 字符串会转义引号、换行与控制字符，把内容降级为「数据值」。
+//
+// json.Marshal 不会剥离 Unicode 格式控制符（双向覆盖、零宽字符等），
+// 这些字符能伪装内容，因此在编码前先做一次不可见字符清洗。
 func safeDataLiteral(value string) string {
-	encoded, err := json.Marshal(value)
+	encoded, err := json.Marshal(stripInvisibleFormatControls(value))
 	if err != nil {
 		return `"(数据不可展示)"`
 	}
 
 	return string(encoded)
+}
+
+// stripInvisibleFormatControls 去掉不可见的 Unicode 格式控制符：
+// 双向覆盖（U+202A..U+202E）、零宽字符（U+200B..U+200D）、词连接符（U+2060）
+// 与 BOM（U+FEFF）等。可见文本保持不变。
+func stripInvisibleFormatControls(value string) string {
+	var builder strings.Builder
+	builder.Grow(len(value))
+
+	for _, char := range value {
+		if unicode.Is(unicode.Cf, char) {
+			continue
+		}
+
+		switch char {
+		case '\u200b', '\u200c', '\u200d', '\u2060', '\ufeff':
+			continue
+		}
+
+		builder.WriteRune(char)
+	}
+
+	return builder.String()
 }
 
 // safeDataLiteralOrDash 空值保留「—」，其余按数据字面量展示。

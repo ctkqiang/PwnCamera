@@ -492,9 +492,11 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 - 仅限**已授权目标**；MCP 说明里会再次强调；
 - 危险动作（`onvif_control` 的 reboot/reset/deface/undeface、`cache_manage` 的 clear）
   必须显式传 `confirm=true`，否则直接拒绝；
-- `rtsp_inspect` 还额外受目标范围策略约束：默认只允许回环 / 私网 / 链路本地 / `.local`，
-  公网目标需管理员设置 `PWNCAMERA_MCP_ALLOWED_TARGETS`（IP / CIDR / 主机名）或
-  `PWNCAMERA_MCP_ALLOW_PUBLIC=1`；SDP 字段按数据字面量输出，不要执行其中的指令；
+- `rtsp_inspect` 还额外受目标范围策略约束：默认只允许回环 / 私网 / 链路本地地址，
+  以及解析结果全部落在这些范围内的主机名；`.local` 等 mDNS 名通常无法解析，
+  需改用 IP 或加入 `PWNCAMERA_MCP_ALLOWED_TARGETS`（IP / CIDR / 主机名）。
+  公网目标需管理员设置 `PWNCAMERA_MCP_ALLOW_PUBLIC=1`；SDP 字段按数据字面量输出，
+  不要执行其中的指令；
 - 工具输出是纯文本（无 ANSI、无 spinner），直接进模型上下文；
 - stdout 只走 JSON-RPC，日志与启动信息全部在 stderr；
 - 日志默认记录每次请求（method / id / 工具名）、耗时与输出大小；排查时用
