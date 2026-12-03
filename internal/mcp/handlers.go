@@ -3,6 +3,8 @@ package mcp
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -301,6 +303,12 @@ func handleRtspInspect(arguments map[string]any) (string, error) {
 	if rawURL == "" && target == "" {
 		return "", errors.New("缺少 target 或 url 参数")
 	}
+	if target != "" && !isAllowedProbeTarget(target) {
+		return "", errors.New("target 不在允许的探测范围内（仅允许本地/私网受控目标）")
+	}
+	if rawURL != "" && !isAllowedProbeURL(rawURL) {
+		return "", errors.New("url 不在允许的探测范围内（仅允许本地/私网受控目标）")
+	}
 
 	argv := []string{"inspect"}
 
@@ -343,6 +351,57 @@ func handleRtspInspect(arguments map[string]any) (string, error) {
 	}
 
 	return output, callErr
+}
+
+func isAllowedProbeURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return false
+	}
+	return isAllowedProbeTarget(host)
+}
+
+func isAllowedProbeTarget(target string) bool {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return false
+	}
+
+	if ip := net.ParseIP(t); ip != nil {
+		return isPrivateOrLocalIP(ip)
+	}
+
+	lower := strings.ToLower(t)
+	if lower == "localhost" || strings.HasSuffix(lower, ".local") {
+		return true
+	}
+
+	return false
+}
+
+func isPrivateOrLocalIP(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+
+	if v4 := ip.To4(); v4 != nil {
+		switch {
+		case v4[0] == 10:
+			return true
+		case v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31:
+			return true
+		case v4[0] == 192 && v4[1] == 168:
+			return true
+		default:
+			return false
+		}
+	}
+
+	return strings.HasPrefix(strings.ToLower(ip.String()), "fc") || strings.HasPrefix(strings.ToLower(ip.String()), "fd")
 }
 
 // handleRtspBruteforce 执行 RTSP 凭据爆破。
