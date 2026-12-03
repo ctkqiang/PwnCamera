@@ -22,6 +22,7 @@ import (
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
 	"github.com/ctkqiang/pwncamera/internal/network/common"
+	"github.com/ctkqiang/pwncamera/internal/network/discovery"
 	"github.com/ctkqiang/pwncamera/internal/network/onvif"
 	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
@@ -36,13 +37,16 @@ const (
 
 // discoverOptions 是 discover 子命令的运行参数。
 type discoverOptions struct {
-	Interface   string
-	Duration    time.Duration
-	Round       time.Duration
-	NoCache     bool
-	Sweep       bool
-	SweepOnly   bool
-	SweepTarget string
+	Interface    string
+	Duration     time.Duration
+	Round        time.Duration
+	NoCache      bool
+	Sweep        bool
+	SweepOnly    bool
+	SweepTarget  string
+	MDNS         bool
+	SSDP         bool
+	AllProtocols bool
 }
 
 // Discover 是 discover 子命令的实现。
@@ -104,6 +108,9 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, bool, error) {
 	flagSet.BoolVar(&options.SweepOnly, "sweep-only", false, "跳过组播，只做 TCP 扫描")
 	flagSet.StringVar(&options.SweepTarget, "sweep-target", "",
 		"TCP 扫描目标（CIDR 或单个 IP），默认取网卡所在 /24")
+	flagSet.BoolVar(&options.MDNS, "mdns", false, "同时执行 mDNS / DNS-SD 摄像头发现（224.0.0.251:5353）")
+	flagSet.BoolVar(&options.SSDP, "ssdp", false, "同时执行 SSDP / UPnP 摄像头发现（239.255.255.250:1900）")
+	flagSet.BoolVar(&options.AllProtocols, "all-protocols", false, "同时启用 WS-Discovery + mDNS + SSDP 全部发现协议")
 
 	verbose := flagSet.Bool("verbose", false, "输出判定依据")
 	flagSet.BoolVar(verbose, "v", false, "输出判定依据（简写）")
@@ -149,6 +156,11 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, bool, error) {
 		options.Round = options.Duration
 	}
 
+	if options.AllProtocols {
+		options.MDNS = true
+		options.SSDP = true
+	}
+
 	return options, false, nil
 }
 
@@ -188,8 +200,16 @@ func runDiscovery(ctx context.Context, options discoverOptions) error {
 		}
 
 		if options.SweepOnly {
+			if options.MDNS || options.SSDP {
+				runExtraProtocolDiscovery(ctx, options, selections, seen, &found)
+			}
+
 			return reportDiscoverySummary(found, seen, started, options, ctx.Err() != nil)
 		}
+	}
+
+	if options.MDNS || options.SSDP {
+		runExtraProtocolDiscovery(ctx, options, selections, seen, &found)
 	}
 
 	// 组播阶段使用「总时长」作为预算；已消耗的扫描时间会自然压缩剩余窗口。
@@ -217,6 +237,121 @@ func runDiscovery(ctx context.Context, options discoverOptions) error {
 type discoverCounts struct {
 	Multicast int
 	Sweep     int
+	MDNS      int
+	SSDP      int
+}
+
+// runExtraProtocolDiscovery 按开关执行 mDNS 与 SSDP 发现，补齐关闭 ONVIF 的摄像头设备。
+func runExtraProtocolDiscovery(
+	ctx context.Context,
+	options discoverOptions,
+	selections []common.InterfaceSelection,
+	seen map[string]bool,
+	found *discoverCounts,
+) {
+	window := options.Round
+	if window <= 0 {
+		window = 3 * time.Second
+	}
+
+	if options.MDNS {
+		utilities.Info("开始执行 mDNS / DNS-SD 摄像头发现（窗口 %s）", utilities.FormatDuration(window))
+
+		for _, selection := range selections {
+			if ctx.Err() != nil {
+				return
+			}
+
+			services, err := discovery.DiscoverMDNS(ctx, selection.IPv4, window)
+			if err != nil {
+				utilities.Warn("mDNS 发现失败（%s）: %v", displayInterface(selection), err)
+				continue
+			}
+
+			for _, service := range services {
+				key := fmt.Sprintf("mdns|%s|%d|%s", service.Host, service.Port, service.Instance)
+				if seen[key] {
+					continue
+				}
+
+				seen[key] = true
+				found.MDNS++
+				utilities.Success("mDNS 发现摄像头服务: %s:%d（%s）", service.Host, service.Port, service.App)
+				printExtraDiscoveredService(service, "mDNS / DNS-SD")
+				saveExtraDiscovery(service, options.NoCache)
+			}
+		}
+	}
+
+	if options.SSDP {
+		utilities.Info("开始执行 SSDP / UPnP 摄像头发现（窗口 %s）", utilities.FormatDuration(window))
+
+		for _, selection := range selections {
+			if ctx.Err() != nil {
+				return
+			}
+
+			services, err := discovery.DiscoverSSDP(ctx, selection.IPv4, window)
+			if err != nil {
+				utilities.Warn("SSDP 发现失败（%s）: %v", displayInterface(selection), err)
+				continue
+			}
+
+			for _, service := range services {
+				key := fmt.Sprintf("ssdp|%s|%d|%s", service.Host, service.Port, service.Location)
+				if seen[key] {
+					continue
+				}
+
+				seen[key] = true
+				found.SSDP++
+				utilities.Success("SSDP 发现摄像头设备: %s:%d（%s）", service.Host, service.Port, service.App)
+				printExtraDiscoveredService(service, "SSDP / UPnP")
+				saveExtraDiscovery(service, options.NoCache)
+			}
+		}
+	}
+}
+
+func printExtraDiscoveredService(service discovery.Service, source string) {
+	pairs := []utilities.KeyValue{
+		{Key: "主机", Value: service.Host},
+		{Key: "端口", Value: fmt.Sprintf("%d", service.Port)},
+		{Key: "来源", Value: source},
+	}
+
+	if service.App != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "识别", Value: service.App})
+	}
+	if service.Manufacturer != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "厂商", Value: service.Manufacturer})
+	}
+	if service.Model != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "型号", Value: service.Model})
+	}
+	if service.Instance != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "实例", Value: service.Instance})
+	}
+	if service.ServiceType != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "服务类型", Value: service.ServiceType})
+	}
+	if service.Location != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "描述地址", Value: service.Location})
+	}
+	if len(service.Evidence) > 0 {
+		pairs = append(pairs, utilities.KeyValue{Key: "依据", Value: strings.Join(service.Evidence, "；")})
+	}
+
+	utilities.Block(pairs, 3)
+}
+
+func saveExtraDiscovery(service discovery.Service, noCache bool) {
+	if noCache || service.Host == "" || service.Manufacturer == "" {
+		return
+	}
+
+	storage.UpsertOnvifDiscovery(service.Host, service.Manufacturer)
+	utilities.Note("已写入缓存：%s（%s）", service.Host, service.Manufacturer)
 }
 
 // runMulticastRounds 执行组播轮次，返回「组播是否被系统拦掉」。
@@ -500,12 +635,18 @@ func saveDiscovery(device model.DiscoveryDevice, noCache bool) {
 	}
 
 	scope := onvif.ParseScopes(device.Scopes)
-	if scope.Manufacturer == "" {
+	manufacturer := scope.Manufacturer
+	if manufacturer == "" && scope.MAC != "" {
+		if oui, ok := storage.LookupOUI(scope.MAC); ok {
+			manufacturer = oui.Vendor
+		}
+	}
+	if manufacturer == "" {
 		return
 	}
 
-	storage.UpsertOnvifDiscovery(device.Host, scope.Manufacturer)
-	utilities.Note("已写入缓存：%s（%s）", device.Host, scope.Manufacturer)
+	storage.UpsertOnvifDiscovery(device.Host, manufacturer)
+	utilities.Note("已写入缓存：%s（%s）", device.Host, manufacturer)
 }
 
 // printDiscoveredDevice 输出一台设备的发现块。
@@ -543,6 +684,9 @@ func printDiscoveredDevice(device model.DiscoveryDevice, source string) {
 	}
 	if scopes.MAC != "" {
 		pairs = append(pairs, utilities.KeyValue{Key: "MAC", Value: scopes.MAC})
+		if oui, ok := storage.LookupOUI(scopes.MAC); ok {
+			pairs = append(pairs, utilities.KeyValue{Key: "OUI 推断", Value: oui.Display})
+		}
 	}
 	if scopes.Country != "" {
 		pairs = append(pairs, utilities.KeyValue{Key: "国家", Value: scopes.Country})
@@ -586,12 +730,22 @@ func reportDiscoverySummary(
 		return nil
 	}
 
-	utilities.Block([]utilities.KeyValue{
+	summaryPairs := []utilities.KeyValue{
 		{Key: "合计", Value: fmt.Sprintf("%d 台", len(seen))},
 		{Key: "组播", Value: fmt.Sprintf("%d 台", found.Multicast)},
 		{Key: "TCP 扫描", Value: fmt.Sprintf("%d 台", found.Sweep)},
-		{Key: "用时", Value: utilities.FormatDuration(elapsed)},
-	}, 2)
+	}
+
+	if options.MDNS || found.MDNS > 0 {
+		summaryPairs = append(summaryPairs, utilities.KeyValue{Key: "mDNS", Value: fmt.Sprintf("%d 条", found.MDNS)})
+	}
+	if options.SSDP || found.SSDP > 0 {
+		summaryPairs = append(summaryPairs, utilities.KeyValue{Key: "SSDP", Value: fmt.Sprintf("%d 条", found.SSDP)})
+	}
+
+	summaryPairs = append(summaryPairs, utilities.KeyValue{Key: "用时", Value: utilities.FormatDuration(elapsed)})
+
+	utilities.Block(summaryPairs, 2)
 
 	if interrupted {
 		utilities.Info("已由 CTRL-C 中断，以上为已发现结果")

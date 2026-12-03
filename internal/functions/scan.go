@@ -20,6 +20,7 @@ import (
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/audit"
 	"github.com/ctkqiang/pwncamera/internal/network/common"
 	"github.com/ctkqiang/pwncamera/internal/network/rtsp"
 	"github.com/ctkqiang/pwncamera/internal/storage"
@@ -95,6 +96,7 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 	flagSet.BoolVar(&options.Fresh, "fresh", false, "忽略缓存但写入新结果")
 	flagSet.BoolVar(&options.SkipReachability, "skip-reachability", false, "跳过可达性检查")
 	flagSet.BoolVar(&options.SkipReachability, "srt", false, "跳过可达性检查（简写）")
+	flagSet.BoolVar(&options.Audit, "audit", false, "扫描后执行被动安全态势评估与已知 CVE 指纹匹配")
 
 	flagSet.BoolVar(&options.Reboot, "reboot", false, "重启设备")
 	flagSet.BoolVar(&options.Reset, "reset", false, "恢复出厂")
@@ -106,6 +108,9 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 	flagSet.Var(&moves, "move", "PTZ 移动（方向,秒）")
 
 	flagSet.IntVar(&options.Threads, "threads", constants.DEFAULT_THREADS, "并发数")
+	rateSpec := flagSet.String("rate", "", "请求限速（如 2/s、30/m）")
+	gentle := flagSet.Bool("gentle", false, "温和模式：单并发、1.5/s 限速并开启设备防锁定熔断")
+	lockoutLimit := flagSet.Int("lockout-limit", 0, "连续异常熔断阈值（0 表示关闭）")
 
 	verbose := flagSet.Bool("verbose", false, "输出每一步的判定依据")
 	flagSet.BoolVar(verbose, "v", false, "输出每一步的判定依据（简写）")
@@ -120,6 +125,7 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 		"--connection-string": true, "-cn": true,
 		"--protocol": true, "--timeout": true, "--vendor": true,
 		"--record": true, "--snapshot": true, "--threads": true,
+		"--rate": true, "--lockout-limit": true,
 		"--deface": true, "--move": true,
 	}
 
@@ -162,6 +168,10 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 	}
 
 	if err := validateScanOptions(options); err != nil {
+		return options, true, err
+	}
+
+	if err := applyRateLimitOptions(options, *rateSpec, *gentle, *lockoutLimit); err != nil {
 		return options, true, err
 	}
 
@@ -363,6 +373,9 @@ func runScan(options *model.ScanOptions) error {
 
 	if options.SkipRtsp {
 		skipRtspSteps(options)
+		if options.Audit {
+			runPostScanAudit(ctx, options, onvifResult, RtspScanResult{}, cacheDocument)
+		}
 		printScanSummary(options, onvifResult, RtspScanResult{}, started)
 
 		return nil
@@ -375,12 +388,74 @@ func runScan(options *model.ScanOptions) error {
 			return utilities.ErrInterrupted
 		}
 
+		if options.Audit {
+			runPostScanAudit(ctx, options, onvifResult, rtspResult, cacheDocument)
+		}
+
 		return rtspFlowError
+	}
+
+	if options.Audit {
+		runPostScanAudit(ctx, options, onvifResult, rtspResult, cacheDocument)
 	}
 
 	printScanSummary(options, onvifResult, rtspResult, started)
 
 	return nil
+}
+
+// runPostScanAudit 在 scan 末尾复用已采集的 ONVIF / RTSP 线索，补充被动 HTTP/TLS 与 CVE 评估。
+func runPostScanAudit(ctx context.Context, options *model.ScanOptions, onvifResult OnvifScanResult, rtspResult RtspScanResult, cacheDocument *model.CacheDocument) {
+	input := audit.Input{
+		Target:       options.Target,
+		Manufacturer: onvifResult.Manufacturer,
+		OnvifUsers:   onvifResult.Users,
+		RtspAttempt:  rtspResult.Attempt,
+	}
+
+	if onvifResult.DeviceInfo != nil {
+		input.Manufacturer = onvifResult.DeviceInfo.Manufacturer
+		input.Model = onvifResult.DeviceInfo.Model
+		input.Firmware = onvifResult.DeviceInfo.Firmware
+	}
+
+	if onvifResult.Session != nil {
+		input.OnvifPort = onvifResult.Session.Port
+		input.OnvifAuth = &model.OnvifAuth{
+			Host:     options.Target,
+			Port:     onvifResult.Session.Port,
+			Username: onvifResult.Session.Username,
+			Password: onvifResult.Session.Password,
+		}
+	}
+
+	if rtspResult.Attempt != nil {
+		input.RtspPort = rtspResult.Attempt.Port
+		if rtspResult.Attempt.Username == "" && rtspResult.Attempt.Password == "" {
+			input.RtspAnonymous = true
+		}
+	} else if len(rtspResult.Ports) > 0 {
+		input.RtspPort = rtspResult.Ports[0]
+	}
+
+	if cacheDocument != nil {
+		if banner := storage.CachedRtspBanner(cacheDocument); banner != nil {
+			input.RtspBanner = banner.Value
+		}
+		if input.Manufacturer == "" {
+			input.Manufacturer = storage.CachedOnvifManufacturer(cacheDocument)
+		}
+	}
+
+	if input.Manufacturer == "" && rtspResult.Vendor != "" {
+		input.Manufacturer = rtspResult.Vendor
+	}
+
+	probeTimeout := 2 * time.Second
+	input.HTTPProbes, input.TLSChecks = runPassiveHTTPAndTLSChecks(ctx, options.Target, defaultAuditHTTPPorts, probeTimeout)
+
+	report := audit.Evaluate(input)
+	PrintPostureReport(report)
 }
 
 // skipRtspSteps 在 --skip-rtsp 时把剩余步骤标记为跳过，保持编号完整。

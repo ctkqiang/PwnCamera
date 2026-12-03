@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 )
 
 // Response 是一条 RTSP 应答的解析结果。头部键统一小写，
@@ -328,6 +330,10 @@ func buildRequest(method string, url string, headers map[string]string) []byte {
 
 // Send 发送一条 RTSP 请求并返回应答。
 func Send(ctx context.Context, host string, port int, method string, url string, timeout time.Duration, headers map[string]string) (*Response, error) {
+	if waitErr := common.WaitGlobalRateLimit(ctx); waitErr != nil {
+		return nil, &RTSPError{Message: "RTSP 探测已取消", Err: waitErr}
+	}
+
 	deadline := time.Now().Add(timeout)
 
 	connection, err := dial(ctx, host, port, deadline)
