@@ -77,6 +77,8 @@ echo "数据与缓存"
 check "vendors 关键词匹配" "Hikvision" "$BIN" vendors hik
 check "vendors 无匹配" "没有匹配" "$BIN" vendors zzzznotexist
 check "cache path 输出目录" "cache" "$BIN" cache path
+check "cache status 显示加密状态" "AES-256-GCM" "$BIN" cache status
+check "cache lock 缺密钥提示" "PWNCAMERA_VAULT_KEY" "$BIN" cache lock
 check "cache list 空缓存" "为空" "$BIN" cache list
 check "cache show 不存在" "读取缓存失败" "$BIN" cache show 10.0.0.1
 check "cache clear 空缓存" "没有缓存条目" "$BIN" cache clear

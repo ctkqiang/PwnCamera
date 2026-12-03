@@ -167,17 +167,24 @@ const cacheUsage = `用法: pwncamera cache <action>
 
 动作
   list                             列出全部缓存目标（不含口令）
-  show <target>                      显示单目标内容（口令以 * 遮蔽）
+  show <target>                    显示单目标内容（口令以 * 遮蔽）
+  status                           查看缓存加密状态（AES-256-GCM / 明文统计）
+  lock                             用 PWNCAMERA_VAULT_KEY 加密全部明文缓存
+  unlock                           用 PWNCAMERA_VAULT_KEY 解密全部缓存（需确认）
   clear                            清空全部缓存并清理 deface 档案（需确认）
   path                             打印缓存目录路径
 
 说明:
   缓存位于 ~/.pwncamera/cache/<host>.yaml，权限 0600。
+  设置环境变量 PWNCAMERA_VAULT_KEY 后，所有新写入的缓存自动采用 AES-256-GCM
+  加密落盘（PBKDF2-HMAC-SHA256 派生密钥），在笔记本与 Termux 共享存储下更安全。
   录像与抓拍默认落在 ~/.pwncamera/{recordings,snapshots}。
   设置环境变量 PWNCAMERA_HOME 可整体改到别的目录。
 
 示例:
   $ pwncamera cache list
+  $ pwncamera cache status
+  $ PWNCAMERA_VAULT_KEY="my-passphrase" pwncamera cache lock
   $ pwncamera cache show 192.168.1.10
   $ pwncamera cache clear`
 
