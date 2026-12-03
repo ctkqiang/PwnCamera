@@ -263,8 +263,12 @@ func handleRtspSnapshot(arguments map[string]any) (string, error) {
 	return capture(func() error { return functions.Rtsp(argv) })
 }
 
-// handleVendors 列厂商。
+// handleVendors 列厂商或按 MAC-OUI 离线反推厂商。
 func handleVendors(arguments map[string]any) (string, error) {
+	if mac := stringArg(arguments, "mac", ""); mac != "" {
+		return capture(func() error { return functions.Vendors([]string{"--mac", mac}) })
+	}
+
 	keyword := stringArg(arguments, "keyword", "")
 	if keyword == "" {
 		return capture(func() error { return functions.Vendors(nil) })
