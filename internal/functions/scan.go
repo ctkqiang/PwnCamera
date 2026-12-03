@@ -108,6 +108,9 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 	flagSet.Var(&moves, "move", "PTZ 移动（方向,秒）")
 
 	flagSet.IntVar(&options.Threads, "threads", constants.DEFAULT_THREADS, "并发数")
+	rateSpec := flagSet.String("rate", "", "请求限速（如 2/s、30/m）")
+	gentle := flagSet.Bool("gentle", false, "温和模式：单并发、1.5/s 限速并开启设备防锁定熔断")
+	lockoutLimit := flagSet.Int("lockout-limit", 0, "连续异常熔断阈值（0 表示关闭）")
 
 	verbose := flagSet.Bool("verbose", false, "输出每一步的判定依据")
 	flagSet.BoolVar(verbose, "v", false, "输出每一步的判定依据（简写）")
@@ -122,6 +125,7 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 		"--connection-string": true, "-cn": true,
 		"--protocol": true, "--timeout": true, "--vendor": true,
 		"--record": true, "--snapshot": true, "--threads": true,
+		"--rate": true, "--lockout-limit": true,
 		"--deface": true, "--move": true,
 	}
 
@@ -164,6 +168,10 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 	}
 
 	if err := validateScanOptions(options); err != nil {
+		return options, true, err
+	}
+
+	if err := applyRateLimitOptions(options, *rateSpec, *gentle, *lockoutLimit); err != nil {
 		return options, true, err
 	}
 
