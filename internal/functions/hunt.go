@@ -13,6 +13,7 @@
 package functions
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -296,6 +297,11 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		return fmt.Errorf("%s 里没有可扫描的主机", label)
 	}
 
+	hosts, err = GuardTargetHosts("hunt", "sweep", hosts, label)
+	if err != nil {
+		return err
+	}
+
 	options.onvifPorts = sweepPorts()
 
 	started := time.Now()
@@ -347,11 +353,20 @@ func runHunt(ctx context.Context, options huntOptions) error {
 // 多网卡时逐块扫描并去重，避免只扫了默认出口。
 func huntHosts(options huntOptions) ([]string, string, error) {
 	target := strings.TrimSpace(options.Target)
+	normalizedTarget := common.NormalizeHost(target)
 
-	if target != "" && (strings.Contains(target, "/") || net.ParseIP(target) != nil) {
+	if target != "" && (strings.Contains(target, "/") || net.ParseIP(normalizedTarget) != nil) {
 		localIP := ""
 
-		if selection := common.GetLANInterface(); selection.IPv4 != "" {
+		// 按地址族挑本机地址：CIDR 形式 ParseIP 返回 nil，
+		// 必须先看网段族，否则 v6 目标会拿 v4 地址去比对「跳过自己」。
+		parsed := net.ParseIP(normalizedTarget)
+		isIPv6 := common.IsIPv6Subnet(target) || (parsed != nil && parsed.To4() == nil)
+
+		selection := common.GetLANInterface()
+		if isIPv6 {
+			localIP = selection.IPv6
+		} else {
 			localIP = selection.IPv4
 		}
 
@@ -378,32 +393,59 @@ func huntHosts(options huntOptions) ([]string, string, error) {
 	for _, selection := range selections {
 		// 固定 /24：接口掩码在 Termux / 部分 Android ROM 上可能缺失或异常，
 		// 直接按掩码算会出现空网段或错误 /24；摄像头几乎都在同一 /24。
-		subnet := common.Network24(selection.IPv4)
-		if subnet == "" || seenNetworks[subnet] {
-			continue
-		}
+		// v4 与 v6 各自独立收集：双栈网卡两侧都可能有目标，纯 v6 网卡
+		// 也不能因为没有 v4 就整块漏掉。
+		labelAdded := false
 
-		seenNetworks[subnet] = true
-
-		subnetHosts, _, sweepError := sweepHosts(subnet, selection.IPv4)
-		if sweepError != nil {
-			return nil, "", sweepError
-		}
-
-		labels = append(labels, huntInterfaceLabel(selection))
-
-		for _, host := range subnetHosts {
-			if seenHosts[host] {
-				continue
+		collect := func(subnet string, localIP string) error {
+			if subnet == "" || seenNetworks[subnet] {
+				return nil
 			}
 
-			seenHosts[host] = true
-			hosts = append(hosts, host)
+			seenNetworks[subnet] = true
+
+			subnetHosts, _, sweepError := sweepHosts(subnet, localIP)
+			if sweepError != nil {
+				return sweepError
+			}
+
+			// 同一网卡的 v4 与 v6 两侧各贡献一个网段，但标签只记一次。
+			if !labelAdded {
+				labels = append(labels, huntInterfaceLabel(selection))
+				labelAdded = true
+			}
+
+			for _, host := range subnetHosts {
+				if seenHosts[host] {
+					continue
+				}
+
+				seenHosts[host] = true
+				hosts = append(hosts, host)
+			}
+
+			return nil
+		}
+
+		if err := collect(common.Network24(selection.IPv4), selection.IPv4); err != nil {
+			return nil, "", err
+		}
+
+		ipv6Subnet := common.FormatInterfaceIPv6Subnet(selection)
+		if ipv6Subnet != "" && !seenNetworks[ipv6Subnet] {
+			// 前缀过宽（接口常见的 /64）时跳过并给出可执行的下一步，
+			// 而不是把整轮狩猎拖进无法枚举的地址空间。
+			if common.SubnetPrefixLen(ipv6Subnet) < common.IPv6AutoScanMaxPrefix {
+				utilities.Info("网卡 %s 的 IPv6 网段 %s 过宽，已跳过；如需狩猎请用 --target 指定 /%d 以内的 CIDR",
+					selection.Name, ipv6Subnet, common.IPv6AutoScanMaxPrefix)
+			} else if err := collect(ipv6Subnet, selection.IPv6); err != nil {
+				return nil, "", err
+			}
 		}
 	}
 
 	if len(hosts) == 0 {
-		return nil, "", errors.New("没有可用的 IPv4 网段，请用 --target 指定 CIDR 或 IP")
+		return nil, "", errors.New("没有可用的网段，请用 --target 指定 CIDR 或 IP")
 	}
 
 	sortHosts(hosts)
@@ -424,7 +466,7 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 		}
 
 		if len(listed) == 0 {
-			return nil, errors.New("没有可用的 IPv4 网卡（检查是否联网 / 是否只有回环）")
+			return nil, errors.New("没有可用的网卡地址（检查是否联网 / 是否只有回环）")
 		}
 
 		// all 也跳过蜂窝：手机同时开 Wi-Fi 与移动数据时，扫运营商网段
@@ -448,7 +490,7 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 		// 优先 Wi-Fi / 以太网：Termux 上手机默认路由可能指向蜂窝（rmnet），
 		// 按默认出口扫描会扫到运营商网段而不是摄像头局域网。
 		selection := common.GetLANInterface()
-		if selection.IPv4 == "" {
+		if selection.IPv4 == "" && selection.IPv6 == "" {
 			return nil, errors.New("无法确定局域网网卡地址，请用 --target 指定 CIDR 或 IP")
 		}
 
@@ -456,8 +498,8 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 
 	default:
 		selection := common.ResolveInterfaceSelection(name)
-		if selection.IPv4 == "" {
-			return nil, fmt.Errorf("无法解析网卡 %q 的 IPv4 地址；可用网卡：%s",
+		if selection.IPv4 == "" && selection.IPv6 == "" {
+			return nil, fmt.Errorf("无法解析网卡 %q 的地址；可用网卡：%s",
 				name, availableInterfaces())
 		}
 
@@ -465,23 +507,52 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 	}
 }
 
-// sortHosts 按 IPv4 数值排序，保证输出稳定。
+// sortHosts 按「IPv4 → IPv6 → 主机名」排序，保证输出稳定。
 func sortHosts(hosts []string) {
 	sort.Slice(hosts, func(left, right int) bool {
-		leftIP := net.ParseIP(hosts[left]).To4()
-		rightIP := net.ParseIP(hosts[right]).To4()
-
-		if leftIP == nil || rightIP == nil {
-			return hosts[left] < hosts[right]
-		}
-
-		return ipValue(leftIP) < ipValue(rightIP)
+		return hostLess(hosts[left], hosts[right])
 	})
 }
 
-// ipValue 把 IPv4 转成可比较的 32 位整数。
-func ipValue(ip net.IP) uint32 {
-	return uint32(ip[0])<<24 | uint32(ip[1])<<16 | uint32(ip[2])<<8 | uint32(ip[3])
+// hostLess 是主机排序的唯一实现：先按地址族分组（IPv4 在前、IPv6 居中、
+// 主机名最后），同族内 IPv4/IPv6 按地址字节比较，主机名按字典序。
+//
+// 分族是必须的：混在一起比字典序会得到 "10.0.0.10" < "9.9.9.9"
+// 这类反直觉结果，报告里的设备顺序会随 IP位数变化而跳动。
+func hostLess(left string, right string) bool {
+	leftFamily, leftBytes := hostKey(left)
+	rightFamily, rightBytes := hostKey(right)
+
+	if leftFamily != rightFamily {
+		return leftFamily < rightFamily
+	}
+
+	if leftFamily <= hostFamilyIPv6 {
+		return bytes.Compare(leftBytes, rightBytes) < 0
+	}
+
+	return left < right
+}
+
+// 地址族编号：数值越小排序越靠前。
+const (
+	hostFamilyIPv4 = iota
+	hostFamilyIPv6
+	hostFamilyName
+)
+
+// hostKey 返回地址族与用于比较的规范化字节；主机名族的字节为 nil。
+func hostKey(host string) (int, []byte) {
+	parsed := net.ParseIP(strings.TrimSpace(host))
+	if parsed == nil {
+		return hostFamilyName, nil
+	}
+
+	if ipv4 := parsed.To4(); ipv4 != nil {
+		return hostFamilyIPv4, ipv4
+	}
+
+	return hostFamilyIPv6, parsed.To16()
 }
 
 // scanHuntHosts 对每台主机做 TCP 探活，返回 host → 开放端口。
@@ -605,7 +676,7 @@ func probeHuntServices(
 
 	sort.Slice(pairs, func(left, right int) bool {
 		if pairs[left].Host != pairs[right].Host {
-			return ipLess(pairs[left].Host, pairs[right].Host)
+			return hostLess(pairs[left].Host, pairs[right].Host)
 		}
 
 		return pairs[left].Port < pairs[right].Port
@@ -692,25 +763,13 @@ func probeHuntServices(
 
 	sort.Slice(services, func(left, right int) bool {
 		if services[left].Host != services[right].Host {
-			return ipLess(services[left].Host, services[right].Host)
+			return hostLess(services[left].Host, services[right].Host)
 		}
 
 		return services[left].Port < services[right].Port
 	})
 
 	return services
-}
-
-// ipLess 比较两个 IP 字符串。
-func ipLess(left string, right string) bool {
-	leftIP := net.ParseIP(left).To4()
-	rightIP := net.ParseIP(right).To4()
-
-	if leftIP == nil || rightIP == nil {
-		return left < right
-	}
-
-	return ipValue(leftIP) < ipValue(rightIP)
 }
 
 // inspectHuntService 对单个端口做协议指纹。
@@ -1010,7 +1069,7 @@ func mergeHuntServices(primary []huntService, extra []huntService) []huntService
 
 	sort.Slice(merged, func(left, right int) bool {
 		if merged[left].Host != merged[right].Host {
-			return ipLess(merged[left].Host, merged[right].Host)
+			return hostLess(merged[left].Host, merged[right].Host)
 		}
 
 		return merged[left].Port < merged[right].Port

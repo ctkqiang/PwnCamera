@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 )
 
 // Probe 对一条 RTSP URL 做 DESCRIBE 探测，并在收到 401 时按
@@ -212,7 +213,7 @@ func IsPort(ctx context.Context, host string, port int, timeout time.Duration) b
 	}
 	defer func() { _ = connection.Close() }()
 
-	request := fmt.Sprintf("OPTIONS rtsp://%s:%d/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", host, port)
+	request := fmt.Sprintf("OPTIONS rtsp://%s:%d/ RTSP/1.0\r\nCSeq: 1\r\n\r\n", common.BracketHost(host), port)
 
 	_ = connection.SetWriteDeadline(deadline)
 
@@ -248,7 +249,7 @@ func IsPort(ctx context.Context, host string, port int, timeout time.Duration) b
 // DetectBanner 发 OPTIONS 并取 Server 头。横幅是厂商识别的主线索，
 // 例如 "Hikvision" / "TP-LINK IP Camera" / "Dahua Rtsp Server"。
 func DetectBanner(ctx context.Context, host string, port int, timeout time.Duration) (string, error) {
-	response, err := Send(ctx, host, port, "OPTIONS", fmt.Sprintf("rtsp://%s:%d/", host, port), timeout, nil)
+	response, err := Send(ctx, host, port, "OPTIONS", fmt.Sprintf("rtsp://%s:%d/", common.BracketHost(host), port), timeout, nil)
 	if err != nil {
 		return "", err
 	}

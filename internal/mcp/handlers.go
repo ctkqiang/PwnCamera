@@ -3,6 +3,8 @@ package mcp
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -170,7 +172,62 @@ func handleScan(arguments map[string]any) (string, error) {
 		argv = append(argv, "--skip-rtsp")
 	}
 
+	if boolArg(arguments, "audit", false) {
+		argv = append(argv, "--audit")
+	}
+
 	return capture(func() error { return functions.Scan(argv) })
+}
+
+// handleAudit 执行被动安全态势评估与已知 CVE 匹配。
+func handleAudit(arguments map[string]any) (string, error) {
+	offline := boolArg(arguments, "offline", false)
+	if !offline && !boolArg(arguments, "confirm", false) {
+		return "", errors.New("在线安全态势评估会向目标发起网络探测，必须显式传 confirm=true（仅限已授权目标；纯离线 CVE 匹配请传 offline=true）")
+	}
+
+	argv := make([]string, 0, 12)
+
+	if offline {
+		argv = append(argv, "--offline")
+	}
+
+	if target := stringArg(arguments, "target", ""); target != "" {
+		validated, err := functions.ValidateTarget(target)
+		if err != nil {
+			return "", err
+		}
+		argv = append(argv, validated)
+	} else if !offline {
+		return "", errors.New("缺少 target 参数（或传 offline=true 进行离线 CVE 匹配）")
+	}
+
+	if vendor := stringArg(arguments, "vendor", ""); vendor != "" {
+		argv = append(argv, "--vendor", vendor)
+	}
+	if deviceModel := stringArg(arguments, "model", ""); deviceModel != "" {
+		argv = append(argv, "--model", deviceModel)
+	}
+	if firmware := stringArg(arguments, "firmware", ""); firmware != "" {
+		argv = append(argv, "--firmware", firmware)
+	}
+	if banner := stringArg(arguments, "banner", ""); banner != "" {
+		argv = append(argv, "--banner", banner)
+	}
+	if boolArg(arguments, "json", false) {
+		argv = append(argv, "--json")
+	}
+	if boolArg(arguments, "no_cache", false) {
+		argv = append(argv, "--no-cache")
+	}
+
+	argv = appendPort(argv, "-oP", intArg(arguments, "onvif_port", 0, 1, 65535))
+	argv = appendCredential(argv, "-ou", stringArg(arguments, "onvif_username", ""))
+	argv = appendCredential(argv, "-op", stringArg(arguments, "onvif_password", ""))
+	argv = appendPort(argv, "-P", intArg(arguments, "rtsp_port", 0, 1, 65535))
+	argv = append(argv, "--timeout", strconv.Itoa(intArg(arguments, "timeout", 3, 1, 30)))
+
+	return capture(func() error { return functions.Audit(argv) })
 }
 
 // handleOnvifQuery 执行 ONVIF 查询。
@@ -263,6 +320,127 @@ func handleRtspProbe(arguments map[string]any) (string, error) {
 	return capture(func() error { return functions.Rtsp(argv) })
 }
 
+// handleRtspInspect 深度解析 RTSP SDP 轨道与隐藏音频流。
+//
+// 门控由两部分组成，缺一不可：
+//   - confirm=true：调用方显式确认「这次探测有授权」；
+//   - 目标范围策略：只允许回环 / 私网 / 链路本地 / .local 等本地目标，
+//     公网目标需要管理员通过环境变量放行。
+//
+// 只靠 confirm 不够：它是客户端可控的布尔值，被提示词诱导的模型可以自己传 true。
+func handleRtspInspect(arguments map[string]any) (string, error) {
+	if !boolArg(arguments, "confirm", false) {
+		return "", errors.New("rtsp_inspect 会向目标发起网络探测，必须显式传 confirm=true（仅限已授权目标）")
+	}
+
+	rawURL := stringArg(arguments, "url", "")
+	target := stringArg(arguments, "target", "")
+	if rawURL == "" && target == "" {
+		return "", errors.New("缺少 target 或 url 参数")
+	}
+	if target != "" && !isAllowedProbeTarget(target) {
+		return "", errors.New("target 不在允许的探测范围内（仅允许本地/私网受控目标）")
+	}
+	if rawURL != "" && !isAllowedProbeURL(rawURL) {
+		return "", errors.New("url 不在允许的探测范围内（仅允许本地/私网受控目标）")
+	}
+
+	argv := []string{"inspect"}
+
+	if target != "" {
+		validated, err := functions.ValidateTarget(target)
+		if err != nil {
+			return "", err
+		}
+
+		if err := validateProbeTarget(validated); err != nil {
+			return "", err
+		}
+
+		argv = append(argv, validated)
+	}
+
+	if rawURL != "" {
+		if err := validateProbeURL(rawURL); err != nil {
+			return "", err
+		}
+
+		argv = append(argv, "--url", rawURL)
+	}
+
+	argv = appendPort(argv, "-P", intArg(arguments, "port", 0, 1, 65535))
+	argv = appendCredential(argv, "-u", stringArg(arguments, "username", ""))
+	argv = appendCredential(argv, "-p", stringArg(arguments, "password", ""))
+
+	jsonOut := boolArg(arguments, "json", false)
+	if jsonOut {
+		argv = append(argv, "--json")
+	}
+
+	output, callErr := capture(func() error { return functions.Rtsp(argv) })
+
+	// JSON 输出本身已是结构化数据，不再前置安全说明（避免破坏 JSON 解析）；
+	// 文本输出前置一行固定提示，让模型先看到「不可信数据」的边界。
+	if output != "" && !jsonOut {
+		output = rtspInspectSafetyNotice + "\n" + output
+	}
+
+	return output, callErr
+}
+
+func isAllowedProbeURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return false
+	}
+	return isAllowedProbeTarget(host)
+}
+
+func isAllowedProbeTarget(target string) bool {
+	// 先归一化：IPv6 常写成 [2001:db8::1]，方括号会让 net.ParseIP 落空，
+	// 把受控本地目标误判成「非 IP 且不是 localhost」而被拒绝。
+	t := strings.Trim(strings.TrimSpace(target), "[]")
+	if t == "" {
+		return false
+	}
+
+	if ip := net.ParseIP(t); ip != nil {
+		return isPrivateOrLocalIP(ip)
+	}
+
+	lower := strings.ToLower(t)
+	if lower == "localhost" || strings.HasSuffix(lower, ".local") {
+		return true
+	}
+
+	return false
+}
+
+func isPrivateOrLocalIP(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+
+	if v4 := ip.To4(); v4 != nil {
+		switch {
+		case v4[0] == 10:
+			return true
+		case v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31:
+			return true
+		case v4[0] == 192 && v4[1] == 168:
+			return true
+		default:
+			return false
+		}
+	}
+
+	return strings.HasPrefix(strings.ToLower(ip.String()), "fc") || strings.HasPrefix(strings.ToLower(ip.String()), "fd")
+}
+
 // handleRtspBruteforce 执行 RTSP 凭据爆破。
 func handleRtspBruteforce(arguments map[string]any) (string, error) {
 	target, err := requireTarget(arguments)
@@ -322,8 +500,12 @@ func handleRtspSnapshot(arguments map[string]any) (string, error) {
 	return capture(func() error { return functions.Rtsp(argv) })
 }
 
-// handleVendors 列厂商。
+// handleVendors 列厂商或按 MAC-OUI 离线反推厂商。
 func handleVendors(arguments map[string]any) (string, error) {
+	if mac := stringArg(arguments, "mac", ""); mac != "" {
+		return capture(func() error { return functions.Vendors([]string{"--mac", mac}) })
+	}
+
 	keyword := stringArg(arguments, "keyword", "")
 	if keyword == "" {
 		return capture(func() error { return functions.Vendors(nil) })
@@ -364,4 +546,14 @@ func handleCache(arguments map[string]any) (string, error) {
 	default:
 		return "", fmt.Errorf("未知的 cache action: %s（list/show/clear/path）", action)
 	}
+}
+
+// handleScopeStatus 展示当前授权边界或预检指定目标。
+func handleScopeStatus(arguments map[string]any) (string, error) {
+	target := stringArg(arguments, "target", "")
+	if target == "" {
+		return capture(func() error { return functions.Scope([]string{"show"}) })
+	}
+
+	return capture(func() error { return functions.Scope([]string{"check", target}) })
 }

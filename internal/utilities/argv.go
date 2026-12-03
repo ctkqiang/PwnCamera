@@ -29,14 +29,19 @@ func RegisterCommand(name string, targetFunction CommandFunction) {
 // 裸跑进 help；首参是 IP 时按直觉路由到 scan，
 // 让 `pwncamera 192.168.1.10` 与 `pwncamera scan 192.168.1.10` 等价。
 func ArgumentsHandler() {
+	ArgumentsHandlerWithArgs(os.Args[1:])
+}
+
+// ArgumentsHandlerWithArgs 按指定参数列表分发子命令，供全局护栏开关剥离后调用。
+func ArgumentsHandlerWithArgs(args []string) {
 	var command model.Command
 
-	if len(os.Args) < 2 {
+	if len(args) == 0 {
 		command = model.Command{Name: "help"}
 	} else {
 		command = model.Command{
-			Name:      os.Args[1],
-			Arguments: os.Args[2:],
+			Name:      args[0],
+			Arguments: args[1:],
 		}
 	}
 

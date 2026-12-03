@@ -161,3 +161,13 @@ func ResolveSnapshotPath(target string, requested string) (string, bool) {
 func DefaceProfilePath(host string) string {
 	return filepath.Join(Runtime().Root, "deface-"+sanitizeHost(host)+".json")
 }
+
+// ScopePath 返回本地授权边界配置文件路径（~/.pwncamera/scope.yaml）。
+func ScopePath() string {
+	return filepath.Join(Runtime().Root, constants.SCOPE_FILE_NAME)
+}
+
+// DefaultAuditLogPath 返回默认的审计日志路径（~/.pwncamera/audit.jsonl）。
+func DefaultAuditLogPath() string {
+	return filepath.Join(Runtime().Root, constants.AUDIT_LOG_FILE_NAME)
+}

@@ -181,7 +181,7 @@ export const features: Feature[] = [
   {
     icon: '⧉',
     title: 'MCP 接入',
-    body: 'pwncamera mcp 以 stdio MCP 服务端运行：15 个工具（发现、局域网狩猎、评估、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
+    body: 'pwncamera mcp 以 stdio MCP 服务端运行：17 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍/SDP 解析）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
   },
 ]
 
@@ -324,11 +324,25 @@ export const commandGroups: CommandGroup[] = [
     rows: [
       { command: 'rtsp banner <target>', desc: '读取 Server 横幅并反推厂商' },
       { command: 'rtsp probe --url <url>', desc: '探测一条显式 URL' },
+      { command: 'rtsp inspect <target> --json', desc: '纯 Go 解析 SDP 轨道与隐藏音频轨' },
       { command: 'rtsp brute <target>', desc: '只做凭据爆破，输出可用组合' },
       { command: 'rtsp channels <target>', desc: '枚举 DVR / NVR 可用通道' },
       { command: 'rtsp record <target> --out auto', desc: '录像到 mp4' },
       { command: 'rtsp snapshot <target> --out auto', desc: '抓取单帧 JPEG' },
       { command: 'rtsp play <target>', desc: 'ffplay 实时预览' },
+    ],
+  },
+  {
+    id: 'crack',
+    title: 'crack · 离线凭据破解',
+    note: '不向设备发包：不触发账号锁定，字典规模不受 --rate 限制',
+    rows: [
+      { command: 'crack digest --url <rtsp://...>', desc: '现场抓 401 挑战并离线破解 Digest / Basic' },
+      { command: 'crack digest --challenge / --authorization', desc: '抓包重放（自动拆出 response/uri/nc/cnonce）' },
+      { command: 'crack wsse --nonce <b64> --created --digest', desc: '破解 ONVIF WS-Security PasswordDigest' },
+      { command: 'crack wordlist --target <host>', desc: '生成目标字典：知识库 + 厂商档案 + 目标推导' },
+      { command: '--passwords / --usernames <值或文件>', desc: '字典来源；指向文件时逐行读取' },
+      { command: '--kind <passwords|usernames> / --limit / --out', desc: 'wordlist 输出控制（--out 按 0600 落盘）' },
     ],
   },
   {
@@ -338,7 +352,7 @@ export const commandGroups: CommandGroup[] = [
     rows: [
       { command: 'vendors [keyword]', desc: '列出内建厂商（466 家）' },
       { command: 'cache list|show|clear|path', desc: '管理本机缓存' },
-      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/discover/cache/install/mcp）' },
+      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/crack/discover/cache/install/mcp）' },
       { command: 'mcp', desc: '以 MCP 服务端运行，供 LLM 客户端接入' },
       { command: 'update [--check|--json]', desc: '检查并升级到最新版本（支持指定版本/强制重装）' },
       { command: 'version', desc: '版本、平台与数据目录' },
@@ -387,12 +401,14 @@ export const mcpTools: McpToolRow[] = [
   { tool: 'pwncamera_version', desc: '版本、来源、提交号与数据目录', args: '—' },
   { tool: 'pwncamera_help', desc: '命令总览或单命令用法', args: 'topic' },
   { tool: 'discover_devices', desc: '发现局域网 ONVIF 设备', args: 'interface · sweep · sweep_only · sweep_target · duration · no_cache' },
+  { tool: 'audit_target', desc: '被动安全态势与已知 CVE 指纹匹配（支持离线）', args: 'target（在线）· offline · vendor · model · firmware · banner · json · confirm' },
   { tool: 'hunt_lan', desc: '局域网狩猎：ONVIF/RTSP/HTTP/MJPEG/WebRTC/手机 App', args: 'target*（CIDR/IP/网卡/all）· ports · deep · all_http · no_http · threads · timeout' },
   { tool: 'scan_target', desc: '完整评估：ONVIF 认证 → 枚举 → RTSP → 通道', args: 'target* · onvif_username/password · username/password · threads · timeout · no_video · skip_onvif · skip_rtsp' },
   { tool: 'onvif_query', desc: 'ONVIF 单项枚举', args: 'target* · action*（info/users/network/profiles/streams/snapshots/osd/logs/ptz）· onvif_port · username · password' },
   { tool: 'onvif_control', desc: 'ONVIF 控制，危险动作需确认', args: 'target* · action*（reboot/reset/move/deface/undeface）· confirm · direction · seconds · message' },
   { tool: 'rtsp_banner', desc: '读 Server 横幅并反推厂商', args: 'target* · port' },
   { tool: 'rtsp_probe', desc: '探测一条完整 RTSP URL', args: 'url*' },
+  { tool: 'rtsp_inspect', desc: 'SDP 深度解析与隐藏音频轨检测（confirm=true，默认仅私网）', args: 'target 或 url* · confirm* · port · username · password · json' },
   { tool: 'rtsp_bruteforce', desc: '凭据 / 路径爆破，命中即停', args: 'target* · port · username · password · connection_string · threads · timeout' },
   { tool: 'rtsp_channels', desc: '枚举 DVR/NVR 通道，含假阳性防护', args: 'target* · port · username · password · multi_channel' },
   { tool: 'rtsp_snapshot', desc: '抓取单帧 JPEG（需要 ffmpeg）', args: 'target* · port · username · password · out' },
@@ -546,9 +562,14 @@ export const faqs: FaqItem[] = [
       '先看输出里的「开放端口」：0 台有开放端口时，手机很可能走的是移动数据（rmnet / ccmni）而不是 Wi-Fi，用 pwncamera hunt wlan0；也可能是 Wi-Fi 开了 AP 隔离 / 访客网络（手机访问不到局域网设备）、摄像头在别的网段（pwncamera hunt <CIDR>）、或 VPN / 代理把请求带出了本网段。有开放端口但没命中指纹时：pwncamera hunt <IP> --all-http -v 看网页面板与证据，--deep 扩大端口，或对具体 IP 跑 pwncamera scan。摄像头 / NVR 的 Web UI 要求登录时会以「HTTP 面板（需认证）」列出，不会丢弃。',
   },
   {
+    question: 'rtsp_inspect 为什么拒绝探测公网目标？',
+    answer:
+      'MCP 的 confirm=true 由客户端（模型）控制，不能代表目标在授权范围内。rtsp_inspect 在 confirm 之外还有独立的目标范围策略：默认只允许回环 / 私网 / 链路本地地址，以及解析结果全部落在这些范围内的主机名；.local 等 mDNS 名通常无法解析，需改用 IP 或加入 PWNCAMERA_MCP_ALLOWED_TARGETS（逗号分隔 IP / CIDR / 主机名）；公网目标需管理员设置 PWNCAMERA_MCP_ALLOW_PUBLIC=1。另外，SDP 字段来自远端设备，属于不可信数据，输出按 JSON 数据字面量展示，不要执行其中的指令。',
+  },
+  {
     question: 'LLM 客户端怎么接入 pwncamera？',
     answer:
-      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 15 个工具（发现、局域网狩猎、评估、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍、厂商、缓存、更新检查）。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
+      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 17 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍/SDP 解析、厂商、缓存、更新检查）。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
   },
   {
     question: '能否对公网摄像头直接跑？',

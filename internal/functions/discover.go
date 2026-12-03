@@ -74,18 +74,31 @@ func Discover(arguments []string) error {
 		cancel()
 	}()
 
+	started := time.Now()
+	targetLabel := options.SweepTarget
+	if targetLabel == "" {
+		targetLabel = options.Interface
+	}
+	if targetLabel == "" {
+		targetLabel = "default"
+	}
+
 	if runError := runDiscovery(ctx, options); runError != nil {
 		if ctx.Err() != nil {
+			RecordCommandAudit("discover", "discover", targetLabel, false, started, utilities.ErrInterrupted, "")
 			return utilities.ErrInterrupted
 		}
 
+		RecordCommandAudit("discover", "discover", targetLabel, false, started, runError, "")
 		return runError
 	}
 
 	if ctx.Err() != nil {
+		RecordCommandAudit("discover", "discover", targetLabel, false, started, utilities.ErrInterrupted, "")
 		return utilities.ErrInterrupted
 	}
 
+	RecordCommandAudit("discover", "discover", targetLabel, false, started, nil, "")
 	return nil
 }
 
@@ -418,6 +431,11 @@ func runMulticastRounds(
 			}
 
 			for _, device := range devices {
+				if policy := storage.ActiveScope(); policy != nil && policy.CheckHost(device.Host) != nil {
+					utilities.Note("授权边界已忽略越界组播设备: %s:%d", device.Host, device.Port)
+					continue
+				}
+
 				key := fmt.Sprintf("%s|%d", device.Host, device.Port)
 				if seen[key] {
 					continue
@@ -635,12 +653,18 @@ func saveDiscovery(device model.DiscoveryDevice, noCache bool) {
 	}
 
 	scope := onvif.ParseScopes(device.Scopes)
-	if scope.Manufacturer == "" {
+	manufacturer := scope.Manufacturer
+	if manufacturer == "" && scope.MAC != "" {
+		if oui, ok := storage.LookupOUI(scope.MAC); ok {
+			manufacturer = oui.Vendor
+		}
+	}
+	if manufacturer == "" {
 		return
 	}
 
-	storage.UpsertOnvifDiscovery(device.Host, scope.Manufacturer)
-	utilities.Note("已写入缓存：%s（%s）", device.Host, scope.Manufacturer)
+	storage.UpsertOnvifDiscovery(device.Host, manufacturer)
+	utilities.Note("已写入缓存：%s（%s）", device.Host, manufacturer)
 }
 
 // printDiscoveredDevice 输出一台设备的发现块。
@@ -678,6 +702,9 @@ func printDiscoveredDevice(device model.DiscoveryDevice, source string) {
 	}
 	if scopes.MAC != "" {
 		pairs = append(pairs, utilities.KeyValue{Key: "MAC", Value: scopes.MAC})
+		if oui, ok := storage.LookupOUI(scopes.MAC); ok {
+			pairs = append(pairs, utilities.KeyValue{Key: "OUI 推断", Value: oui.Display})
+		}
 	}
 	if scopes.Country != "" {
 		pairs = append(pairs, utilities.KeyValue{Key: "国家", Value: scopes.Country})

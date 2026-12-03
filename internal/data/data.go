@@ -20,3 +20,16 @@ var RtspYAML []byte
 //
 //go:embed motd.yaml
 var MotdYAML []byte
+
+// CveAdvisoriesYAML 是常见 IP 摄像头/NVR 已知高危 CVE 的被动匹配知识库。
+//
+//go:embed cve_advisories.yaml
+var CveAdvisoriesYAML []byte
+
+// CameraOuiYAML 是摄像头 MAC-OUI 离线厂商表。
+//
+// MAC 前缀来自 ONVIF GetNetworkInterfaces / WS-Discovery scopes / mDNS，
+// 不读 ARP 表、不用原始套接字，Termux 等非特权环境也能用。
+//
+//go:embed camera_oui.yaml
+var CameraOuiYAML []byte

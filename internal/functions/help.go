@@ -64,6 +64,7 @@ var helpGroups = []helpGroup{
 			{Signature: "hunt [iface|CIDR|all]", Summary: "狩猎局域网：ONVIF/RTSP/HTTP/WebRTC 摄像头", Usage: huntUsage},
 			{Signature: "discover [iface|all]", Summary: "持续发现 ONVIF 设备，CTRL-C 停止", Usage: discoverUsage},
 			{Signature: "scan <target> [flags]", Summary: "完整评估：认证 → 枚举 → 拉流", Usage: scanUsage},
+			{Signature: "audit <target> [flags]", Summary: "被动安全态势评估与已知 CVE 指纹匹配", Usage: auditUsage},
 		},
 	},
 	{
@@ -93,6 +94,7 @@ var helpGroups = []helpGroup{
 		Commands: []helpCommand{
 			{Signature: "rtsp banner <target>", Summary: "读取 Server 横幅并反推厂商", Usage: rtspUsage},
 			{Signature: "rtsp probe --url <rtsp://...>", Summary: "探测一条显式 URL", Usage: rtspUsage},
+			{Signature: "rtsp inspect <target>", Summary: "纯 Go 深度解析 SDP 编码与隐藏音频轨（免 ffmpeg）", Usage: rtspUsage},
 			{Signature: "rtsp brute <target>", Summary: "只做凭据爆破，输出可用组合", Usage: rtspUsage},
 			{Signature: "rtsp channels <target>", Summary: "枚举 DVR/NVR 可用通道", Usage: rtspUsage},
 			{Signature: "rtsp record <target> --out auto", Summary: "录像到 mp4（CTRL-C 优雅收尾）", Usage: rtspUsage},
@@ -101,8 +103,18 @@ var helpGroups = []helpGroup{
 		},
 	},
 	{
+		Title: "凭据",
+		Note:  "离线破解与字典生成",
+		Commands: []helpCommand{
+			{Signature: "crack digest --url <rtsp://...>", Summary: "离线破解 RTSP Digest / Basic 挑战", Usage: crackUsage},
+			{Signature: "crack wsse --nonce <b64> ...", Summary: "离线破解 ONVIF WS-Security PasswordDigest", Usage: crackUsage},
+			{Signature: "crack wordlist --target <host>", Summary: "生成目标相关字典（知识库 + 厂商 + 推导）", Usage: crackUsage},
+		},
+	},
+	{
 		Title: "数据与维护",
 		Commands: []helpCommand{
+			{Signature: "diff <old.json> <new.json>", Summary: "对比整改前后的安全态势或狩猎 JSON 报告", Usage: diffUsage},
 			{Signature: "vendors [keyword]", Summary: "内建 RTSP 厂商清单", Usage: vendorsUsage},
 			{Signature: "cache list|show|clear|path", Summary: "查看/清理本机缓存", Usage: cacheUsage},
 			{Signature: "update [--check]", Summary: "检查并升级到最新版本", Usage: updateUsage},
@@ -435,12 +447,15 @@ func printFooter() {
 func topicUsage(topic string) (string, bool) {
 	usage, ok := map[string]string{
 		"scan":     scanUsage,
+		"audit":    auditUsage,
 		"hunt":     huntUsage,
 		"install":  installUsage,
 		"discover": discoverUsage,
 		"onvif":    onvifUsage,
 		"rtsp":     rtspUsage,
+		"crack":    crackUsage,
 		"vendors":  vendorsUsage,
+		"diff":     diffUsage,
 		"cache":    cacheUsage,
 		"update":   updateUsage,
 		"man":      manUsage,
@@ -453,7 +468,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "hunt", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "audit", "hunt", "discover", "onvif", "rtsp", "crack", "diff", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

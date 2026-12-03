@@ -12,7 +12,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
 )
 
@@ -21,19 +20,37 @@ func utcNow() string {
 	return time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
 }
 
-// LoadTarget 读取目标缓存；文件不存在或损坏时返回 nil。
+// LoadTarget 读取目标缓存；文件不存在、未解密或损坏时返回 nil。
 // 损坏的缓存静默忽略：缓存只是加速手段，不该阻断扫描。
 func LoadTarget(host string) *model.CacheDocument {
-	path := CachePath(host)
-
-	raw, err := os.ReadFile(path)
+	document, err := LoadTargetDetailed(host)
 	if err != nil {
 		return nil
 	}
 
+	return document
+}
+
+// LoadTargetDetailed 读取目标缓存并返回明确错误（区分文件不存在、缺少密钥与格式损坏）。
+func LoadTargetDetailed(host string) (*model.CacheDocument, error) {
+	path := CachePath(host)
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+
+	if IsEncryptedPayload(raw) {
+		decrypted, decErr := DecryptCachePayload(raw, VaultPassphrase())
+		if decErr != nil {
+			return nil, decErr
+		}
+		raw = decrypted
+	}
+
 	var document model.CacheDocument
 	if err := yaml.Unmarshal(raw, &document); err != nil {
-		return nil
+		return nil, err
 	}
 
 	if document.Target.Host == "" {
@@ -44,11 +61,11 @@ func LoadTarget(host string) *model.CacheDocument {
 	}
 	document.Target.LastSeen = utcNow()
 
-	return &document
+	return &document, nil
 }
 
 // SaveTarget 以「写临时文件再 rename」的方式落盘，保证读到的是
-// 完整文档。rename 在同一文件系统内是原子的，这是 POSIX 的既有语义。
+// 完整文档；当设置了 PWNCAMERA_VAULT_KEY 时自动以 AES-256-GCM 加密写入。
 func SaveTarget(host string, document *model.CacheDocument) error {
 	if document == nil {
 		document = &model.CacheDocument{}
@@ -63,38 +80,20 @@ func SaveTarget(host string, document *model.CacheDocument) error {
 	document.Target.LastSeen = utcNow()
 
 	path := CachePath(host)
-	if err := os.MkdirAll(filepath.Dir(path), constants.DIR_PERMISSION); err != nil {
-		return err
-	}
-
 	encoded, err := yaml.Marshal(document)
 	if err != nil {
 		return err
 	}
 
-	temporary, err := os.CreateTemp(filepath.Dir(path), ".cache-*.yaml")
-	if err != nil {
-		return err
+	if passphrase := VaultPassphrase(); passphrase != "" {
+		sealed, encErr := EncryptCachePayload(encoded, passphrase)
+		if encErr != nil {
+			return encErr
+		}
+		encoded = sealed
 	}
 
-	temporaryPath := temporary.Name()
-	defer func() { _ = os.Remove(temporaryPath) }()
-
-	if _, err := temporary.Write(encoded); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-
-	if err := temporary.Chmod(constants.FILE_PERMISSION); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-
-	return os.Rename(temporaryPath, path)
+	return writeFileAtomically(path, encoded)
 }
 
 // CountEntries 统计缓存文件数，供 `pwncamera cache clear` 展示。
