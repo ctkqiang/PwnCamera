@@ -299,8 +299,9 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 ### 局域网狩猎（hunt）
 
-- 先做 TCP 探活（默认 19 个端口：HTTP/HTTPS、RTSP、WebRTC 网关与手机 App 端口），
-  再对开放端口做协议确认：ONVIF 发 SOAP、RTSP 发 OPTIONS、HTTP(S) 拉面板与已知端点。
+- 先做 TCP 探活（默认 21 个端口：HTTP/HTTPS、RTSP、WebRTC 网关、手机 App 以及雄迈 `34567` / 大华 `37777` 私有端口），
+  再对开放端口做协议确认：ONVIF 发 SOAP、RTSP 发 OPTIONS、雄迈/大华发只读二进制协议探针、HTTP(S) 拉面板与已知端点。
+- 支持通过 `--mdns` / `--ssdp`（或 `discover --all-protocols`）补充 mDNS（`_rtsp._tcp` / `_axis-video._tcp`）与 UPnP SSDP 发现，覆盖默认关闭 ONVIF 的现代摄像头与网关。
 - HTTP 只能靠指纹：面板标题 / `Server` 头、`/video` 等 MJPEG 端点、`/shot.jpg` 抓拍、
   `/sensors.json`（IP Webcam）遥测、`/whep` 与 MediaMTX / go2rtc 的 API。每条命中都带证据；
   普通路由器面板默认不报（`--all-http` 才列出）。

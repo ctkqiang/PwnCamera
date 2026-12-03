@@ -74,6 +74,9 @@ const discoverUsage = `用法: pwncamera discover [iface|all] [选项]
   --sweep                          组播之外追加 TCP 扫描（绕过组播限制）
   --sweep-only                     跳过组播，只做 TCP 扫描
   --sweep-target <cidr|ip>         TCP 扫描目标，默认取网卡所在 /24
+  --mdns                           同时执行 mDNS / DNS-SD 摄像头发现（224.0.0.251:5353）
+  --ssdp                           同时执行 SSDP / UPnP 摄像头发现（239.255.255.250:1900）
+  --all-protocols                  同时启用 WS-Discovery + mDNS + SSDP 全部发现协议
   --no-cache                       发现结果不写入缓存
   -v, --verbose                    输出判定依据
 
@@ -306,6 +309,9 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
   --no-onvif                        跳过 ONVIF 确认
   --no-rtsp                         跳过 RTSP 确认
   --no-http                         跳过 HTTP(S) 指纹
+  --no-proprietary                  跳过雄迈（34567）/ 大华（37777）私有协议指纹
+  --mdns                            追加 mDNS / DNS-SD 摄像头发现
+  --ssdp                            追加 SSDP / UPnP 摄像头发现
   --all-http                        普通 HTTP 面板也列出来（默认只报像摄像头的）
 
 输出
