@@ -205,12 +205,20 @@ func finishOnvifSession(ctx context.Context, options *model.ScanOptions, result 
 		utilities.Heading("网卡", fmt.Sprintf("%d 块", len(interfaces)))
 
 		for _, entry := range interfaces {
-			utilities.Block([]utilities.KeyValue{
+			pairs := []utilities.KeyValue{
 				{Key: "网卡", Value: entry.Name},
 				{Key: "类型", Value: entry.Type},
 				{Key: "MAC", Value: entry.MAC},
 				{Key: "IPv4", Value: entry.IPv4},
-			}, 3)
+			}
+			if oui, ok := storage.LookupOUI(entry.MAC); ok {
+				pairs = append(pairs, utilities.KeyValue{Key: "OUI 厂商", Value: oui.Display})
+				if result.Manufacturer == "" {
+					result.Manufacturer = oui.Vendor
+					utilities.Note("通过 MAC-OUI 推断设备 OEM 厂商：%s", oui.Display)
+				}
+			}
+			utilities.Block(pairs, 3)
 		}
 	}
 

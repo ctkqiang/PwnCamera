@@ -347,9 +347,10 @@ func buildTools() map[string]tool {
 	register(tool{
 		name:        "vendors_list",
 		title:       "厂商知识库 / Vendors",
-		description: bilingual("列出内建 RTSP 厂商知识库（可按关键词过滤）。", "List built-in RTSP vendor knowledge base (optionally filtered)."),
+		description: bilingual("列出内建 RTSP 厂商知识库（可按关键词过滤），或按 MAC/OUI 前缀离线反推摄像头厂商。", "List built-in RTSP vendor knowledge base or look up camera vendor offline by MAC/OUI."),
 		schema: objectSchema(map[string]any{
 			"keyword": stringSchema(bilingual("过滤关键词，如 hik。", "Filter keyword, e.g. hik.")),
+			"mac":     stringSchema("MAC 地址或 6 位 OUI 前缀（如 AC:CC:8E:11:22:33），纯离线反推厂商。"),
 		}),
 		handler: handleVendors,
 	})

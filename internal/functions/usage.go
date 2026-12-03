@@ -155,14 +155,16 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
   $ pwncamera rtsp record 192.168.1.10 --out auto`
 
 const vendorsUsage = `用法: pwncamera vendors [keyword]
+  pwncamera vendors --mac <MAC|OUI>
 
-参数
+参数与选项
   [关键词]                         只列出名称包含该子串的厂商（大小写不敏感）
+  --mac <MAC|OUI>                  根据 MAC 地址或 6 位 OUI 前缀离线反推摄像头 OEM 厂商
 
 示例:
   $ pwncamera vendors
   $ pwncamera vendors hik
-  $ pwncamera vendors dahua`
+  $ pwncamera vendors --mac AC:CC:8E:11:22:33`
 
 const cacheUsage = `用法: pwncamera cache <action>
 

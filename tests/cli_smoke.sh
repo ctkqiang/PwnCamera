@@ -75,6 +75,8 @@ check "help 未知主题" "没有" "$BIN" help nosuch
 
 echo "数据与缓存"
 check "vendors 关键词匹配" "Hikvision" "$BIN" vendors hik
+check "vendors MAC-OUI 反推" "Axis" "$BIN" vendors --mac AC:CC:8E:11:22:33
+check "vendors 非法 MAC 拒绝" "非法的 MAC" "$BIN" vendors --mac bad-mac
 check "vendors 无匹配" "没有匹配" "$BIN" vendors zzzznotexist
 check "cache path 输出目录" "cache" "$BIN" cache path
 check "cache list 空缓存" "为空" "$BIN" cache list
