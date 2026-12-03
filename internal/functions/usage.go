@@ -283,6 +283,7 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   onvif_control       ONVIF 控制（reboot/reset/move/deface/undeface）
   rtsp_banner         读 RTSP 横幅
   rtsp_probe          探测单条 rtsp:// URL
+  rtsp_inspect        RTSP SDP 深度解析与隐藏音频轨检测（confirm=true，默认仅私网）
   rtsp_bruteforce     RTSP 凭据爆破
   rtsp_channels       通道枚举
   rtsp_snapshot       抓拍单帧
@@ -377,6 +378,21 @@ const auditUsage = `用法: pwncamera audit <目标> [选项]
   $ pwncamera audit 192.168.1.10 --json
   $ pwncamera audit --offline --vendor Hikvision --model DS-2CD2042WD --firmware V5.4.5
   $ pwncamera scan 192.168.1.10 --audit`
+
+const diffUsage = `用法: pwncamera diff <基线.json> <复测.json> [选项]
+
+对比两份 JSON 评估产物，输出整改效果：
+  audit --json   → 已修复 / 仍存在 / 新增风险
+  hunt --json    → 已收敛 / 持续暴露 / 新增暴露服务
+
+选项
+  --json                           以 JSON 输出对比结果
+  --fail-on-regression             存在新增风险或新增暴露服务时返回非零退出码
+
+示例:
+  $ pwncamera diff baseline-audit.json retest-audit.json
+  $ pwncamera diff before-hunt.json after-hunt.json --json
+  $ pwncamera diff baseline.json current.json --fail-on-regression`
 
 const helpUsage = `用法: pwncamera help [command]
 

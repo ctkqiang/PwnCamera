@@ -265,7 +265,7 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 	}
 
 	if err := applyRateLimitOptions(options, *rateSpec, *gentle, *lockoutLimit); err != nil {
-		return options, nil, "", "", false, err
+		return options, nil, "", "", false, false, err
 	}
 
 	utilities.SetVerbose(*verbose)
