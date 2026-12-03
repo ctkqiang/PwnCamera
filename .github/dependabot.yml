@@ -48,6 +48,12 @@ updates:
       prefix: "chore(deps)"
     labels:
       - "dependencies"
+    ignore:
+      # TypeScript 7 是原生重写，vue-tsc 3.x 仍依赖 TS5 的 lib/tsc.js；
+      # 在 vue-tsc 支持前锁在 5.x，否则 docs build 直接失败。
+      - dependency-name: "typescript"
+        update-types:
+          - "version-update:semver-major"
     groups:
       docs-minor-patch:
         patterns:

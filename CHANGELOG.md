@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.10.0] — RTSP SDP 深度解析与 AI 安全加固
+
+### 新增
+
+- **`pwncamera rtsp inspect`**：纯 Go 的 DESCRIBE + SDP 解析，输出编码、分辨率、
+  帧率、控制轨与方向，并检测没有视频伴随的隐藏音频轨（麦克风隐私风险）；
+  `--json` 给脚本，不依赖 ffmpeg。
+- **MCP 工具 `rtsp_inspect`**：同样的 SDP 深度解析能力，供 LLM 客户端调用。
+
+### 安全
+
+- **提示词注入加固**：SDP 里的 SessionName / Content-Base / 编码参数等字段完全由
+  设备控制，统一按 JSON 字符串字面量输出（降级为数据值），并过滤 Unicode 控制符与
+  格式符（零宽、双向覆盖）；MCP 文本输出前置「不可信数据」提示。
+- **MCP 目标范围策略**：`rtsp_inspect` 在 `confirm=true` 之外新增独立校验，默认只允许
+  回环 / 私网 / 链路本地地址，以及解析结果全部落在这些范围内的主机名；`.local` 等
+  mDNS 名通常无法解析，需用 IP 或加入 `PWNCAMERA_MCP_ALLOWED_TARGETS`（IP/CIDR/主机名）。
+  公网目标需管理员设置 `PWNCAMERA_MCP_ALLOW_PUBLIC=1`。
+
+### 修复
+
+- 修复 `main` 构建：补上 `camera_oui.yaml` 的 embed 声明、缺失的 `diffUsage` 帮助文本；
+  `rtsp` 参数解析在新增 `--json` 后返回值数量不一致。
+- 回退 TypeScript 到 `~5.7.3`：TS 7 原生版不再导出 `lib/tsc.js`，vue-tsc 3.x 无法运行；
+  Dependabot 忽略 TypeScript major，等 vue-tsc 支持后再放开。
+- README / man / 文档站补齐 `rtsp inspect` 与 MCP 工具说明，工具总数同步为 17。
+
+### 测试
+
+- SDP 解析与字段清洗（控制符/零宽/双向覆盖）、JSON 数据字面量、MCP 目标范围
+  （私网/公网/allowlist/公网开关）、`rtsp_inspect` 的 confirm + 范围双重门控；
+  CLI 与 MCP 冒烟覆盖新命令与工具。
+
 ## [0.9.0] — 局域网摄像头狩猎（hunt）
 
 ### 新增

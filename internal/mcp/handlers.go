@@ -3,6 +3,8 @@ package mcp
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -281,6 +283,125 @@ func handleRtspProbe(arguments map[string]any) (string, error) {
 	argv := []string{"probe", "--url", url}
 
 	return capture(func() error { return functions.Rtsp(argv) })
+}
+
+// handleRtspInspect 深度解析 RTSP SDP 轨道与隐藏音频流。
+//
+// 门控由两部分组成，缺一不可：
+//   - confirm=true：调用方显式确认「这次探测有授权」；
+//   - 目标范围策略：只允许回环 / 私网 / 链路本地 / .local 等本地目标，
+//     公网目标需要管理员通过环境变量放行。
+//
+// 只靠 confirm 不够：它是客户端可控的布尔值，被提示词诱导的模型可以自己传 true。
+func handleRtspInspect(arguments map[string]any) (string, error) {
+	if !boolArg(arguments, "confirm", false) {
+		return "", errors.New("rtsp_inspect 会向目标发起网络探测，必须显式传 confirm=true（仅限已授权目标）")
+	}
+
+	rawURL := stringArg(arguments, "url", "")
+	target := stringArg(arguments, "target", "")
+	if rawURL == "" && target == "" {
+		return "", errors.New("缺少 target 或 url 参数")
+	}
+	if target != "" && !isAllowedProbeTarget(target) {
+		return "", errors.New("target 不在允许的探测范围内（仅允许本地/私网受控目标）")
+	}
+	if rawURL != "" && !isAllowedProbeURL(rawURL) {
+		return "", errors.New("url 不在允许的探测范围内（仅允许本地/私网受控目标）")
+	}
+
+	argv := []string{"inspect"}
+
+	if target != "" {
+		validated, err := functions.ValidateTarget(target)
+		if err != nil {
+			return "", err
+		}
+
+		if err := validateProbeTarget(validated); err != nil {
+			return "", err
+		}
+
+		argv = append(argv, validated)
+	}
+
+	if rawURL != "" {
+		if err := validateProbeURL(rawURL); err != nil {
+			return "", err
+		}
+
+		argv = append(argv, "--url", rawURL)
+	}
+
+	argv = appendPort(argv, "-P", intArg(arguments, "port", 0, 1, 65535))
+	argv = appendCredential(argv, "-u", stringArg(arguments, "username", ""))
+	argv = appendCredential(argv, "-p", stringArg(arguments, "password", ""))
+
+	jsonOut := boolArg(arguments, "json", false)
+	if jsonOut {
+		argv = append(argv, "--json")
+	}
+
+	output, callErr := capture(func() error { return functions.Rtsp(argv) })
+
+	// JSON 输出本身已是结构化数据，不再前置安全说明（避免破坏 JSON 解析）；
+	// 文本输出前置一行固定提示，让模型先看到「不可信数据」的边界。
+	if output != "" && !jsonOut {
+		output = rtspInspectSafetyNotice + "\n" + output
+	}
+
+	return output, callErr
+}
+
+func isAllowedProbeURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	host := parsed.Hostname()
+	if host == "" {
+		return false
+	}
+	return isAllowedProbeTarget(host)
+}
+
+func isAllowedProbeTarget(target string) bool {
+	t := strings.TrimSpace(target)
+	if t == "" {
+		return false
+	}
+
+	if ip := net.ParseIP(t); ip != nil {
+		return isPrivateOrLocalIP(ip)
+	}
+
+	lower := strings.ToLower(t)
+	if lower == "localhost" || strings.HasSuffix(lower, ".local") {
+		return true
+	}
+
+	return false
+}
+
+func isPrivateOrLocalIP(ip net.IP) bool {
+	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+		return true
+	}
+
+	if v4 := ip.To4(); v4 != nil {
+		switch {
+		case v4[0] == 10:
+			return true
+		case v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31:
+			return true
+		case v4[0] == 192 && v4[1] == 168:
+			return true
+		default:
+			return false
+		}
+	}
+
+	return strings.HasPrefix(strings.ToLower(ip.String()), "fc") || strings.HasPrefix(strings.ToLower(ip.String()), "fd")
 }
 
 // handleRtspBruteforce 执行 RTSP 凭据爆破。

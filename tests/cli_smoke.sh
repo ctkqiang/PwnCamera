@@ -63,6 +63,8 @@ check "scan 负数熔断阈值" "不能为负数" "$BIN" scan 192.168.1.10 --loc
 check "onvif 缺目标" "缺少目标" "$BIN" onvif info
 check "onvif 未知动作" "未知的 ONVIF 动作" "$BIN" onvif bogus 127.0.0.1
 check "rtsp probe 缺 url" "--url" "$BIN" rtsp probe 127.0.0.1
+check "rtsp inspect 缺目标" "缺少目标" "$BIN" rtsp inspect
+check "rtsp 帮助包含 inspect" "inspect" "$BIN" rtsp --help
 check "rtsp 未知动作" "未知的 RTSP 动作" "$BIN" rtsp bogus 127.0.0.1
 check "discover 帮助包含 --sweep" "--sweep" "$BIN" discover --help
 check "discover 单轮窗口校验" "至少 1 秒" "$BIN" discover --round 0
