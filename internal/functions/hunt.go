@@ -297,6 +297,11 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		return fmt.Errorf("%s 里没有可扫描的主机", label)
 	}
 
+	hosts, err = GuardTargetHosts("hunt", "sweep", hosts, label)
+	if err != nil {
+		return err
+	}
+
 	options.onvifPorts = sweepPorts()
 
 	started := time.Now()

@@ -10,11 +10,14 @@
 package app
 
 import (
+	"fmt"
 	"os"
+	"strings"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/functions"
 	"github.com/ctkqiang/pwncamera/internal/mcp"
+	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
@@ -39,12 +42,51 @@ var commandHandlers = map[string]utilities.CommandFunction{
 }
 
 // commandName 返回用户输入的子命令名（不含参数），裸跑时为空。
-func commandName() string {
-	if len(os.Args) < 2 {
+func commandName(args []string) string {
+	if len(args) == 0 {
 		return ""
 	}
 
-	return os.Args[1]
+	return args[0]
+}
+
+// extractGuardFlags 从参数列表任意位置提取全局 --scope 与 --audit-log 开关，
+// 其余参数原样保留给对应子命令解析。
+func extractGuardFlags(args []string) (scopeSpec string, auditLog string, remaining []string, err error) {
+	remaining = make([]string, 0, len(args))
+
+	for index := 0; index < len(args); index++ {
+		arg := args[index]
+
+		switch {
+		case arg == "--scope":
+			if index+1 >= len(args) {
+				return "", "", nil, fmt.Errorf("--scope 需要指定授权范围（如 192.168.1.0/24）")
+			}
+
+			index++
+			scopeSpec = args[index]
+
+		case strings.HasPrefix(arg, "--scope="):
+			scopeSpec = strings.TrimPrefix(arg, "--scope=")
+
+		case arg == "--audit-log":
+			if index+1 >= len(args) {
+				return "", "", nil, fmt.Errorf("--audit-log 需要指定日志路径（或 auto）")
+			}
+
+			index++
+			auditLog = args[index]
+
+		case strings.HasPrefix(arg, "--audit-log="):
+			auditLog = strings.TrimPrefix(arg, "--audit-log=")
+
+		default:
+			remaining = append(remaining, arg)
+		}
+	}
+
+	return scopeSpec, auditLog, remaining, nil
 }
 
 func init() {
@@ -53,11 +95,17 @@ func init() {
 	}
 }
 
-// Run 是进程入口：初始化日志 → 处理全局开关 → 打 banner → 新版本提醒 → 分发。
+// Run 是进程入口：初始化日志 → 处理全局开关 → 加载边界与审计 → 打 banner → 新版本提醒 → 分发。
 func Run() {
 	utilities.Init(constants.LevelInfo)
 
-	command := commandName()
+	scopeSpec, auditLog, args, guardErr := extractGuardFlags(os.Args[1:])
+	if guardErr != nil {
+		utilities.Printf("执行错误: %v\n", guardErr)
+		os.Exit(1)
+	}
+
+	command := commandName(args)
 
 	// 全局 --version / -V：不打印 banner，直接给出版本（脚本友好）。
 	if command == "--version" || command == "-V" {
@@ -68,6 +116,18 @@ func Run() {
 
 		return
 	}
+
+	// 初始化授权边界与审计日志：scope clear 在配置文件损坏时仍需可用，
+	// 其余命令在边界配置非法时立即拒绝执行。
+	policy, scopeErr := storage.ResolveActiveScope(scopeSpec)
+	if scopeErr != nil && command != "scope" {
+		utilities.Printf("执行错误: %v\n", scopeErr)
+		os.Exit(1)
+	}
+
+	storage.SetActiveScope(policy)
+	storage.SetActiveAuditLogPath(storage.ResolveAuditLogPath(auditLog))
+	storage.SetAuditSource("cli")
 
 	// mcp 模式下 stdout 是 JSON-RPC 协议通道：绝不打 banner 或更新提示。
 	if command != "mcp" {
@@ -88,5 +148,5 @@ func Run() {
 	// 才会写入完整的 moov atom。信号由各子命令的 interruptContext 统一
 	// 接管（转发 + 取消 + 清理）；main 若也抢一份就会在清理前退出，
 	// 留下无法播放的 mp4。
-	utilities.ArgumentsHandler()
+	utilities.ArgumentsHandlerWithArgs(args)
 }

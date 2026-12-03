@@ -288,6 +288,7 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   rtsp_channels       通道枚举
   rtsp_snapshot       抓拍单帧
   vendors_list        厂商知识库
+  scope_status        授权边界与审计日志状态 / 目标预检
   cache_manage        缓存查看/清理
   update_check        检查新版本
 
@@ -295,6 +296,8 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   默认                             启动信息 + 每次请求（method / id / 工具名）+ 耗时、输出大小与错误
   -v, --verbose                    追加报文原文、应答原文与工具输出预览
   PWNCAMERA_MCP_VERBOSE=1          同上（环境变量，适合写进客户端配置）
+  --scope <规则>                   限定允许访问的目标范围（也可用 PWNCAMERA_SCOPE 或 scope.yaml）
+  --audit-log <文件|auto>          将每次工具调用与越界拦截写入 JSONL（也可用 PWNCAMERA_AUDIT_LOG）
   所有日志只写 stderr，stdout 只走 JSON-RPC 报文
 
 安全 / Safety:

@@ -3,8 +3,11 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ctkqiang/pwncamera/internal/storage"
 )
 
 // runSession 把若干请求喂给服务端并解析全部应答。

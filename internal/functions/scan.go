@@ -50,7 +50,41 @@ func Scan(arguments []string) error {
 		return nil
 	}
 
-	return runScan(options)
+	action := scanAuditAction(options)
+	destructive := isScanDestructive(options)
+
+	if guardErr := GuardTarget("scan", action, options.Target, destructive); guardErr != nil {
+		return guardErr
+	}
+
+	started := time.Now()
+	runErr := runScan(options)
+	RecordCommandAudit("scan", action, options.Target, destructive, started, runErr, "")
+
+	return runErr
+}
+
+func scanAuditAction(options *model.ScanOptions) string {
+	switch {
+	case options.Reboot:
+		return "reboot"
+	case options.Reset:
+		return "reset"
+	case options.Deface != "":
+		return "deface"
+	case options.Undeface:
+		return "undeface"
+	case options.Shell:
+		return "shell"
+	case len(options.Move) > 0:
+		return "move"
+	default:
+		return "assess"
+	}
+}
+
+func isScanDestructive(options *model.ScanOptions) bool {
+	return options.Reboot || options.Reset || options.Deface != "" || options.Undeface
 }
 
 // parseScanOptions 解析并校验 scan 的参数。

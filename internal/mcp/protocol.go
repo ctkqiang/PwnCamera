@@ -21,6 +21,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
@@ -62,10 +64,14 @@ type responseError struct {
 	Data    any    `json:"data,omitempty"`
 }
 
-// Options 控制 MCP 服务端的日志详细程度。
+// Options 控制 MCP 服务端的日志与护栏选项。
 type Options struct {
 	// Verbose 输出逐条报文原文与工具输出预览（对应 -v / --verbose）。
 	Verbose bool
+	// Scope 可选覆盖授权边界表达式（测试与嵌入式调用使用）。
+	Scope string
+	// AuditLog 可选覆盖 JSONL 审计日志路径。
+	AuditLog string
 }
 
 // requestMeta 记录当前报文，供响应日志复用（服务端顺序处理，用字段足够）。
@@ -112,6 +118,27 @@ func ServeWithOptions(input io.Reader, output io.Writer, logger io.Writer, optio
 	// MCP 没有终端：禁止读 stdin 的交互提示，也禁止任何「自动确认」残留。
 	utilities.SetInteractive(false)
 	utilities.SetAutoConfirm(false)
+
+	previousSource := storage.AuditSource()
+	storage.SetAuditSource("mcp")
+	defer storage.SetAuditSource(previousSource)
+
+	if strings.TrimSpace(options.Scope) != "" {
+		policy, err := storage.ParseScopeSpec(options.Scope, "MCP 选项")
+		if err != nil {
+			return err
+		}
+
+		previousScope := storage.ActiveScope()
+		storage.SetActiveScope(policy)
+		defer storage.SetActiveScope(previousScope)
+	}
+
+	if strings.TrimSpace(options.AuditLog) != "" {
+		previousAudit := storage.ActiveAuditLogPath()
+		storage.SetActiveAuditLogPath(storage.ResolveAuditLogPath(options.AuditLog))
+		defer storage.SetActiveAuditLogPath(previousAudit)
+	}
 
 	instance := &server{
 		input:   bufio.NewReaderSize(input, 1<<20),
@@ -328,8 +355,11 @@ func (s *server) handleToolCall(incoming request) error {
 
 	s.current.tool = params.Name
 
+	toolStarted := time.Now()
 	text, callErr := definition.handler(params.Arguments)
 	isError := callErr != nil
+
+	s.recordToolAudit(params.Name, params.Arguments, toolStarted, callErr)
 
 	if callErr != nil {
 		if text != "" {
@@ -564,4 +594,51 @@ func toJSON(value any) string {
 	}
 
 	return string(encoded)
+}
+
+// recordToolAudit 将单次 MCP 工具调用写入 JSONL 审计日志（启用审计时生效）。
+func (s *server) recordToolAudit(toolName string, arguments map[string]any, started time.Time, callErr error) {
+	if storage.ActiveAuditLogPath() == "" {
+		return
+	}
+
+	action := stringArg(arguments, "action", "")
+	target := stringArg(arguments, "target", "")
+	if target == "" {
+		target = stringArg(arguments, "sweep_target", "")
+	}
+	if target == "" {
+		target = stringArg(arguments, "url", "")
+	}
+
+	destructive := false
+	if toolName == "onvif_control" && destructiveOnvifActions[strings.ToLower(action)] {
+		destructive = true
+	}
+	if toolName == "cache_manage" && strings.EqualFold(action, "clear") {
+		destructive = true
+	}
+
+	status := "success"
+	detail := ""
+	if callErr != nil {
+		if errors.Is(callErr, storage.ErrOutOfScope) {
+			status = "blocked"
+		} else {
+			status = "failed"
+		}
+
+		detail = truncateLog(callErr.Error(), 300)
+	}
+
+	_ = storage.RecordAudit(model.AuditEntry{
+		Source:      "mcp",
+		Command:     toolName,
+		Action:      action,
+		Target:      target,
+		Status:      status,
+		Destructive: destructive,
+		DurationMs:  time.Since(started).Milliseconds(),
+		Detail:      detail,
+	})
 }

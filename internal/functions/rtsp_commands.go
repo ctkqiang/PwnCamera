@@ -73,6 +73,20 @@ func Rtsp(arguments []string) error {
 
 	options.Target = target
 
+	if guardErr := GuardTarget("rtsp", action, target, false); guardErr != nil {
+		return guardErr
+	}
+
+	started := time.Now()
+	runErr := runRtspAction(action, options, url, output)
+	RecordCommandAudit("rtsp", action, target, false, started, runErr, "")
+
+	return runErr
+}
+
+func runRtspAction(action string, options *model.ScanOptions, url string, output string) error {
+	target := options.Target
+
 	ctx, stop := interruptContext()
 	defer stop()
 

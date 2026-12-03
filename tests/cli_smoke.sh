@@ -117,6 +117,16 @@ check "audit 高版本不误报" "未检测到明显的配置缺陷" "$BIN" audi
 check "scan 帮助包含 --audit" "--audit" "$BIN" scan --help
 check "man audit 输出手册" "置信度约定" "$BIN" man audit
 
+echo "授权边界与审计日志"
+check "scope 帮助" "授权边界" "$BIN" scope --help
+check "scope 默认未启用" "未启用" "$BIN" scope show
+check "scope set 写入规则" "已保存授权边界" "$BIN" scope set "192.168.1.0/24,!192.168.1.1" --note "冒烟测试"
+check "scope check 放行" "允许访问" "$BIN" scope check 192.168.1.20
+check "scope check 拦截排除" "超出授权范围" "$BIN" scope check 192.168.1.1
+check "scan 越界拦截并记审计" "超出授权范围" "$BIN" scan 10.0.0.99 --audit-log auto
+check "scope log 读取审计记录" "越界拦截" "$BIN" scope log --limit 5
+check "man scope 输出手册" "授权边界" "$BIN" man scope
+
 echo
 if [ "$failures" -eq 0 ]; then
   printf '\033[32m全部通过\033[0m\n'
