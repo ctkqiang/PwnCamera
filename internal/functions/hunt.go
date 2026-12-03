@@ -285,6 +285,11 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		return fmt.Errorf("%s 里没有可扫描的主机", label)
 	}
 
+	hosts, err = GuardTargetHosts("hunt", "sweep", hosts, label)
+	if err != nil {
+		return err
+	}
+
 	options.onvifPorts = sweepPorts()
 
 	started := time.Now()
@@ -322,7 +327,11 @@ func runHunt(ctx context.Context, options huntOptions) error {
 
 	services := probeHuntServices(ctx, openPorts, options)
 
-	return reportHuntServices(services, len(hosts), openPorts, time.Since(started), label, options)
+	reportErr := reportHuntServices(services, len(hosts), openPorts, time.Since(started), label, options)
+	RecordCommandAudit("hunt", "sweep", label, false, started, reportErr,
+		fmt.Sprintf("扫描 %d 台主机，命中 %d 个服务", len(hosts), len(services)))
+
+	return reportErr
 }
 
 // huntHosts 把目标解析成主机列表与可读标签。

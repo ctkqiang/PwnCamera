@@ -3,8 +3,11 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/ctkqiang/pwncamera/internal/storage"
 )
 
 // runSession 把若干请求喂给服务端并解析全部应答。
@@ -348,5 +351,80 @@ func TestLogsNeverReachStdout(t *testing.T) {
 	var payload map[string]any
 	if err := json.Unmarshal(output.Bytes(), &payload); err != nil {
 		t.Fatalf("stdout 不是合法 JSON: %v\n%s", err, output.String())
+	}
+}
+
+// TestScopeGuardAndAuditLogInMCP 验证 MCP 模式下的授权边界拦截与 JSONL 审计留痕。
+func TestScopeGuardAndAuditLogInMCP(t *testing.T) {
+	auditFile := filepath.Join(t.TempDir(), "mcp-audit.jsonl")
+
+	requests := []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name":      "scope_status",
+			"arguments": map[string]any{"target": "192.168.1.20"},
+		}),
+		requestLine(2, "tools/call", map[string]any{
+			"name":      "scan_target",
+			"arguments": map[string]any{"target": "10.0.0.99"},
+		}),
+		requestLine(3, "tools/call", map[string]any{
+			"name": "onvif_control",
+			"arguments": map[string]any{
+				"target":  "10.0.0.99",
+				"action":  "reboot",
+				"confirm": true,
+			},
+		}),
+	}
+
+	responses, _ := runSessionWithOptions(t, requests, Options{
+		Scope:    "192.168.1.0/24,!192.168.1.1",
+		AuditLog: auditFile,
+	})
+
+	if len(responses) != 3 {
+		t.Fatalf("应收到 3 条应答，实际 %d", len(responses))
+	}
+
+	// 1. 范围内的 scope_status 预检通过。
+	statusRes := resultOf(t, responses[0])
+	if isError, _ := statusRes["isError"].(bool); isError {
+		t.Fatalf("授权范围内目标预检不应失败: %#v", statusRes)
+	}
+
+	// 2. 越界 scan_target 被硬拦截。
+	scanRes := resultOf(t, responses[1])
+	if isError, _ := scanRes["isError"].(bool); !isError {
+		t.Fatalf("越界 scan_target 必须被拦截: %#v", scanRes)
+	}
+	scanText := scanRes["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(scanText, "超出授权范围") {
+		t.Errorf("越界提示应说明超出授权范围: %s", scanText)
+	}
+
+	// 3. 即使传了 confirm=true，越界的 onvif_control 也必须被边界拦截。
+	ctrlRes := resultOf(t, responses[2])
+	if isError, _ := ctrlRes["isError"].(bool); !isError {
+		t.Fatalf("越界 onvif_control 必须被拦截: %#v", ctrlRes)
+	}
+
+	// 4. 校验 JSONL 审计日志完整记录了 3 条 MCP 调用。
+	entries, err := storage.ReadAuditEntries(auditFile, 0)
+	if err != nil {
+		t.Fatalf("读取 MCP 审计日志失败: %v", err)
+	}
+
+	if len(entries) != 3 {
+		t.Fatalf("应写入 3 条 MCP 审计记录，实际 %d: %+v", len(entries), entries)
+	}
+
+	if entries[0].Source != "mcp" || entries[0].Status != "success" || entries[0].Command != "scope_status" {
+		t.Errorf("第 1 条审计异常: %+v", entries[0])
+	}
+	if entries[1].Status != "blocked" || entries[1].Command != "scan_target" || entries[1].Target != "10.0.0.99" {
+		t.Errorf("第 2 条审计异常: %+v", entries[1])
+	}
+	if entries[2].Status != "blocked" || !entries[2].Destructive || entries[2].Action != "reboot" {
+		t.Errorf("第 3 条审计异常: %+v", entries[2])
 	}
 }

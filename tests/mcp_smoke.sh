@@ -76,7 +76,7 @@ for line in sys.stdin:
         check("工具含 Schema", all("inputSchema" in t for t in tools))
         names = {t["name"] for t in tools}
         for expected in ("discover_devices", "scan_target", "onvif_query",
-                         "rtsp_channels", "rtsp_snapshot", "cache_manage"):
+                         "rtsp_channels", "rtsp_snapshot", "scope_status", "cache_manage"):
             check("包含工具 " + expected, expected in names)
     elif ident == 3:
         text = payload["result"]["content"][0]["text"]

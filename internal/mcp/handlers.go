@@ -306,3 +306,13 @@ func handleCache(arguments map[string]any) (string, error) {
 		return "", fmt.Errorf("未知的 cache action: %s（list/show/clear/path）", action)
 	}
 }
+
+// handleScopeStatus 展示当前授权边界或预检指定目标。
+func handleScopeStatus(arguments map[string]any) (string, error) {
+	target := stringArg(arguments, "target", "")
+	if target == "" {
+		return capture(func() error { return functions.Scope([]string{"show"}) })
+	}
+
+	return capture(func() error { return functions.Scope([]string{"check", target}) })
+}

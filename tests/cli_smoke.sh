@@ -81,6 +81,16 @@ check "cache list 空缓存" "为空" "$BIN" cache list
 check "cache show 不存在" "读取缓存失败" "$BIN" cache show 10.0.0.1
 check "cache clear 空缓存" "没有缓存条目" "$BIN" cache clear
 
+echo "授权边界与审计日志"
+check "scope 帮助" "授权边界" "$BIN" scope --help
+check "scope 默认未启用" "未启用" "$BIN" scope show
+check "scope set 写入规则" "已保存授权边界" "$BIN" scope set "192.168.1.0/24,!192.168.1.1" --note "冒烟测试"
+check "scope check 放行" "允许访问" "$BIN" scope check 192.168.1.20
+check "scope check 拦截排除" "超出授权范围" "$BIN" scope check 192.168.1.1
+check "scan 越界拦截并记审计" "超出授权范围" "$BIN" scan 10.0.0.99 --audit-log auto
+check "scope log 读取审计记录" "越界拦截" "$BIN" scope log --limit 5
+check "man scope 输出手册" "授权边界" "$BIN" man scope
+
 echo
 if [ "$failures" -eq 0 ]; then
   printf '\033[32m全部通过\033[0m\n'

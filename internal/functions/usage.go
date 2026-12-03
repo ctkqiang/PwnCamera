@@ -53,6 +53,8 @@ RTSP
   --no-cache                       不读不写缓存
   --fresh                          忽略缓存但写入新结果
   -srt, --skip-reachability        跳过可达性检查
+  --scope <规则>                   授权边界白名单（全局开关，支持 CIDR/IP/!排除）
+  --audit-log <文件|auto>          追加写入 JSONL 审计日志（全局开关）
   -h, --help                       显示本帮助
 
 示例:
@@ -216,7 +218,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / onvif / rtsp / discover / cache / install / mcp
+  scan / onvif / rtsp / discover / hunt / scope / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -271,6 +273,7 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   rtsp_channels       通道枚举
   rtsp_snapshot       抓拍单帧
   vendors_list        厂商知识库
+  scope_status        授权边界与审计日志状态 / 目标预检
   cache_manage        缓存查看/清理
   update_check        检查新版本
 
@@ -278,6 +281,8 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   默认                             启动信息 + 每次请求（method / id / 工具名）+ 耗时、输出大小与错误
   -v, --verbose                    追加报文原文、应答原文与工具输出预览
   PWNCAMERA_MCP_VERBOSE=1          同上（环境变量，适合写进客户端配置）
+  --scope <规则>                   限定允许访问的目标范围（也可用 PWNCAMERA_SCOPE 或 scope.yaml）
+  --audit-log <文件|auto>          将每次工具调用与越界拦截写入 JSONL（也可用 PWNCAMERA_AUDIT_LOG）
   所有日志只写 stderr，stdout 只走 JSON-RPC 报文
 
 安全 / Safety:
@@ -327,13 +332,37 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
+const scopeUsage = `用法: pwncamera scope <动作> [参数]
+
+动作
+  show                             查看当前生效的授权边界与审计日志状态
+  set <规则> [--note <备注>]       保存授权边界到 ~/.pwncamera/scope.yaml
+  check <目标|CIDR>                校验目标或网段是否在当前授权范围内
+  clear                            清空本地保存的授权边界配置（需确认）
+  log [--file <路径>] [--limit N]  查看最近的 JSONL 审计日志记录
+
+全局护栏开关（任意子命令通用）
+  --scope <规则>                   临时指定本次运行的授权边界（覆盖环境变量与配置文件）
+  --audit-log <路径|auto>          追加写入 JSONL 审计日志（auto 写入 ~/.pwncamera/audit.jsonl）
+
+规则语法
+  逗号分隔的 IP / CIDR / 主机名 / *.后缀，以 ! 开头表示排除（排除始终优先）。
+  优先级：命令行 --scope > 环境变量 PWNCAMERA_SCOPE > ~/.pwncamera/scope.yaml。
+
+示例:
+  $ pwncamera scope set 192.168.1.0/24,!192.168.1.1 --note "一楼监控评估"
+  $ pwncamera scope show
+  $ pwncamera scope check 192.168.1.20
+  $ pwncamera scan 192.168.1.20 --audit-log auto
+  $ pwncamera scope log --limit 20`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / discover / onvif / rtsp / vendors / cache / update / man
+  scan / hunt / discover / onvif / rtsp / scope / vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help

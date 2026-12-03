@@ -70,18 +70,31 @@ func Discover(arguments []string) error {
 		cancel()
 	}()
 
+	started := time.Now()
+	targetLabel := options.SweepTarget
+	if targetLabel == "" {
+		targetLabel = options.Interface
+	}
+	if targetLabel == "" {
+		targetLabel = "default"
+	}
+
 	if runError := runDiscovery(ctx, options); runError != nil {
 		if ctx.Err() != nil {
+			RecordCommandAudit("discover", "discover", targetLabel, false, started, utilities.ErrInterrupted, "")
 			return utilities.ErrInterrupted
 		}
 
+		RecordCommandAudit("discover", "discover", targetLabel, false, started, runError, "")
 		return runError
 	}
 
 	if ctx.Err() != nil {
+		RecordCommandAudit("discover", "discover", targetLabel, false, started, utilities.ErrInterrupted, "")
 		return utilities.ErrInterrupted
 	}
 
+	RecordCommandAudit("discover", "discover", targetLabel, false, started, nil, "")
 	return nil
 }
 
@@ -283,6 +296,11 @@ func runMulticastRounds(
 			}
 
 			for _, device := range devices {
+				if policy := storage.ActiveScope(); policy != nil && policy.CheckHost(device.Host) != nil {
+					utilities.Note("授权边界已忽略越界组播设备: %s:%d", device.Host, device.Port)
+					continue
+				}
+
 				key := fmt.Sprintf("%s|%d", device.Host, device.Port)
 				if seen[key] {
 					continue

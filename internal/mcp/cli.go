@@ -6,24 +6,34 @@ import (
 	"strings"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
+	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
 const cliUsage = `用法 / Usage:
   pwncamera mcp                 以 MCP 服务端运行（stdio，JSON-RPC 2.0）
   pwncamera mcp -v              同时输出逐条报文与工具输出预览（stderr）
+  pwncamera mcp --scope <规则>  启用授权边界护栏（仅允许访问指定 IP/CIDR）
+  pwncamera mcp --audit-log <文件|auto>  开启 JSONL 审计日志
   pwncamera mcp --help          显示本帮助
 
-日志 / Logging:
+日志与护栏 / Logging & Guardrails:
   默认    启动信息 + 每次请求（method / id / 工具名）+ 耗时与输出大小 + 错误
   详细    -v / --verbose，或 PWNCAMERA_MCP_VERBOSE=1
           额外输出报文原文、应答原文与工具输出预览
+  边界    --scope <规则>、PWNCAMERA_SCOPE 或 ~/.pwncamera/scope.yaml
+          任何越界目标在发起网络请求前都会被硬拦截
+  审计    --audit-log <路径|auto> 或 PWNCAMERA_AUDIT_LOG
+          将每次 MCP 工具调用与越界拦截追加写入 JSONL 文件
   所有日志只写 stderr；stdout 只走 JSON-RPC 报文，不会被日志污染
 
 客户端配置示例 / Client config (Claude Desktop / Cursor):
   {
     "mcpServers": {
-      "pwncamera": { "command": "pwncamera", "args": ["mcp"] }
+      "pwncamera": {
+        "command": "pwncamera",
+        "args": ["mcp", "--scope", "192.168.1.0/24", "--audit-log", "auto"]
+      }
     }
   }
 
@@ -32,25 +42,58 @@ const cliUsage = `用法 / Usage:
   - 仅对已授权目标使用；reboot/reset/deface/undeface 需要 confirm=true；
   - 工具列表：discover_devices、hunt_lan、scan_target、onvif_query、onvif_control、
     rtsp_banner、rtsp_probe、rtsp_bruteforce、rtsp_channels、rtsp_snapshot、
-    vendors_list、cache_manage、update_check、pwncamera_version、pwncamera_help。
-  - English: starts an MCP stdio server exposing pwncamera tools; authorized
-    targets only; destructive tools require confirm=true. Logs go to stderr;
-    add -v (or PWNCAMERA_MCP_VERBOSE=1) for per-message traces and tool output previews.`
+    scope_status、vendors_list、cache_manage、update_check、pwncamera_version、pwncamera_help。`
 
 // Run 是 `pwncamera mcp` 子命令的实现：启动 stdio MCP 服务端。
 func Run(arguments []string) error {
 	verbose := verboseFromEnvironment()
+	scopeSpec := ""
+	auditLog := ""
 
-	for _, argument := range arguments {
-		switch argument {
-		case "-h", "--help":
+	for index := 0; index < len(arguments); index++ {
+		argument := arguments[index]
+
+		switch {
+		case argument == "-h" || argument == "--help":
 			utilities.Println(cliUsage)
 			return nil
-		case "-v", "--verbose":
+		case argument == "-v" || argument == "--verbose":
 			verbose = true
+		case argument == "--scope":
+			if index+1 >= len(arguments) {
+				return fmt.Errorf("--scope 需要指定授权范围（如 192.168.1.0/24）")
+			}
+
+			index++
+			scopeSpec = arguments[index]
+		case strings.HasPrefix(argument, "--scope="):
+			scopeSpec = strings.TrimPrefix(argument, "--scope=")
+		case argument == "--audit-log":
+			if index+1 >= len(arguments) {
+				return fmt.Errorf("--audit-log 需要指定日志路径（或 auto）")
+			}
+
+			index++
+			auditLog = arguments[index]
+		case strings.HasPrefix(argument, "--audit-log="):
+			auditLog = strings.TrimPrefix(argument, "--audit-log=")
 		default:
 			return fmt.Errorf("未知参数: %s（MCP 服务端通过 stdio 通信；用 --help 看配置示例）", argument)
 		}
+	}
+
+	// 兼容独立二进制 cmd/mcp（未经过 app.Run 初始化）：此处补齐边界与审计配置。
+	if scopeSpec != "" || storage.ActiveScope() == nil {
+		policy, err := storage.ResolveActiveScope(scopeSpec)
+		if err != nil {
+			return err
+		}
+
+		storage.SetActiveScope(policy)
+	}
+
+	if auditLog != "" || storage.ActiveAuditLogPath() == "" {
+		storage.SetActiveAuditLogPath(storage.ResolveAuditLogPath(auditLog))
 	}
 
 	// 启动信息是排障的第一落点：版本、工具规模、协议版本、pid 一次说清。
@@ -60,11 +103,23 @@ func Run(arguments []string) error {
 		logMode = "详细（含报文原文与工具输出预览）"
 	}
 
+	scopeSummary := "未启用（可通过 --scope / PWNCAMERA_SCOPE / scope.yaml 限制目标范围）"
+	if policy := storage.ActiveScope(); policy != nil {
+		scopeSummary = fmt.Sprintf("%s（来源：%s）", policy.Summary(), policy.Source)
+	}
+
+	auditSummary := "未启用"
+	if path := storage.ActiveAuditLogPath(); path != "" {
+		auditSummary = path
+	}
+
 	fmt.Fprintf(os.Stderr, "[mcp] pwncamera %s MCP 服务已启动（stdio / JSON-RPC 2.0）\n",
 		constants.EffectiveVersion())
 	fmt.Fprintf(os.Stderr, "[mcp] 工具 %d 个 · 协议 %s · pid %d\n",
 		len(registeredToolNames()), strings.Join(supportedProtocolVersions, " / "), os.Getpid())
 	fmt.Fprintf(os.Stderr, "[mcp] 日志: %s\n", logMode)
+	fmt.Fprintf(os.Stderr, "[mcp] 授权边界: %s\n", scopeSummary)
+	fmt.Fprintf(os.Stderr, "[mcp] 审计日志: %s\n", auditSummary)
 	fmt.Fprintf(os.Stderr, "[mcp] 仅限已授权目标；危险动作需 confirm=true\n")
 
 	if !verbose {

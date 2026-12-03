@@ -111,6 +111,11 @@ func sweepNetwork(
 		return fmt.Errorf("%s 里没有可扫描的主机", networkLabel)
 	}
 
+	hosts, err = GuardTargetHosts("discover", "sweep", hosts, networkLabel)
+	if err != nil {
+		return err
+	}
+
 	ports := sweepPorts()
 
 	utilities.Heading("TCP 扫描", networkLabel)

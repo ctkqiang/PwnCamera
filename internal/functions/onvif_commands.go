@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/model"
 	"github.com/ctkqiang/pwncamera/internal/network/onvif"
@@ -60,8 +61,20 @@ func Onvif(arguments []string) error {
 
 	options.Target = target
 
-	// 动作特有的位置参数（deface 的消息、move 的 方向,秒）在目标之后。
-	extra := positional[1:]
+	destructive := action == "reboot" || action == "reset" || action == "deface" || action == "undeface"
+	if guardErr := GuardTarget("onvif", action, target, destructive); guardErr != nil {
+		return guardErr
+	}
+
+	started := time.Now()
+	runErr := runOnvifAction(action, options, positional[1:])
+	RecordCommandAudit("onvif", action, target, destructive, started, runErr, "")
+
+	return runErr
+}
+
+func runOnvifAction(action string, options *model.ScanOptions, extra []string) error {
+	target := options.Target
 
 	ctx, stop := interruptContext()
 	defer stop()

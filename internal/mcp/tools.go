@@ -344,6 +344,16 @@ func buildTools() map[string]tool {
 	})
 
 	register(tool{
+		name:        "scope_status",
+		title:       "授权边界与审计状态",
+		description: "查看当前生效的授权边界（白名单/排除规则）与审计日志状态。\n传入 target 参数可在发起扫描前预检目标是否在授权范围内。",
+		schema: objectSchema(map[string]any{
+			"target": stringSchema("待校验的目标 IP、主机名或 CIDR；留空时展示当前边界配置。"),
+		}),
+		handler: handleScopeStatus,
+	})
+
+	register(tool{
 		name:        "update_check",
 		title:       "检查更新 / Update check",
 		description: bilingual("检查是否有新版本（只读，不下载）。", "Check whether a newer release exists (read-only)."),

@@ -212,13 +212,19 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 | 命令 | 说明 |
 | --- | --- |
+| `scope show\|set\|check\|clear\|log` | 管理授权边界白名单与查看 JSONL 审计日志 |
 | `vendors [关键词]` | 内建 RTSP 厂商清单（466 家） |
 | `cache list\|show\|clear\|path` | 查看/清理 `~/.pwncamera` 缓存 |
 | `update [--check]` | 下载对应平台发布包并原地升级 |
 | `mcp` | 以 MCP 服务端运行（stdio，JSON-RPC 2.0），供 LLM 客户端接入 |
-| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `cache` / `install` / `mcp`） |
+| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `hunt` / `scope` / `cache` / `install` / `mcp`） |
 | `version` | 版本、平台与数据目录 |
 | `help [命令]` | 总览或单命令用法 |
+
+全局护栏开关（任意子命令与 `mcp` 通用）：
+
+- `--scope <规则>`（或 `PWNCAMERA_SCOPE` / `~/.pwncamera/scope.yaml`）：限定允许访问的 IP / CIDR / 主机名（`!` 前缀排除），越界目标在发起网络请求前硬拦截；
+- `--audit-log <路径|auto>`（或 `PWNCAMERA_AUDIT_LOG`）：将每次目标访问、越界拦截与破坏性动作追加写入 JSONL 审计日志（不记录明文口令）。
 
 ### scan 主要开关
 
@@ -478,7 +484,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | `rtsp_banner` / `rtsp_probe` | 读横幅 / 探测单条 URL |
 | `rtsp_bruteforce` / `rtsp_channels` | 凭据爆破 / 通道枚举 |
 | `rtsp_snapshot` | 抓拍单帧（需要 ffmpeg） |
-| `vendors_list` / `cache_manage` / `update_check` | 厂商库 / 缓存 / 检查更新 |
+| `vendors_list` / `scope_status` / `cache_manage` / `update_check` | 厂商库 / 授权边界与审计状态 / 缓存 / 检查更新 |
 
 约定：
 

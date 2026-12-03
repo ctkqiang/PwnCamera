@@ -103,6 +103,7 @@ var helpGroups = []helpGroup{
 	{
 		Title: "数据与维护",
 		Commands: []helpCommand{
+			{Signature: "scope show|set|check|clear|log", Summary: "管理授权边界白名单与查看审计日志", Usage: scopeUsage},
 			{Signature: "vendors [keyword]", Summary: "内建 RTSP 厂商清单", Usage: vendorsUsage},
 			{Signature: "cache list|show|clear|path", Summary: "查看/清理本机缓存", Usage: cacheUsage},
 			{Signature: "update [--check]", Summary: "检查并升级到最新版本", Usage: updateUsage},
@@ -440,6 +441,7 @@ func topicUsage(topic string) (string, bool) {
 		"discover": discoverUsage,
 		"onvif":    onvifUsage,
 		"rtsp":     rtspUsage,
+		"scope":    scopeUsage,
 		"vendors":  vendorsUsage,
 		"cache":    cacheUsage,
 		"update":   updateUsage,
@@ -453,7 +455,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "hunt", "discover", "onvif", "rtsp", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "hunt", "discover", "onvif", "rtsp", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics
