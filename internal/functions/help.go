@@ -104,6 +104,7 @@ var helpGroups = []helpGroup{
 	{
 		Title: "数据与维护",
 		Commands: []helpCommand{
+			{Signature: "diff <old.json> <new.json>", Summary: "对比整改前后的安全态势或狩猎 JSON 报告", Usage: diffUsage},
 			{Signature: "vendors [keyword]", Summary: "内建 RTSP 厂商清单", Usage: vendorsUsage},
 			{Signature: "cache list|show|clear|path", Summary: "查看/清理本机缓存", Usage: cacheUsage},
 			{Signature: "update [--check]", Summary: "检查并升级到最新版本", Usage: updateUsage},
@@ -443,6 +444,7 @@ func topicUsage(topic string) (string, bool) {
 		"onvif":    onvifUsage,
 		"rtsp":     rtspUsage,
 		"vendors":  vendorsUsage,
+		"diff":     diffUsage,
 		"cache":    cacheUsage,
 		"update":   updateUsage,
 		"man":      manUsage,

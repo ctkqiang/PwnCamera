@@ -84,6 +84,9 @@ check "cache lock 缺密钥提示" "PWNCAMERA_VAULT_KEY" "$BIN" cache lock
 check "cache list 空缓存" "为空" "$BIN" cache list
 check "cache show 不存在" "读取缓存失败" "$BIN" cache show 10.0.0.1
 check "cache clear 空缓存" "没有缓存条目" "$BIN" cache clear
+check "diff 帮助" "基线" "$BIN" diff --help
+check "diff 缺参数报错" "用法" "$BIN" diff only-one.json
+check "man diff 输出手册" "整改复测" "$BIN" man diff
 
 echo "被动安全态势与 CVE 评估"
 check "audit 帮助" "被动" "$BIN" audit --help
