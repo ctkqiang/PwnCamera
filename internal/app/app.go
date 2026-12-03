@@ -22,6 +22,7 @@ import (
 // 同时记得在 functions.helpGroups 里补一行帮助。
 var commandHandlers = map[string]utilities.CommandFunction{
 	"scan":     functions.Scan,
+	"audit":    functions.Audit,
 	"hunt":     functions.Hunt,
 	"discover": functions.Discover,
 	"onvif":    functions.Onvif,

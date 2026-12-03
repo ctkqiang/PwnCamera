@@ -139,6 +139,9 @@ func buildTools() map[string]tool {
 				"type":        "boolean",
 				"description": bilingual("不写入缓存。", "Do not write cache."),
 			},
+			"mdns": boolSchema("同时执行 mDNS / DNS-SD 摄像头发现（224.0.0.251:5353）。"),
+			"ssdp": boolSchema("同时执行 SSDP / UPnP 摄像头发现（239.255.255.250:1900）。"),
+			"all_protocols": boolSchema("同时启用 WS-Discovery + mDNS + SSDP 全部发现协议。"),
 		}),
 		handler: handleDiscover,
 	})
@@ -163,8 +166,32 @@ func buildTools() map[string]tool {
 			"threads":        integerSchema(bilingual("并发数（上限 32）。", "Concurrency (max 32)."), 1, 32),
 			"skip_onvif":     boolSchema(bilingual("跳过 ONVIF 链路。", "Skip ONVIF.")),
 			"skip_rtsp":      boolSchema(bilingual("跳过 RTSP 链路。", "Skip RTSP.")),
+			"audit":          boolSchema("扫描后追加被动安全态势评估与已知 CVE 指纹匹配。"),
 		}, "target"),
 		handler: handleScan,
+	})
+
+	register(tool{
+		name:        "audit_target",
+		title:       "被动安全态势与 CVE 评估",
+		description: "对目标执行只读、非破坏性的安全态势评估（未认证暴露面、弱认证/弱 TLS、已知 CVE 被动指纹匹配）；在线探测必须显式传 confirm=true。\n支持 offline=true 离线模式，仅凭厂商/型号/固件版本匹配已知高危 CVE，不发起任何网络探测（离线模式无需 confirm）。",
+		schema: objectSchema(map[string]any{
+			"target":         stringSchema("目标 IP 或主机名（离线模式可省略）。"),
+			"offline":        boolSchema("离线模式：只做被动 CVE 知识库匹配，不发网络包。"),
+			"confirm":        boolSchema("在线模式（offline=false）会向目标发起网络探测，必须显式传 confirm=true。"),
+			"vendor":         stringSchema("厂商名称（如 Hikvision、Dahua、Axis）。"),
+			"model":          stringSchema("设备型号（如 DS-2CD2042WD、Tapo C200）。"),
+			"firmware":       stringSchema("固件版本（如 V5.4.5、1.1.15）。"),
+			"banner":         stringSchema("RTSP/HTTP 横幅线索。"),
+			"json":           boolSchema("以结构化 JSON 输出完整态势报告。"),
+			"onvif_port":     integerSchema("指定 ONVIF 端口。", 1, 65535),
+			"onvif_username": stringSchema("ONVIF 用户名。"),
+			"onvif_password": stringSchema("ONVIF 口令。"),
+			"rtsp_port":      integerSchema("指定 RTSP 端口。", 1, 65535),
+			"no_cache":       boolSchema("不读取本地缓存。"),
+			"timeout":        integerSchema("单次只读探测超时（秒）。", 1, 30),
+		}),
+		handler: handleAudit,
 	})
 
 	register(tool{
@@ -185,8 +212,11 @@ func buildTools() map[string]tool {
 			)),
 			"deep":     boolSchema(bilingual("并入 RTSP/ONVIF 知识库端口（更慢）。", "Also scan knowledge-base RTSP/ONVIF ports (slower).")),
 			"all_http": boolSchema(bilingual("普通 HTTP 面板也列出。", "Include generic HTTP panels.")),
-			"no_http":  boolSchema(bilingual("跳过 HTTP(S) 指纹。", "Skip HTTP(S) fingerprinting.")),
-			"threads":  integerSchema(bilingual("主机并发（默认 32）。", "Host concurrency (default 32)."), 1, 128),
+			"no_http":        boolSchema(bilingual("跳过 HTTP(S) 指纹。", "Skip HTTP(S) fingerprinting.")),
+			"no_proprietary": boolSchema("跳过雄迈（34567）/ 大华（37777）私有协议指纹。"),
+			"mdns":           boolSchema("追加 mDNS / DNS-SD 摄像头发现。"),
+			"ssdp":           boolSchema("追加 SSDP / UPnP 摄像头发现。"),
+			"threads":        integerSchema(bilingual("主机并发（默认 32）。", "Host concurrency (default 32)."), 1, 128),
 			"timeout":  integerSchema(bilingual("单次探测超时（秒）。", "Per-probe timeout in seconds."), 1, 30),
 		}, "target"),
 		handler: handleHunt,
@@ -317,9 +347,10 @@ func buildTools() map[string]tool {
 	register(tool{
 		name:        "vendors_list",
 		title:       "厂商知识库 / Vendors",
-		description: bilingual("列出内建 RTSP 厂商知识库（可按关键词过滤）。", "List built-in RTSP vendor knowledge base (optionally filtered)."),
+		description: bilingual("列出内建 RTSP 厂商知识库（可按关键词过滤），或按 MAC/OUI 前缀离线反推摄像头厂商。", "List built-in RTSP vendor knowledge base or look up camera vendor offline by MAC/OUI."),
 		schema: objectSchema(map[string]any{
 			"keyword": stringSchema(bilingual("过滤关键词，如 hik。", "Filter keyword, e.g. hik.")),
+			"mac":     stringSchema("MAC 地址或 6 位 OUI 前缀（如 AC:CC:8E:11:22:33），纯离线反推厂商。"),
 		}),
 		handler: handleVendors,
 	})

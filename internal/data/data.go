@@ -20,3 +20,8 @@ var RtspYAML []byte
 //
 //go:embed motd.yaml
 var MotdYAML []byte
+
+// CveAdvisoriesYAML 是常见 IP 摄像头/NVR 已知高危 CVE 的被动匹配知识库。
+//
+//go:embed cve_advisories.yaml
+var CveAdvisoriesYAML []byte

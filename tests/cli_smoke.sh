@@ -75,14 +75,27 @@ check "help 未知主题" "没有" "$BIN" help nosuch
 
 echo "数据与缓存"
 check "vendors 关键词匹配" "Hikvision" "$BIN" vendors hik
+check "vendors MAC-OUI 反推" "Axis" "$BIN" vendors --mac AC:CC:8E:11:22:33
+check "vendors 非法 MAC 拒绝" "非法的 MAC" "$BIN" vendors --mac bad-mac
 check "vendors 无匹配" "没有匹配" "$BIN" vendors zzzznotexist
 check "cache path 输出目录" "cache" "$BIN" cache path
+check "cache status 显示加密状态" "AES-256-GCM" "$BIN" cache status
+check "cache lock 缺密钥提示" "PWNCAMERA_VAULT_KEY" "$BIN" cache lock
 check "cache list 空缓存" "为空" "$BIN" cache list
 check "cache show 不存在" "读取缓存失败" "$BIN" cache show 10.0.0.1
 check "cache clear 空缓存" "没有缓存条目" "$BIN" cache clear
 check "diff 帮助" "基线" "$BIN" diff --help
 check "diff 缺参数报错" "用法" "$BIN" diff only-one.json
 check "man diff 输出手册" "整改复测" "$BIN" man diff
+
+echo "被动安全态势与 CVE 评估"
+check "audit 帮助" "被动" "$BIN" audit --help
+check "audit 离线缺画像参数报错" "至少需要提供" "$BIN" audit --offline
+check "audit 离线 CVE 命中（文本）" "CVE-2021-36260" "$BIN" audit --offline --vendor Hikvision --model DS-2CD2042WD --firmware V5.4.3
+check "audit 离线 CVE 命中（JSON）" '"risk_level"' "$BIN" audit --offline --vendor Hikvision --firmware V5.4.3 --json
+check "audit 高版本不误报" "未检测到明显的配置缺陷" "$BIN" audit --offline --vendor Hikvision --firmware V5.7.15
+check "scan 帮助包含 --audit" "--audit" "$BIN" scan --help
+check "man audit 输出手册" "置信度约定" "$BIN" man audit
 
 echo
 if [ "$failures" -eq 0 ]; then

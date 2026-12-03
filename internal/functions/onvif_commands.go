@@ -373,12 +373,16 @@ func onvifNetwork(ctx context.Context, client *onvif.Client) error {
 	}
 
 	for _, entry := range interfaces {
-		utilities.Block([]utilities.KeyValue{
+		pairs := []utilities.KeyValue{
 			{Key: "网卡", Value: entry.Name},
 			{Key: "类型", Value: entry.Type},
 			{Key: "MAC", Value: entry.MAC},
 			{Key: "IPv4", Value: entry.IPv4},
-		}, 3)
+		}
+		if oui, ok := storage.LookupOUI(entry.MAC); ok {
+			pairs = append(pairs, utilities.KeyValue{Key: "OUI 厂商", Value: oui.Display})
+		}
+		utilities.Block(pairs, 3)
 	}
 
 	return nil

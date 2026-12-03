@@ -15,16 +15,28 @@ import (
 
 // Vendors 是 vendors 子命令的实现。
 func Vendors(arguments []string) error {
-	keyword := ""
+	flagSet := NewFlagSet("vendors")
+	mac := flagSet.String("mac", "", "按 MAC 地址或 6 位 OUI 前缀离线反推监控厂商")
 
-	for _, argument := range arguments {
-		switch argument {
-		case "-h", "--help":
-			printUsage(vendorsUsage)
-			return nil
-		default:
-			keyword = argument
-		}
+	flags, positional := SplitArguments(arguments, map[string]bool{
+		"--mac": true,
+	})
+
+	done, err := ParseFlagSet(flagSet, flags, vendorsUsage)
+	if done {
+		return err
+	}
+	if err != nil {
+		return err
+	}
+
+	if strings.TrimSpace(*mac) != "" {
+		return lookupVendorByMAC(*mac)
+	}
+
+	keyword := ""
+	if len(positional) > 0 {
+		keyword = positional[0]
 	}
 
 	knowledge, err := storage.LoadRtspKnowledgeBase()
@@ -81,7 +93,42 @@ func Vendors(arguments []string) error {
 
 	if keyword == "" {
 		utilities.Info("用关键词过滤：%s", utilities.Dim("pwncamera vendors hik"))
+		utilities.Info("按 MAC 反推厂商：%s", utilities.Dim("pwncamera vendors --mac AC:CC:8E:11:22:33"))
 	}
 
+	return nil
+}
+
+// lookupVendorByMAC 离线根据 MAC/OUI 前缀识别监控设备真实 OEM 厂商。
+func lookupVendorByMAC(rawMAC string) error {
+	prefix, ok := storage.NormalizeMACPrefix(rawMAC)
+	if !ok {
+		return fmt.Errorf("非法的 MAC 或 OUI 格式: %q（示例：AC:CC:8E:11:22:33 或 ACCC8E）", rawMAC)
+	}
+
+	entry, matched := storage.LookupOUI(prefix)
+	if !matched {
+		utilities.Warn("离线摄像头 OUI 库未命中前缀 %s（可能为通用网卡、虚拟 MAC 或未收录厂商）", prefix)
+		return nil
+	}
+
+	utilities.Success("MAC-OUI 命中：%s → %s", prefix, entry.Display)
+
+	pairs := []utilities.KeyValue{
+		{Key: "OUI 前缀", Value: entry.Prefix},
+		{Key: "推断厂商", Value: entry.Display},
+		{Key: "设备分类", Value: entry.Category},
+	}
+
+	if kb, err := storage.LoadRtspKnowledgeBase(); err == nil {
+		if rtspVendor := storage.FindVendorEntry(entry.Vendor, kb); rtspVendor != nil {
+			pairs = append(pairs, utilities.KeyValue{
+				Key:   "RTSP 知识库",
+				Value: fmt.Sprintf("已收录（%d 条路径 · 建议参数 --vendor %s）", len(rtspVendor.Paths.TCP)+len(rtspVendor.Paths.UDP), rtspVendor.Name),
+			})
+		}
+	}
+
+	utilities.Block(pairs, 2)
 	return nil
 }

@@ -53,6 +53,7 @@ RTSP
   --no-cache                       不读不写缓存
   --fresh                          忽略缓存但写入新结果
   -srt, --skip-reachability        跳过可达性检查
+  --audit                          扫描完成后执行被动安全态势评估与已知 CVE 匹配
   -h, --help                       显示本帮助
 
 示例:
@@ -154,30 +155,39 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
   $ pwncamera rtsp record 192.168.1.10 --out auto`
 
 const vendorsUsage = `用法: pwncamera vendors [keyword]
+  pwncamera vendors --mac <MAC|OUI>
 
-参数
+参数与选项
   [关键词]                         只列出名称包含该子串的厂商（大小写不敏感）
+  --mac <MAC|OUI>                  根据 MAC 地址或 6 位 OUI 前缀离线反推摄像头 OEM 厂商
 
 示例:
   $ pwncamera vendors
   $ pwncamera vendors hik
-  $ pwncamera vendors dahua`
+  $ pwncamera vendors --mac AC:CC:8E:11:22:33`
 
 const cacheUsage = `用法: pwncamera cache <action>
 
 动作
   list                             列出全部缓存目标（不含口令）
-  show <target>                      显示单目标内容（口令以 * 遮蔽）
+  show <target>                    显示单目标内容（口令以 * 遮蔽）
+  status                           查看缓存加密状态（AES-256-GCM / 明文统计）
+  lock                             用 PWNCAMERA_VAULT_KEY 加密全部明文缓存
+  unlock                           用 PWNCAMERA_VAULT_KEY 解密全部缓存（需确认）
   clear                            清空全部缓存并清理 deface 档案（需确认）
   path                             打印缓存目录路径
 
 说明:
   缓存位于 ~/.pwncamera/cache/<host>.yaml，权限 0600。
+  设置环境变量 PWNCAMERA_VAULT_KEY 后，所有新写入的缓存自动采用 AES-256-GCM
+  加密落盘（PBKDF2-HMAC-SHA256 派生密钥），在笔记本与 Termux 共享存储下更安全。
   录像与抓拍默认落在 ~/.pwncamera/{recordings,snapshots}。
   设置环境变量 PWNCAMERA_HOME 可整体改到别的目录。
 
 示例:
   $ pwncamera cache list
+  $ pwncamera cache status
+  $ PWNCAMERA_VAULT_KEY="my-passphrase" pwncamera cache lock
   $ pwncamera cache show 192.168.1.10
   $ pwncamera cache clear`
 
@@ -216,7 +226,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / onvif / rtsp / discover / hunt / diff / cache / install / mcp
+  scan / audit / onvif / rtsp / discover / hunt / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -263,6 +273,7 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   discover_devices    发现 ONVIF 设备（组播 / TCP 扫描）
   hunt_lan            局域网狩猎（ONVIF/RTSP/HTTP/MJPEG/WebRTC/手机 App）
   scan_target         完整评估（认证 → 枚举 → 通道）
+  audit_target        被动安全态势评估与已知 CVE 指纹匹配（支持离线模式）
   onvif_query         ONVIF 枚举（info/users/network/profiles/streams/...）
   onvif_control       ONVIF 控制（reboot/reset/move/deface/undeface）
   rtsp_banner         读 RTSP 横幅
@@ -327,20 +338,40 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
-const diffUsage = `用法: pwncamera diff <基线.json> <复测.json> [选项]
+const auditUsage = `用法: pwncamera audit <目标> [选项]
+  pwncamera audit --offline --vendor <厂商> [--model <型号>] [--firmware <版本>]
 
-对比整改前后的两份 JSON 报告，自动识别安全态势报告（audit --json）与
-局域网狩猎报告（hunt --json），输出已修复、仍存在与新增回归项。
+目标与模式
+  <目标>                           待评估设备 IP 或主机名（离线模式可省略）
+  --offline                        纯离线被动 CVE 指纹匹配，不发起任何网络请求
+  --json                           以结构化 JSON 输出完整安全态势报告
 
-选项
-  --json                           以 JSON 输出结构化对比结果
-  --fail-on-regression             存在新增风险或新增暴露服务时返回非零退出码（适配 CI）
-  -h, --help                       显示本帮助
+画像补充（离线评估或手动覆盖）
+  --vendor <厂商>                  厂商名称（如 Hikvision / Dahua / Axis / TP-Link）
+  --model <型号>                   设备型号（如 DS-2CD2042WD / Tapo C200）
+  --firmware <版本>                固件版本（如 V5.4.5 / 1.1.15）
+  --banner <横幅>                  RTSP/HTTP 横幅线索
+
+只读探测选项
+  -oP, --onvif-port <端口>         指定 ONVIF 端口
+  -ou, --onvif-username <用户>     ONVIF 用户名
+  -op, --onvif-password <口令>     ONVIF 口令
+  -P, --rtsp-port <端口>           指定 RTSP 端口
+  --http-ports <端口列表>          自定义 HTTP/HTTPS 检查端口（逗号分隔）
+  --timeout <秒>                   单次只读探测超时（默认 3，上限 30）
+  --no-cache                       不读取本地缓存
+  -v, --verbose                    输出详细判定依据
+
+说明:
+  所有检查均为非破坏性、只读分析，不执行任何漏洞利用代码。
+  覆盖四类风险：未认证暴露面（匿名 ONVIF/RTSP/MJPEG/网关 API）、弱认证与明文口令、
+  传输安全（明文 Basic/弱 TLS/过期或自签名证书）、已知高危 CVE 固件版本被动匹配。
 
 示例:
-  $ pwncamera diff before-audit.json after-audit.json
-  $ pwncamera diff before-hunt.json after-hunt.json --json
-  $ pwncamera diff baseline.json current.json --fail-on-regression`
+  $ pwncamera audit 192.168.1.10
+  $ pwncamera audit 192.168.1.10 --json
+  $ pwncamera audit --offline --vendor Hikvision --model DS-2CD2042WD --firmware V5.4.5
+  $ pwncamera scan 192.168.1.10 --audit`
 
 const helpUsage = `用法: pwncamera help [command]
 
@@ -348,7 +379,7 @@ const helpUsage = `用法: pwncamera help [command]
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / hunt / discover / onvif / rtsp / diff / vendors / cache / update / man / mcp
+  scan / audit / hunt / discover / onvif / rtsp / vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help
