@@ -121,6 +121,10 @@ func handleScan(arguments map[string]any) (string, error) {
 // handleAudit 执行被动安全态势评估与已知 CVE 匹配。
 func handleAudit(arguments map[string]any) (string, error) {
 	offline := boolArg(arguments, "offline", false)
+	if !offline && !boolArg(arguments, "confirm", false) {
+		return "", errors.New("在线安全态势评估会向目标发起网络探测，必须显式传 confirm=true（仅限已授权目标；纯离线 CVE 匹配请传 offline=true）")
+	}
+
 	argv := make([]string, 0, 12)
 
 	if offline {

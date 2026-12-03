@@ -171,10 +171,11 @@ func buildTools() map[string]tool {
 	register(tool{
 		name:        "audit_target",
 		title:       "被动安全态势与 CVE 评估",
-		description: "对目标执行只读、非破坏性的安全态势评估（未认证暴露面、弱认证/弱 TLS、已知 CVE 被动指纹匹配）。\n支持 offline=true 离线模式，仅凭厂商/型号/固件版本匹配已知高危 CVE，不发起任何网络探测。",
+		description: "对目标执行只读、非破坏性的安全态势评估（未认证暴露面、弱认证/弱 TLS、已知 CVE 被动指纹匹配）；在线探测必须显式传 confirm=true。\n支持 offline=true 离线模式，仅凭厂商/型号/固件版本匹配已知高危 CVE，不发起任何网络探测（离线模式无需 confirm）。",
 		schema: objectSchema(map[string]any{
 			"target":         stringSchema("目标 IP 或主机名（离线模式可省略）。"),
 			"offline":        boolSchema("离线模式：只做被动 CVE 知识库匹配，不发网络包。"),
+			"confirm":        boolSchema("在线模式（offline=false）会向目标发起网络探测，必须显式传 confirm=true。"),
 			"vendor":         stringSchema("厂商名称（如 Hikvision、Dahua、Axis）。"),
 			"model":          stringSchema("设备型号（如 DS-2CD2042WD、Tapo C200）。"),
 			"firmware":       stringSchema("固件版本（如 V5.4.5、1.1.15）。"),

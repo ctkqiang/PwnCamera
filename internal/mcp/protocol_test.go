@@ -378,3 +378,25 @@ func TestAuditTargetOfflineInMCP(t *testing.T) {
 		}
 	}
 }
+
+// TestAuditTargetOnlineRequiresConfirm 验证 MCP 在线态势评估在未显式传 confirm=true 时被拒绝。
+func TestAuditTargetOnlineRequiresConfirm(t *testing.T) {
+	responses := runSession(t, []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name": "audit_target",
+			"arguments": map[string]any{
+				"target": "192.0.2.10",
+			},
+		}),
+	})
+
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); !isError {
+		t.Fatalf("在线 audit_target 未确认时必须返回 isError: %#v", result)
+	}
+
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "confirm=true") {
+		t.Errorf("拒绝信息应明确要求 confirm=true: %s", text)
+	}
+}

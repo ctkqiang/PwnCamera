@@ -181,7 +181,7 @@ func Evaluate(input Input) model.PostureReport {
 			Category:    "认证安全",
 			Severity:    model.SeverityHigh,
 			Title:       "ONVIF GetUsers 响应暴露明文账号口令",
-			Evidence:    fmt.Sprintf("设备在 GetUsers 中以明文返回 %d 个账号的口令（%s）", len(plaintextUsers), strings.Join(plaintextUsers, ", ")),
+			Evidence:    fmt.Sprintf("设备在 GetUsers 中以明文返回 %d 个账号的口令（%s）", len(plaintextUsers), safeEvidenceList(plaintextUsers, 8, 64)),
 			Remediation: "升级设备固件修复明文口令回显，同时严格限制 ONVIF 服务仅在隔离管理网段可达。",
 			Confidence:  "高",
 		})
@@ -191,7 +191,7 @@ func Evaluate(input Input) model.PostureReport {
 	if input.RtspAnonymous || (input.RtspAttempt != nil && input.RtspAttempt.Username == "" && input.RtspAttempt.Password == "") {
 		evidence := fmt.Sprintf("RTSP 端口 %d 允许匿名拉流", input.RtspPort)
 		if input.RtspAttempt != nil {
-			evidence = fmt.Sprintf("RTSP 流 %s 无需凭据即可直接播放", sanitizeURLForEvidence(input.RtspAttempt.URL))
+			evidence = fmt.Sprintf("RTSP 流 %s 无需凭据即可直接播放", safeEvidenceText(sanitizeURLForEvidence(input.RtspAttempt.URL), 120))
 		}
 
 		addFinding(model.AuditFinding{
@@ -209,7 +209,7 @@ func Evaluate(input Input) model.PostureReport {
 			Category:    "认证安全",
 			Severity:    model.SeverityHigh,
 			Title:       "RTSP 凭据命中常见弱口令",
-			Evidence:    fmt.Sprintf("RTSP 端口 %d 账号 %q（路径 %s）使用常见弱口令", input.RtspAttempt.Port, input.RtspAttempt.Username, input.RtspAttempt.Path),
+			Evidence:    fmt.Sprintf("RTSP 端口 %d 账号 %s（路径 %s）使用常见弱口令", input.RtspAttempt.Port, safeEvidenceText(input.RtspAttempt.Username, 64), safeEvidenceText(input.RtspAttempt.Path, 120)),
 			Remediation: "为 RTSP 拉流账号配置高强度独立密码，并按最小权限分配只读流账号。",
 			Confidence:  "高",
 		})
@@ -248,7 +248,7 @@ func Evaluate(input Input) model.PostureReport {
 				Category:    "未认证暴露",
 				Severity:    model.SeverityHigh,
 				Title:       "HTTP(S) 暴露未认证 MJPEG 视频流或抓拍端点",
-				Evidence:    fmt.Sprintf("无需认证即可访问媒体端点：%s", strings.Join(probe.Media, ", ")),
+				Evidence:    fmt.Sprintf("无需认证即可访问媒体端点：%s", safeEvidenceList(probe.Media, 8, 120)),
 				Remediation: "为 Web 媒体与快照端点启用身份认证，或关闭不需要的 HTTP MJPEG / snapshot 接口。",
 				Confidence:  "高",
 			})
@@ -260,7 +260,7 @@ func Evaluate(input Input) model.PostureReport {
 				Category:    "未认证暴露",
 				Severity:    model.SeverityHigh,
 				Title:       "WebRTC / 流媒体网关管理 API 未认证暴露",
-				Evidence:    fmt.Sprintf("%s（端口 %d）未认证返回 %d 条流名称：%s", nonEmptyStr(probe.App, "流媒体网关"), probe.Port, len(probe.Streams), strings.Join(probe.Streams, ", ")),
+				Evidence:    fmt.Sprintf("%s（端口 %d）未认证返回 %d 条流名称：%s", safeEvidenceText(nonEmptyStr(probe.App, "流媒体网关"), 80), probe.Port, len(probe.Streams), safeEvidenceList(probe.Streams, 8, 120)),
 				Remediation: "为 go2rtc / MediaMTX / Janus 管理与拉流 API 启用访问鉴权，并仅监听内网管理地址。",
 				Confidence:  "高",
 			})
@@ -272,7 +272,7 @@ func Evaluate(input Input) model.PostureReport {
 				Category:    "未认证暴露",
 				Severity:    model.SeverityMedium,
 				Title:       "HTTP 未认证暴露设备状态/传感器遥测接口",
-				Evidence:    fmt.Sprintf("端口 %d（%s）可未认证读取 JSON 设备遥测信息", probe.Port, nonEmptyStr(probe.App, "HTTP 服务")),
+				Evidence:    fmt.Sprintf("端口 %d（%s）可未认证读取 JSON 设备遥测信息", probe.Port, safeEvidenceText(nonEmptyStr(probe.App, "HTTP 服务"), 80)),
 				Remediation: "开启面板认证或限制该端口仅对可信主机开放。",
 				Confidence:  "高",
 			})
@@ -317,7 +317,7 @@ func Evaluate(input Input) model.PostureReport {
 				Category:    "传输安全",
 				Severity:    model.SeverityMedium,
 				Title:       "HTTPS 证书已过期或尚未生效",
-				Evidence:    fmt.Sprintf("端口 %d 证书截止时间 %s（Subject: %s）", check.Port, check.NotAfter, check.Subject),
+				Evidence:    fmt.Sprintf("端口 %d 证书截止时间 %s（Subject: %s）", check.Port, check.NotAfter, safeEvidenceText(check.Subject, 120)),
 				Remediation: "校对设备 NTP 时钟并签发替换有效期内的内部 CA 证书。",
 				Confidence:  "高",
 			})
@@ -329,7 +329,7 @@ func Evaluate(input Input) model.PostureReport {
 				Category:    "传输安全",
 				Severity:    model.SeverityLow,
 				Title:       "HTTPS 使用出厂自签名证书",
-				Evidence:    fmt.Sprintf("端口 %d 证书颁发者与主体相同（%s）", check.Port, check.Subject),
+				Evidence:    fmt.Sprintf("端口 %d 证书颁发者与主体相同（%s）", check.Port, safeEvidenceText(check.Subject, 120)),
 				Remediation: "在企业监控专网内建议部署内部私有 CA 统一签发设备证书，防范中间人劫持。",
 				Confidence:  "高",
 			})
@@ -499,4 +499,58 @@ func sanitizeURLForEvidence(raw string) string {
 	}
 
 	return raw
+}
+
+// safeEvidenceText 对来自远端设备的不可信文本做控制字符清洗、长度裁剪与引号边界封装，
+// 降低恶意设备响应在通过 MCP 透传给上游模型时触发提示词注入的风险。
+func safeEvidenceText(raw string, maxRunes int) string {
+	if maxRunes <= 0 {
+		maxRunes = 120
+	}
+
+	var builder strings.Builder
+	builder.Grow(len(raw))
+
+	for _, char := range raw {
+		if char < 0x20 || char == 0x7f {
+			builder.WriteByte(' ')
+			continue
+		}
+
+		builder.WriteRune(char)
+	}
+
+	cleaned := strings.Join(strings.Fields(builder.String()), " ")
+	runes := []rune(cleaned)
+	if len(runes) > maxRunes {
+		cleaned = string(runes[:maxRunes]) + "…"
+	}
+
+	return fmt.Sprintf("%q", cleaned)
+}
+
+// safeEvidenceList 对不可信字符串列表逐项清洗、限流并加引号边界后拼接。
+func safeEvidenceList(items []string, maxItems int, maxRunes int) string {
+	if maxItems <= 0 {
+		maxItems = 8
+	}
+
+	limit := len(items)
+	truncated := false
+	if limit > maxItems {
+		limit = maxItems
+		truncated = true
+	}
+
+	encoded := make([]string, 0, limit)
+	for index := 0; index < limit; index++ {
+		encoded = append(encoded, safeEvidenceText(items[index], maxRunes))
+	}
+
+	joined := strings.Join(encoded, ", ")
+	if truncated {
+		joined += fmt.Sprintf("（其余 %d 项已省略）", len(items)-maxItems)
+	}
+
+	return joined
 }
