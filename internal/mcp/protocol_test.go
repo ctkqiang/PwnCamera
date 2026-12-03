@@ -350,3 +350,61 @@ func TestLogsNeverReachStdout(t *testing.T) {
 		t.Fatalf("stdout 不是合法 JSON: %v\n%s", err, output.String())
 	}
 }
+
+// TestUntrustedDiscoveryRequiresOptIn 确保 MCP 模式下启用 mDNS/SSDP 必须显式传入
+// allow_untrusted_discovery_text=true，避免未经确认即把局域网广播文本送进模型上下文。
+func TestUntrustedDiscoveryRequiresOptIn(t *testing.T) {
+	cases := []struct {
+		name string
+		tool string
+		args map[string]any
+	}{
+		{
+			name: "discover_mdns",
+			tool: "discover_devices",
+			args: map[string]any{"mdns": true},
+		},
+		{
+			name: "discover_ssdp",
+			tool: "discover_devices",
+			args: map[string]any{"ssdp": true},
+		},
+		{
+			name: "discover_all_protocols",
+			tool: "discover_devices",
+			args: map[string]any{"all_protocols": true},
+		},
+		{
+			name: "hunt_mdns",
+			tool: "hunt_lan",
+			args: map[string]any{"target": "192.0.2.10", "mdns": true},
+		},
+		{
+			name: "hunt_ssdp",
+			tool: "hunt_lan",
+			args: map[string]any{"target": "192.0.2.10", "ssdp": true},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			responses := runSession(t, []string{
+				requestLine(1, "tools/call", map[string]any{
+					"name":      tc.tool,
+					"arguments": tc.args,
+				}),
+			})
+
+			result := resultOf(t, responses[0])
+			if isError, _ := result["isError"].(bool); !isError {
+				t.Fatalf("%s 未确认 allow_untrusted_discovery_text 时应返回 isError", tc.name)
+			}
+
+			content := result["content"].([]any)
+			text := content[0].(map[string]any)["text"].(string)
+			if !strings.Contains(text, "allow_untrusted_discovery_text=true") {
+				t.Errorf("%s 错误信息应提示 allow_untrusted_discovery_text=true，实际: %s", tc.name, text)
+			}
+		})
+	}
+}

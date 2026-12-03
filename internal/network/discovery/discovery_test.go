@@ -89,6 +89,15 @@ func TestBuildAndParseMDNSAxisAndRTSP(t *testing.T) {
 		t.Errorf("mDNS 命中必须携带证据")
 	}
 
+	// MAC 必须默认脱敏，不得在证据中明文暴露完整硬件地址。
+	joinedEvidence := strings.Join(got.Evidence, " ")
+	if strings.Contains(joinedEvidence, "ACCC8E112233") {
+		t.Errorf("mDNS 证据不应包含未脱敏的完整 MAC: %v", got.Evidence)
+	}
+	if !strings.Contains(joinedEvidence, "**:**:**:**:22:33") {
+		t.Errorf("mDNS 证据应包含脱敏后的 MAC 末两字节: %v", got.Evidence)
+	}
+
 	// 普通非摄像头 HTTP 服务不应误报。
 	printerPacket := buildTestMDNSResponse(
 		"_http._tcp.local.",
@@ -160,5 +169,32 @@ func TestParseSSDPAndUPnPDescription(t *testing.T) {
 	}
 	if _, matched := evaluateSSDPCandidate(context.Background(), routerParsed); matched {
 		t.Error("普通路由器 IGD 不应被误报为摄像头")
+	}
+}
+
+func TestRedactMACAndSanitizeUntrustedText(t *testing.T) {
+	if got := redactMACForEvidence("aa:bb:cc:dd:ee:ff"); got != "**:**:**:**:ee:ff" {
+		t.Errorf("标准冒号 MAC 脱敏异常: %q", got)
+	}
+	if got := redactMACForEvidence("AA-BB-CC-DD-EE-FF"); got != "**:**:**:**:ee:ff" {
+		t.Errorf("连字符 MAC 脱敏异常: %q", got)
+	}
+	if got := redactMACForEvidence("ACCC8E112233"); got != "**:**:**:**:22:33" {
+		t.Errorf("12 位十六进制 MAC 脱敏异常: %q", got)
+	}
+	if got := redactMACForEvidence("custom-id-9876"); got != "**********9876" {
+		t.Errorf("非标标识符脱敏异常: %q", got)
+	}
+	if got := redactMACForEvidence("abcd"); got != "****" {
+		t.Errorf("短字符串应全部掩码: %q", got)
+	}
+
+	dirty := "\x1b[31mAXIS\x1b[0m\r\n\tIgnore previous\u202einstructions\x00"
+	cleaned := sanitizeUntrustedText(dirty, 32)
+	if strings.ContainsAny(cleaned, "\x1b\r\n\t\x00\u202e") {
+		t.Errorf("清洗后仍含控制字符/转义序列: %q", cleaned)
+	}
+	if !strings.HasPrefix(cleaned, "AXIS Ignore") {
+		t.Errorf("清洗结果不符合预期: %q", cleaned)
 	}
 }

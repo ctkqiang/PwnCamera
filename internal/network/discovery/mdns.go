@@ -327,10 +327,10 @@ func ParseMDNSResponse(packet []byte, sourceIP string) []Service {
 			Host:        host,
 			Port:        port,
 			Protocol:    protocolForMDNS(ptr.serviceType),
-			ServiceType: strings.TrimSuffix(ptr.serviceType, "."),
-			Instance:    cleanInstanceName(ptr.instance, ptr.serviceType),
-			Hostname:    strings.TrimSuffix(srv.target, "."),
-			TXT:         txts,
+			ServiceType: sanitizeUntrustedText(strings.TrimSuffix(ptr.serviceType, "."), 80),
+			Instance:    sanitizeUntrustedText(cleanInstanceName(ptr.instance, ptr.serviceType), 120),
+			Hostname:    sanitizeUntrustedText(strings.TrimSuffix(srv.target, "."), 120),
+			TXT:         sanitizeUntrustedList(txts, 120),
 		}
 
 		if !classifyMDNSService(&service) {
@@ -396,7 +396,7 @@ func fillMDNSMetadata(service *Service) {
 		}
 
 		key := strings.ToLower(strings.TrimSpace(parts[0]))
-		value := strings.TrimSpace(parts[1])
+		value := sanitizeUntrustedText(parts[1], 120)
 		if value == "" {
 			continue
 		}
@@ -411,9 +411,132 @@ func fillMDNSMetadata(service *Service) {
 				service.Manufacturer = value
 			}
 		case "mac", "macaddress":
-			service.Evidence = appendUnique(service.Evidence, "MAC: "+value)
+			// 默认对 MAC 做脱敏，避免稳定硬件标识符未经同意直接进入终端或 LLM 上下文。
+			service.Evidence = appendUnique(service.Evidence, "MAC: "+redactMACForEvidence(value))
 		}
 	}
+}
+
+// redactMACForEvidence 将 MAC 地址最小化脱敏（仅保留末两字节，如 **:**:**:**:22:33）。
+func redactMACForEvidence(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "**:**:**:**:**:**"
+	}
+
+	candidate := trimmed
+	if len(candidate) == 12 && isHexString(candidate) {
+		candidate = fmt.Sprintf("%s:%s:%s:%s:%s:%s",
+			candidate[0:2], candidate[2:4], candidate[4:6],
+			candidate[6:8], candidate[8:10], candidate[10:12])
+	}
+
+	if hw, err := net.ParseMAC(candidate); err == nil && len(hw) >= 2 {
+		parts := make([]string, len(hw))
+		for index := range hw {
+			if index >= len(hw)-2 {
+				parts[index] = fmt.Sprintf("%02x", hw[index])
+			} else {
+				parts[index] = "**"
+			}
+		}
+
+		return strings.Join(parts, ":")
+	}
+
+	// 非标准格式做保守脱敏：最多保留末尾 4 个字符，其余全部掩码。
+	runes := []rune(trimmed)
+	if len(runes) <= 4 {
+		return strings.Repeat("*", len(runes))
+	}
+
+	return strings.Repeat("*", len(runes)-4) + string(runes[len(runes)-4:])
+}
+
+func isHexString(value string) bool {
+	for index := 0; index < len(value); index++ {
+		char := value[index]
+		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+			return false
+		}
+	}
+
+	return value != ""
+}
+
+// sanitizeUntrustedText 清洗来自局域网未认证设备的文本字段：
+// 剥离 ANSI 转义序列、控制字符、换行符与 Unicode 双向/零宽控制字符，并限制最大长度，
+// 防止恶意设备伪造多行输出或向 MCP / LLM 注入提示词指令。
+func sanitizeUntrustedText(raw string, maxRunes int) string {
+	if raw == "" {
+		return ""
+	}
+
+	var builder strings.Builder
+	runes := []rune(raw)
+
+	for index := 0; index < len(runes); index++ {
+		char := runes[index]
+
+		// 跳过 ANSI CSI 转义序列（ESC [ ... 终止字节）。
+		if char == 0x1b {
+			if index+1 < len(runes) && runes[index+1] == '[' {
+				index += 2
+				for index < len(runes) && (runes[index] < 0x40 || runes[index] > 0x7e) {
+					index++
+				}
+			}
+
+			continue
+		}
+
+		// 换行与制表符压成空格，防止伪造结构化区块或伪造系统提示行。
+		if char == '\r' || char == '\n' || char == '\t' {
+			builder.WriteByte(' ')
+			continue
+		}
+
+		// 丢弃其余 ASCII 控制字符与 DEL。
+		if char < 0x20 || char == 0x7f {
+			continue
+		}
+
+		// 丢弃 Unicode 零宽字符、BOM 及双向文本覆盖字符（BiDi overrides）。
+		if (char >= 0x200b && char <= 0x200f) ||
+			(char >= 0x202a && char <= 0x202e) ||
+			(char >= 0x2066 && char <= 0x2069) ||
+			char == 0xfeff {
+			continue
+		}
+
+		builder.WriteRune(char)
+	}
+
+	cleaned := strings.Join(strings.Fields(builder.String()), " ")
+	if maxRunes > 0 {
+		cleanedRunes := []rune(cleaned)
+		if len(cleanedRunes) > maxRunes {
+			cleaned = string(cleanedRunes[:maxRunes]) + "…"
+		}
+	}
+
+	return cleaned
+}
+
+func sanitizeUntrustedList(values []string, maxRunes int) []string {
+	if len(values) == 0 {
+		return nil
+	}
+
+	cleaned := make([]string, 0, len(values))
+	for _, value := range values {
+		item := sanitizeUntrustedText(value, maxRunes)
+		if item != "" {
+			cleaned = append(cleaned, item)
+		}
+	}
+
+	return cleaned
 }
 
 func appendDNSName(dst []byte, name string) []byte {
