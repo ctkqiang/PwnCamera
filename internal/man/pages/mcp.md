@@ -59,7 +59,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | --- | --- |
 | `initialize` | 协商协议版本（2025-06-18 / 2025-03-26 / 2024-11-05），返回工具能力与双语说明 |
 | `notifications/initialized` | 忽略 |
-| `tools/list` | 返回 17 个工具及 JSON Schema |
+| `tools/list` | 返回 18 个工具及 JSON Schema |
 | `tools/call` | 执行工具，返回 `content[].text`；失败时 `isError=true` |
 | `ping` | 返回空结果 |
 | `resources/list`、`prompts/list` | 返回空列表（兼容客户端探测） |
@@ -97,8 +97,8 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | `rtsp_banner` / `rtsp_probe` | 目标或完整 `rtsp://` URL |
 | `rtsp_bruteforce` / `rtsp_channels` | 目标 + 凭据 + 端口 |
 | `rtsp_snapshot` | 目标 + 凭据 + `out`（留空自动命名） |
-| `rtsp_inspect` | `target` 或 `url` + `confirm=true`；默认仅私网/回环/.local，SDP 输出为不可信数据 |
-| `vendors_list` / `cache_manage` / `update_check` | 关键词 / list-show-clear-path / 无参数 |
+| `rtsp_inspect` | `target` 或 `url` + `confirm=true`；默认仅私网/回环（主机名需解析到这些范围），SDP 输出为不可信数据 |
+| `vendors_list` / `scope_status` / `cache_manage` / `update_check` | 关键词 / 边界预检 / list-show-clear-path / 无参数 |
 
 ## 安全
 

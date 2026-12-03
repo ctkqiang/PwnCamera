@@ -181,7 +181,7 @@ export const features: Feature[] = [
   {
     icon: '⧉',
     title: 'MCP 接入',
-    body: 'pwncamera mcp 以 stdio MCP 服务端运行：17 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍/SDP 解析）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
+    body: 'pwncamera mcp 以 stdio MCP 服务端运行：18 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍/SDP 解析）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
   },
 ]
 
@@ -352,7 +352,8 @@ export const commandGroups: CommandGroup[] = [
     rows: [
       { command: 'vendors [keyword]', desc: '列出内建厂商（466 家）' },
       { command: 'cache list|show|clear|path', desc: '管理本机缓存' },
-      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/crack/discover/cache/install/mcp）' },
+      { command: 'scope show|set|check|clear|log', desc: '授权边界白名单与 JSONL 审计日志' },
+      { command: 'man [page]', desc: '离线手册（scan/audit/hunt/diff/onvif/rtsp/crack/discover/cache/install/mcp/scope）' },
       { command: 'mcp', desc: '以 MCP 服务端运行，供 LLM 客户端接入' },
       { command: 'update [--check|--json]', desc: '检查并升级到最新版本（支持指定版本/强制重装）' },
       { command: 'version', desc: '版本、平台与数据目录' },
@@ -413,6 +414,7 @@ export const mcpTools: McpToolRow[] = [
   { tool: 'rtsp_channels', desc: '枚举 DVR/NVR 通道，含假阳性防护', args: 'target* · port · username · password · multi_channel' },
   { tool: 'rtsp_snapshot', desc: '抓取单帧 JPEG（需要 ffmpeg）', args: 'target* · port · username · password · out' },
   { tool: 'vendors_list', desc: '内建厂商知识库（可按关键词过滤）', args: 'keyword' },
+  { tool: 'scope_status', desc: '查看授权边界 / 审计状态，或预检目标', args: 'target（预检；留空显示当前边界）' },
   { tool: 'cache_manage', desc: '查看 / 清理本机缓存，clear 需确认', args: 'action*（list/show/clear/path）· target · confirm' },
   { tool: 'update_check', desc: '只读检查新版本，不下载', args: '—' },
 ]
@@ -569,7 +571,7 @@ export const faqs: FaqItem[] = [
   {
     question: 'LLM 客户端怎么接入 pwncamera？',
     answer:
-      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 17 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍/SDP 解析、厂商、缓存、更新检查）。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
+      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 18 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍/SDP 解析、厂商、缓存、更新检查）。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
   },
   {
     question: '能否对公网摄像头直接跑？',
