@@ -10,7 +10,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctkqiang/pwncamera/internal/model"
 	"github.com/ctkqiang/pwncamera/internal/network/common"
+	"github.com/ctkqiang/pwncamera/internal/network/discovery"
 	"github.com/ctkqiang/pwncamera/internal/network/httpcam"
 )
 
@@ -94,7 +96,7 @@ func TestParseHuntOptionsRejects(t *testing.T) {
 		{"--threads", "999"},
 		{"--timeout", "0"},
 		{"--timeout", "31"},
-		{"--no-onvif", "--no-rtsp", "--no-http"},
+		{"--no-onvif", "--no-rtsp", "--no-http", "--no-proprietary", "--no-broadcast", "--no-miio", "--no-neighbor"},
 		{"--target", "192.168.1.0/24", "192.168.1.1"},
 		{"a", "b"},
 		{"--ports", "not-a-port"},
@@ -170,19 +172,66 @@ func TestHuntHostsNumericSort(t *testing.T) {
 	}
 }
 
-func TestHuntHostsTightensLargeNetwork(t *testing.T) {
-	// 大于 /24 的网段会被收紧到 /24：一次扫太多主机对现场没有帮助。
+func TestHuntHostsHonorsExplicitLargeSubnet(t *testing.T) {
+	// 显式 CIDR 是用户的授权声明，不能再偷偷收紧到 /24：
+	// 商场 /16 里 500 台摄像头正是靠这一步才进入扫描列表。
 	hosts, label, err := huntHosts(huntOptions{Target: "10.0.0.0/16"})
 	if err != nil {
-		t.Fatalf("解析大网段失败: %v", err)
+		t.Fatalf("解析 /16 失败: %v", err)
 	}
 
-	if label != "10.0.0.0/24" {
-		t.Errorf("大网段应收紧到 /24，实际 %q", label)
+	if label != "10.0.0.0/16" {
+		t.Errorf("显式 /16 应完整展开，实际 %q", label)
 	}
 
-	if len(hosts) != 254 {
-		t.Errorf("收紧后应有 254 台主机，实际 %d", len(hosts))
+	if len(hosts) != 65534 {
+		t.Errorf("/16 应有 65534 台可用主机，实际 %d", len(hosts))
+	}
+
+	if hosts[0] != "10.0.0.1" || hosts[65533] != "10.0.255.254" {
+		t.Errorf("主机边界错误: 首 %s 尾 %s", hosts[0], hosts[len(hosts)-1])
+	}
+}
+
+func TestHuntHostsRejectsTooLargeSubnet(t *testing.T) {
+	if _, _, err := huntHosts(huntOptions{Target: "10.0.0.0/8"}); err == nil {
+		t.Fatal("/8 超过单次扫描上限，应报错而不是静默截断")
+	}
+}
+
+func TestHuntSubnetForInterface(t *testing.T) {
+	wideMask := common.InterfaceSelection{Name: "en0", IPv4: "10.1.2.3", PrefixLen: 16}
+
+	scanned, hint, err := huntSubnetForInterface(wideMask, "10.1.0.0/16", false)
+	if err != nil {
+		t.Fatalf("默认模式解析失败: %v", err)
+	}
+
+	if scanned != "10.1.2.0/24" || !strings.Contains(hint, "--wide") {
+		t.Errorf("大掩码默认应收紧到 /24 并提示 --wide，实际 %q / %q", scanned, hint)
+	}
+
+	scanned, hint, err = huntSubnetForInterface(wideMask, "10.1.0.0/16", true)
+	if err != nil || scanned != "10.1.0.0/16" || hint != "" {
+		t.Errorf("--wide 应完整展开 /16，实际 %q / %q / %v", scanned, hint, err)
+	}
+
+	normal := common.InterfaceSelection{Name: "wlan0", IPv4: "192.168.1.74", PrefixLen: 24}
+	scanned, hint, err = huntSubnetForInterface(normal, "192.168.1.0/24", false)
+	if err != nil || scanned != "192.168.1.0/24" || hint != "" {
+		t.Errorf("/24 应原样扫描，实际 %q / %q / %v", scanned, hint, err)
+	}
+
+	// /22 是商场常见分区：默认就该按真实掩码扫，而不是退回 /24。
+	zone := common.InterfaceSelection{Name: "wlan0", IPv4: "10.10.5.7", PrefixLen: 22}
+	scanned, hint, err = huntSubnetForInterface(zone, "10.10.4.0/22", false)
+	if err != nil || scanned != "10.10.4.0/22" || hint != "" {
+		t.Errorf("/22 应完整扫描，实际 %q / %q / %v", scanned, hint, err)
+	}
+
+	huge := common.InterfaceSelection{Name: "wlan0", IPv4: "10.1.2.3", PrefixLen: 8}
+	if _, _, err := huntSubnetForInterface(huge, "10.0.0.0/8", true); err == nil {
+		t.Error("超过 /16 的网段即使 --wide 也应拒绝")
 	}
 }
 
@@ -354,5 +403,225 @@ func TestHuntProprietaryAndBroadcastOptions(t *testing.T) {
 	}
 	if cmd := huntNextCommand(dahua); !strings.Contains(cmd, "--vendor Dahua") {
 		t.Errorf("大华下一步建议异常: %q", cmd)
+	}
+}
+
+// TestParseHuntOptionsDiscoveryDefaults 钉住「默认就扫全协议」的现场修复：
+// 只做 TCP 扫描会漏掉只连云端、不开放端口的米家 / 商场摄像头。
+func TestParseHuntOptionsDiscoveryDefaults(t *testing.T) {
+	options, _, err := parseHuntOptions(nil)
+	if err != nil {
+		t.Fatalf("默认参数不应报错: %v", err)
+	}
+
+	if !options.MDNS || !options.SSDP || !options.ONVIFDiscovery || !options.MIIO {
+		t.Errorf("组播/广播发现应默认开启: %+v", options)
+	}
+
+	if !options.Neighbor {
+		t.Error("邻居发现应默认开启")
+	}
+
+	if options.Wide || options.Inventory {
+		t.Errorf("--wide / --inventory 默认应关闭: %+v", options)
+	}
+}
+
+func TestParseHuntOptionsDiscoveryDisables(t *testing.T) {
+	options, _, err := parseHuntOptions([]string{"--no-broadcast", "--no-miio", "--no-neighbor"})
+	if err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+
+	if options.MDNS || options.SSDP || options.ONVIFDiscovery || options.MIIO || options.Neighbor {
+		t.Errorf("关闭开关未生效: %+v", options)
+	}
+
+	wide, _, err := parseHuntOptions([]string{"--wide", "--inventory"})
+	if err != nil {
+		t.Fatalf("解析失败: %v", err)
+	}
+
+	if !wide.Wide || !wide.Inventory {
+		t.Errorf("--wide / --inventory 未生效: %+v", wide)
+	}
+}
+
+func TestOnvifDeviceToHuntService(t *testing.T) {
+	device := model.DiscoveryDevice{
+		Host:     "10.0.0.8",
+		Port:     80,
+		XAddrs:   []string{"http://10.0.0.8/onvif/device_service"},
+		Scopes:   []string{"onvif://www.onvif.org/name/Front%20Door", "onvif://www.onvif.org/hardware/DS-2CD"},
+		UseHTTPS: false,
+	}
+
+	service := onvifDeviceToHuntService(device)
+	if service.Protocol != "onvif" || !containsKind(service.Kinds, httpcam.KindONVIF) {
+		t.Errorf("WS-Discovery 结果转换错误: %+v", service)
+	}
+
+	if service.Host != "10.0.0.8" || service.Port != 80 {
+		t.Errorf("地址错误: %+v", service)
+	}
+
+	if len(service.Evidence) == 0 || !strings.Contains(service.Evidence[0], "WS-Discovery") {
+		t.Errorf("证据应说明来源: %+v", service.Evidence)
+	}
+
+	if !huntIsCamera(service) {
+		t.Error("ONVIF 设备应算相机")
+	}
+}
+
+func TestDiscoveryToHuntServiceMiIO(t *testing.T) {
+	service := discoveryToHuntService(discovery.Service{
+		Source:       "miio",
+		Host:         "192.168.1.20",
+		Port:         54321,
+		Protocol:     "miio",
+		Manufacturer: "Xiaomi",
+		App:          "Xiaomi 米家设备（miIO，可能是摄像头）",
+		Evidence:     []string{"miIO 握手应答 device=0x01020304"},
+	})
+
+	if service.Protocol != "miio" || !containsKind(service.Kinds, "miio") {
+		t.Errorf("miIO 转换错误: %+v", service)
+	}
+
+	if service.Vendor != "Xiaomi" {
+		t.Errorf("厂商错误: %q", service.Vendor)
+	}
+
+	if got := huntHeadline(service); !strings.Contains(got, "Xiaomi") {
+		t.Errorf("miIO 标题错误: %q", got)
+	}
+
+	if got := huntProtocolLabel(service); got != "miIO" {
+		t.Errorf("miIO 协议标签错误: %q", got)
+	}
+
+	if !huntIsCamera(service) {
+		t.Error("米家设备应作为摄像头候选列出")
+	}
+}
+
+func TestBuildHuntInventoryMergesSources(t *testing.T) {
+	inventory := buildHuntInventory(
+		[]string{"192.168.1.20", "192.168.1.21"},
+		[]discovery.Neighbor{
+			{IP: "192.168.1.20", MAC: "34:CE:00:11:22:33", Complete: true},
+			{IP: "192.168.1.21", MAC: "", Complete: false},
+		},
+		map[string][]int{"192.168.1.21": {80, 554}},
+		[]huntService{
+			{Host: "192.168.1.21", Port: 554, Protocol: "rtsp", Kinds: []string{"rtsp"}},
+		},
+	)
+
+	if len(inventory) != 2 {
+		t.Fatalf("应合并出 2 台主机，实际 %+v", inventory)
+	}
+
+	byHost := make(map[string]huntHost, len(inventory))
+	for _, host := range inventory {
+		byHost[host.Host] = host
+	}
+
+	xiaomi := byHost["192.168.1.20"]
+	if !strings.Contains(xiaomi.Vendor, "Xiaomi") || xiaomi.MAC != "34:ce:00:11:22:33" {
+		t.Errorf("小米 OUI 未识别: %+v", xiaomi)
+	}
+
+	rtspHost := byHost["192.168.1.21"]
+	if len(rtspHost.Ports) != 2 || rtspHost.Ports[0] != 80 || rtspHost.Ports[1] != 554 {
+		t.Errorf("开放端口未合并排序: %+v", rtspHost.Ports)
+	}
+
+	if len(rtspHost.Services) == 0 || rtspHost.Services[0] != "RTSP 服务" {
+		t.Errorf("服务标签未合并: %+v", rtspHost.Services)
+	}
+}
+
+func TestHuntScopeContains(t *testing.T) {
+	scope := huntScope{Subnets: []string{"10.0.0.0/16"}}
+	if !scope.contains("10.0.7.8") {
+		t.Error("10.0.7.8 应在 10.0.0.0/16 内")
+	}
+
+	if scope.contains("11.0.0.1") {
+		t.Error("11.0.0.1 不应在扫描范围内")
+	}
+
+	single := huntScope{Hosts: []string{"192.168.1.9"}}
+	if !single.contains("192.168.1.9") || single.contains("192.168.1.10") {
+		t.Error("单主机范围过滤错误")
+	}
+}
+
+func TestMergeHuntHosts(t *testing.T) {
+	merged := mergeHuntHosts(
+		[]string{"192.168.1.10", "192.168.1.2"},
+		[]string{"192.168.1.2", "192.168.1.100"},
+	)
+
+	want := []string{"192.168.1.2", "192.168.1.10", "192.168.1.100"}
+	if len(merged) != len(want) {
+		t.Fatalf("合并结果 = %v，期望 %v", merged, want)
+	}
+
+	for index, host := range want {
+		if merged[index] != host {
+			t.Errorf("第 %d 台 = %s，期望 %s", index, merged[index], host)
+		}
+	}
+}
+
+// TestScanHuntHostsPortLevelPool 验证端口级并发扫描：多台主机共用
+// 一个端口任务池，命中结果按主机聚合，且 JSON 模式不输出进度。
+func TestScanHuntHostsPortLevelPool(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	raw := strings.TrimPrefix(server.URL, "http://")
+	_, portText, err := net.SplitHostPort(raw)
+	if err != nil {
+		t.Fatalf("解析测试服务地址失败: %v", err)
+	}
+
+	port, err := strconv.Atoi(portText)
+	if err != nil {
+		t.Fatalf("解析端口失败: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	openPorts := scanHuntHosts(ctx,
+		[]string{"127.0.0.1", "127.0.0.2", "127.0.0.3"},
+		huntOptions{Ports: []int{port}, Timeout: 300 * time.Millisecond, Threads: 4, JSON: true})
+
+	if len(openPorts) != 1 {
+		t.Fatalf("应只有 127.0.0.1 有开放端口，实际 %+v", openPorts)
+	}
+
+	ports, ok := openPorts["127.0.0.1"]
+	if !ok || len(ports) != 1 || ports[0] != port {
+		t.Errorf("127.0.0.1 开放端口错误: %+v", openPorts)
+	}
+}
+
+func TestHuntVendorCandidates(t *testing.T) {
+	inventory := []huntHost{
+		{Host: "192.168.1.20", MAC: "34:ce:00:11:22:33", Vendor: "Xiaomi（小米 / 米家）"},
+		{Host: "192.168.1.21", MAC: "00:40:8c:11:22:33", Vendor: "Axis（安讯士）", Services: []string{"ONVIF 设备"}},
+		{Host: "192.168.1.22"},
+	}
+
+	candidates := huntVendorCandidates(inventory)
+	if len(candidates) != 1 || candidates[0].Host != "192.168.1.20" {
+		t.Fatalf("只应保留无协议指纹的厂商候选，实际 %+v", candidates)
 	}
 }

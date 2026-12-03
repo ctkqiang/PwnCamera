@@ -151,7 +151,7 @@ export const features: Feature[] = [
   {
     icon: '⌖',
     title: '多协议狩猎',
-    body: 'hunt 先 TCP 探活再按端口做指纹：ONVIF / RTSP / MJPEG / 抓拍 / JSON 遥测 / WebRTC 信令，连手机上的 IP Webcam、DroidCam 与 MediaMTX、go2rtc 网关都能认出来，每条结果都带证据。',
+    body: 'hunt 按真实掩码展开网段，先做 ARP/邻居表存活发现，再叠加 WS-Discovery / mDNS / SSDP / miIO 与 TCP 指纹：ONVIF / RTSP / MJPEG / 抓拍 / WebRTC 信令，连米家摄像头、手机 IP Webcam、DroidCam 与 MediaMTX、go2rtc 网关都能认出来，每条结果都带证据。',
   },
   {
     icon: '☷',
@@ -237,7 +237,7 @@ export const quickStart = [
   {
     title: '一次扫完网段里的摄像头',
     code: `pwncamera hunt en0`,
-    desc: '先 TCP 探活，再对开放端口做协议指纹：ONVIF、RTSP、HTTP(S) 面板、MJPEG、WebRTC 网关与手机端 IP 摄像头 App。每条命中带证据，普通路由器面板默认不报。',
+    desc: '按真实掩码展开网段，先用 ARP/邻居表确认哪些主机在线，再叠加 WS-Discovery、mDNS、SSDP、小米 miIO 与 TCP 协议指纹。每条命中带证据；--inventory 还能列出全部在线设备。',
   },
   {
     title: '只关心 ONVIF 设备',
@@ -274,6 +274,9 @@ export const commandGroups: CommandGroup[] = [
       { command: '--all-http', desc: '普通 HTTP 面板也列出来' },
       { command: '--no-onvif / --no-rtsp / --no-http', desc: '跳过对应协议确认' },
       { command: '--threads <N> / --timeout <sec>', desc: '并发与单次探测超时' },
+      { command: '--wide', desc: '按网卡真实掩码扫描整个网段（上限 /16）' },
+      { command: '--inventory', desc: '列出全部在线主机（MAC / 厂商 / 端口 / 服务）' },
+      { command: '--no-broadcast / --no-miio / --no-neighbor', desc: '关闭广播发现 / miIO / 邻居表存活发现' },
       { command: '--json', desc: '结构化输出（适合脚本）' },
     ],
   },
@@ -403,7 +406,7 @@ export const mcpTools: McpToolRow[] = [
   { tool: 'pwncamera_help', desc: '命令总览或单命令用法', args: 'topic' },
   { tool: 'discover_devices', desc: '发现局域网 ONVIF 设备', args: 'interface · sweep · sweep_only · sweep_target · duration · no_cache' },
   { tool: 'audit_target', desc: '被动安全态势与已知 CVE 指纹匹配（支持离线）', args: 'target（在线）· offline · vendor · model · firmware · banner · json · confirm' },
-  { tool: 'hunt_lan', desc: '局域网狩猎：ONVIF/RTSP/HTTP/MJPEG/WebRTC/手机 App', args: 'target*（CIDR/IP/网卡/all）· ports · deep · all_http · no_http · threads · timeout' },
+  { tool: 'hunt_lan', desc: '局域网狩猎：ONVIF/RTSP/HTTP/MJPEG/WebRTC/miIO/手机 App', args: 'target*（CIDR/IP/网卡/all）· ports · deep · all_http · wide · inventory · mdns · ssdp · allow_untrusted_discovery_text · threads · timeout' },
   { tool: 'scan_target', desc: '完整评估：ONVIF 认证 → 枚举 → RTSP → 通道', args: 'target* · onvif_username/password · username/password · threads · timeout · no_video · skip_onvif · skip_rtsp' },
   { tool: 'onvif_query', desc: 'ONVIF 单项枚举', args: 'target* · action*（info/users/network/profiles/streams/snapshots/osd/logs/ptz）· onvif_port · username · password' },
   { tool: 'onvif_control', desc: 'ONVIF 控制，危险动作需确认', args: 'target* · action*（reboot/reset/move/deface/undeface）· confirm · direction · seconds · message' },
@@ -556,12 +559,12 @@ export const faqs: FaqItem[] = [
   {
     question: 'hunt 和 discover 有什么区别？',
     answer:
-      'discover 只找 ONVIF 设备，默认依赖 WS-Discovery 组播（--sweep 才走 TCP 扫描）；hunt 先对网段做 TCP 探活，再按端口确认 ONVIF / RTSP / HTTP(S) 面板 / MJPEG / WebRTC 网关与手机端 IP 摄像头 App。只想找 ONVIF 用 discover；想「网段里凡是像摄像头的都看一眼」用 hunt。hunt 默认只报像摄像头的服务，普通路由器面板要加 --all-http 才列出；WebRTC 只覆盖 HTTP 信令面（WHEP / WHIP、MediaMTX / go2rtc API），纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。',
+      'discover 只找 ONVIF 设备，默认依赖 WS-Discovery 组播（--sweep 才走 TCP 扫描）；hunt 先按网卡真实掩码展开候选主机，用 ARP/邻居表确认在线设备，再叠加 WS-Discovery / mDNS / SSDP / 小米 miIO 与 TCP 协议指纹。只想找 ONVIF 用 discover；想「网段里凡是像摄像头的都看一眼、连米家摄像头也不漏」用 hunt。hunt 默认只报像摄像头的服务，普通路由器面板要加 --all-http 才列出；--inventory 可列出全部在线设备。WebRTC 只覆盖 HTTP 信令面（WHEP / WHIP、MediaMTX / go2rtc API），纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。',
   },
   {
     question: 'hunt 在 Termux / 手机 Wi-Fi 上结果全是 0？',
     answer:
-      '先看输出里的「开放端口」：0 台有开放端口时，手机很可能走的是移动数据（rmnet / ccmni）而不是 Wi-Fi，用 pwncamera hunt wlan0；也可能是 Wi-Fi 开了 AP 隔离 / 访客网络（手机访问不到局域网设备）、摄像头在别的网段（pwncamera hunt <CIDR>）、或 VPN / 代理把请求带出了本网段。有开放端口但没命中指纹时：pwncamera hunt <IP> --all-http -v 看网页面板与证据，--deep 扩大端口，或对具体 IP 跑 pwncamera scan。摄像头 / NVR 的 Web UI 要求登录时会以「HTTP 面板（需认证）」列出，不会丢弃。',
+      '先看输出里的「邻居发现」与「开放端口」：候选很多但在线数为 0，通常是 AP 隔离 / 访客网络或目标跨路由；手机走移动数据（rmnet / ccmni）时用 pwncamera hunt wlan0。摄像头在更大网段时加 --wide 或显式 --target <CIDR>（上限 /16）；家中小米/米家摄像头只连云端、不开放 TCP 端口，hunt 会发 miIO UDP 54321 单播并在清单里标注。有开放端口但没命中指纹时：pwncamera hunt <IP> --all-http -v 看网页面板与证据，--deep 扩大端口，或对具体 IP 跑 pwncamera scan。摄像头 / NVR 的 Web UI 要求登录时会以「HTTP 面板（需认证）」列出，不会丢弃。',
   },
   {
     question: 'rtsp_inspect 为什么拒绝探测公网目标？',

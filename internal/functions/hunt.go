@@ -5,9 +5,11 @@
 //   - hunt 回答「网段里哪些服务像摄像头」：ONVIF、RTSP、HTTP(S) 面板、
 //     MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）、手机端 IP 摄像头 App。
 //
-// 三个现场事实决定了它的形态：
+// 现场事实决定了它的形态：
 //   - 手机上的 IP Webcam / DroidCam 不是 ONVIF 设备，但确实在往外供流；
-//   - 组播在 VPN / Termux / macOS 本地网络权限下经常不可用，所以先做 TCP 扫描；
+//   - 商场 / 企业网段常是 /22、/16，必须按真实掩码展开，且先确认哪些主机在线；
+//   - 米家摄像头只连云端、只监听 UDP 54321，TCP 端口扫描永远看不到它；
+//   - 组播在 VPN / Termux / AP 隔离下经常不可用，所以组播之外还有 ARP 与 miIO 单播；
 //   - 只暴露 HTTP 面板的设备没有发现协议，只能靠已知端点做启发式判定，
 //     因此每条结果都带证据字符串，能复核「为什么把它算成摄像头」。
 package functions
@@ -25,6 +27,7 @@ import (
 	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
+	"github.com/ctkqiang/pwncamera/internal/model"
 	"github.com/ctkqiang/pwncamera/internal/network/camproto"
 	"github.com/ctkqiang/pwncamera/internal/network/common"
 	"github.com/ctkqiang/pwncamera/internal/network/discovery"
@@ -47,6 +50,15 @@ const (
 	huntMaxPorts = 128
 	// huntRTSPTimeout 是 RTSP 确认（OPTIONS）的超时。
 	huntRTSPTimeout = 1500 * time.Millisecond
+	// huntBroadcastWindow 是多播/广播发现（WS-Discovery / mDNS / SSDP / miIO）
+	// 的默认窗口。默认开启是刻意的：只做 TCP 扫描会漏掉只连云端、不开放
+	// 端口的设备（例如米家摄像头）。
+	huntBroadcastWindow = 3 * time.Second
+	// huntPortWorkerFactor 把一个「主机并发」换算成端口级并发：
+	// 大网段里逐台串行扫端口会让单台超时被放大 20 倍。
+	huntPortWorkerFactor = 4
+	// huntMaxPortWorkers 是端口级并发上限，避免把家用路由器打满。
+	huntMaxPortWorkers = 512
 )
 
 // huntONVIFTimeout 是 ONVIF 确认（SOAP）的超时。
@@ -88,7 +100,7 @@ var deepExtraPorts = []int{
 
 // huntOptions 是 hunt 子命令的运行参数。
 type huntOptions struct {
-	// Target 是网卡名、CIDR 或单个 IP；为空时用默认出口的 /24。
+	// Target 是网卡名、CIDR 或单个 IP；为空时用默认路由物理网卡的网段。
 	Target  string
 	Ports   []int
 	Timeout time.Duration
@@ -98,8 +110,17 @@ type huntOptions struct {
 	NoRTSP        bool
 	NoHTTP        bool
 	NoProprietary bool
-	MDNS          bool
-	SSDP          bool
+	// MDNS / SSDP / ONVIFDiscovery / MIIO 默认开启：只扫 TCP 端口会漏掉
+	// 只连云端、不开放端口的设备（商场摄像头、米家摄像头）。
+	MDNS           bool
+	SSDP           bool
+	ONVIFDiscovery bool
+	MIIO           bool
+	// Neighbor 开启 ARP / 邻居表存活发现；Wide 按真实掩码扫到 /16。
+	Neighbor bool
+	Wide     bool
+	// Inventory 把发现的全部在线主机（不只摄像头）列成清单。
+	Inventory bool
 	// AllHTTP 把普通 HTTP 面板也列出来，而不只报「像摄像头」的服务。
 	AllHTTP bool
 	Deep    bool
@@ -108,6 +129,8 @@ type huntOptions struct {
 
 	// onvifPorts 是 ONVIF 知识库端口，运行时由 sweepPorts 填充。
 	onvifPorts []int
+	// broadcastHosts 是 miIO 单播扫描的候选主机，运行时由 runHunt 填充。
+	broadcastHosts []string
 }
 
 // huntService 是一条狩猎结果（一台主机的一个端口）。
@@ -118,6 +141,7 @@ type huntService struct {
 	Scheme   string   `json:"scheme,omitempty"`
 	Kinds    []string `json:"kinds,omitempty"`
 	App      string   `json:"app,omitempty"`
+	Vendor   string   `json:"vendor,omitempty"`
 	Title    string   `json:"title,omitempty"`
 	Server   string   `json:"server,omitempty"`
 	Auth     string   `json:"auth,omitempty"`
@@ -156,13 +180,18 @@ func Hunt(arguments []string) error {
 // parseHuntOptions 解析参数。
 func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	options := huntOptions{
-		Timeout: huntDefaultTimeout,
-		Threads: huntDefaultThreads,
+		Timeout:        huntDefaultTimeout,
+		Threads:        huntDefaultThreads,
+		MDNS:           true,
+		SSDP:           true,
+		ONVIFDiscovery: true,
+		MIIO:           true,
+		Neighbor:       true,
 	}
 
 	flagSet := NewFlagSet("hunt")
 
-	target := flagSet.String("target", "", "扫描目标（CIDR 或单个 IP），留空用网卡所在 /24")
+	target := flagSet.String("target", "", "扫描目标（CIDR 或单个 IP），留空用网卡所在网段")
 	portSpec := flagSet.String("ports", "", "只扫描这些端口（逗号分隔，支持区间）")
 	timeoutSeconds := flagSet.Int("timeout", int(huntDefaultTimeout/time.Second), "单次探测超时（秒）")
 	threads := flagSet.Int("threads", huntDefaultThreads, "主机并发数（上限 128）")
@@ -171,8 +200,17 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	noRTSP := flagSet.Bool("no-rtsp", false, "跳过 RTSP 确认")
 	noHTTP := flagSet.Bool("no-http", false, "跳过 HTTP(S) 指纹")
 	noProprietary := flagSet.Bool("no-proprietary", false, "跳过雄迈/大华私有协议指纹")
-	useMDNS := flagSet.Bool("mdns", false, "追加 mDNS / DNS-SD 摄像头发现")
-	useSSDP := flagSet.Bool("ssdp", false, "追加 SSDP / UPnP 摄像头发现")
+	// 兼容旧开关：--mdns / --ssdp 现已默认开启，保留是为了不让旧脚本报错。
+	useMDNS := flagSet.Bool("mdns", false, "（兼容保留）mDNS / DNS-SD 摄像头发现；现已默认开启")
+	useSSDP := flagSet.Bool("ssdp", false, "（兼容保留）SSDP / UPnP 摄像头发现；现已默认开启")
+	noMDNS := flagSet.Bool("no-mdns", false, "跳过 mDNS / DNS-SD 发现")
+	noSSDP := flagSet.Bool("no-ssdp", false, "跳过 SSDP / UPnP 发现")
+	noONVIFDiscovery := flagSet.Bool("no-onvif-discovery", false, "跳过 WS-Discovery 组播/广播发现")
+	noBroadcast := flagSet.Bool("no-broadcast", false, "跳过全部组播/广播发现（mDNS / SSDP / WS-Discovery）")
+	noMIIO := flagSet.Bool("no-miio", false, "跳过小米 miIO 设备发现（UDP 54321）")
+	noNeighbor := flagSet.Bool("no-neighbor", false, "跳过 ARP / 邻居表存活发现（直接扫描全部候选主机）")
+	wide := flagSet.Bool("wide", false, "按网卡真实掩码扫描整个网段（上限 /16），而不是只扫 /24")
+	inventory := flagSet.Bool("inventory", false, "列出发现的全部在线主机（MAC / 厂商 / 端口 / 服务）")
 	allHTTP := flagSet.Bool("all-http", false, "普通 HTTP 面板也列出来")
 	jsonOutput := flagSet.Bool("json", false, "以 JSON 输出（适合脚本）")
 
@@ -211,8 +249,29 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	options.NoRTSP = *noRTSP
 	options.NoHTTP = *noHTTP
 	options.NoProprietary = *noProprietary
-	options.MDNS = *useMDNS
-	options.SSDP = *useSSDP
+	options.MDNS = !*noMDNS
+	options.SSDP = !*noSSDP
+	options.ONVIFDiscovery = !*noONVIFDiscovery
+	options.MIIO = !*noMIIO
+	options.Neighbor = !*noNeighbor
+	options.Wide = *wide
+	options.Inventory = *inventory
+
+	// 兼容旧开关：显式 --mdns / --ssdp 只可能把已默认开启的能力重新打开。
+	if *useMDNS {
+		options.MDNS = true
+	}
+
+	if *useSSDP {
+		options.SSDP = true
+	}
+
+	if *noBroadcast {
+		options.MDNS = false
+		options.SSDP = false
+		options.ONVIFDiscovery = false
+	}
+
 	options.AllHTTP = *allHTTP
 	options.Deep = *deep
 	options.JSON = *jsonOutput
@@ -230,8 +289,9 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 		return options, false, errors.New("--timeout 必须在 1 到 30 秒之间")
 	}
 
-	if options.NoONVIF && options.NoRTSP && options.NoHTTP && !options.MDNS && !options.SSDP {
-		return options, false, errors.New("--no-onvif / --no-rtsp / --no-http 不能同时生效")
+	if options.NoONVIF && options.NoRTSP && options.NoHTTP && options.NoProprietary &&
+		!options.MDNS && !options.SSDP && !options.ONVIFDiscovery && !options.MIIO && !options.Neighbor {
+		return options, false, errors.New("所有发现与探测方式都被关闭了；至少保留一种")
 	}
 
 	if *portSpec != "" {
@@ -288,16 +348,16 @@ func defaultHuntPorts(deep bool) []int {
 
 // runHunt 是狩猎主流程：TCP 探活 → 端口指纹 → 汇总。
 func runHunt(ctx context.Context, options huntOptions) error {
-	hosts, label, err := huntHosts(options)
+	scope, err := huntScopeFor(options)
 	if err != nil {
 		return err
 	}
 
-	if len(hosts) == 0 {
-		return fmt.Errorf("%s 里没有可扫描的主机", label)
+	if len(scope.Hosts) == 0 {
+		return fmt.Errorf("%s 里没有可扫描的主机", scope.Label)
 	}
 
-	hosts, err = GuardTargetHosts("hunt", "sweep", hosts, label)
+	hosts, err := GuardTargetHosts("hunt", "sweep", scope.Hosts, scope.Label)
 	if err != nil {
 		return err
 	}
@@ -305,152 +365,149 @@ func runHunt(ctx context.Context, options huntOptions) error {
 	options.onvifPorts = sweepPorts()
 
 	started := time.Now()
+	candidateCount := len(hosts)
 
 	if !options.JSON {
-		utilities.Heading("局域网狩猎", label)
+		utilities.Heading("局域网狩猎", scope.Label)
 
 		// Termux 双卡场景最常见的「0 结果」原因：默认路由走了蜂窝，
 		// 扫描的是运营商网段而不是摄像头所在的 Wi-Fi。
 		for _, marker := range []string{"rmnet", "ccmni", "pdp", "wwan", "clat"} {
-			if strings.Contains(strings.ToLower(label), marker) {
+			if strings.Contains(strings.ToLower(scope.Label), marker) {
 				utilities.Warn("当前网卡像移动数据出口（%s），可能不是摄像头所在 Wi-Fi", marker)
 				utilities.Info("改用 Wi-Fi 网卡：pwncamera hunt wlan0；或指定网段：pwncamera hunt <CIDR>")
 				break
 			}
 		}
 
+		if scope.Hint != "" {
+			utilities.Note("%s", scope.Hint)
+		}
+
+		modes := make([]string, 0, 3)
+		if options.Neighbor && scope.OnLink {
+			modes = append(modes, "邻居发现")
+		}
+
+		if options.MDNS || options.SSDP || options.ONVIFDiscovery || options.MIIO {
+			modes = append(modes, "协议发现（WS-Discovery/mDNS/SSDP/miIO）")
+		}
+
+		modes = append(modes, "TCP 指纹")
+		discoveryMode := strings.Join(modes, " + ")
+
 		pairs := []utilities.KeyValue{
-			{Key: "目标", Value: label},
-			{Key: "主机", Value: fmt.Sprintf("%d 台", len(hosts))},
+			{Key: "目标", Value: scope.Label},
+			{Key: "候选主机", Value: fmt.Sprintf("%d 台", candidateCount)},
 			{Key: "端口", Value: joinInts(options.Ports)},
 			{Key: "并发", Value: fmt.Sprintf("%d", options.Threads)},
 			{Key: "超时", Value: utilities.FormatDuration(options.Timeout)},
+			{Key: "发现方式", Value: discoveryMode},
 		}
 
 		utilities.Block(pairs, 2)
-		utilities.Note("先 TCP 探活，再按端口做 ONVIF / RTSP / HTTP(S) 指纹；输出带证据，便于复核")
+		utilities.Note("先确认网段里哪些主机在线，再按端口做 ONVIF / RTSP / HTTP(S) / miIO 指纹；输出带证据，便于复核")
 	}
 
-	openPorts := scanHuntHosts(ctx, hosts, options)
+	scanHosts := hosts
+	neighborLabel := "已关闭"
+
+	if !options.Neighbor {
+		neighborLabel = "已关闭（--no-neighbor）"
+	} else if !scope.OnLink {
+		neighborLabel = "不适用（目标不在本机直连网段）"
+	}
+
+	var neighbors []discovery.Neighbor
+
+	if options.Neighbor && scope.OnLink {
+		live, entries, neighborErr := discoverHuntNeighbors(ctx, scope, hosts)
+
+		switch {
+		case ctx.Err() != nil:
+			return nil
+
+		case neighborErr != nil:
+			neighborLabel = "不可用：" + neighborErr.Error()
+
+			if !options.JSON {
+				utilities.Warn("邻居发现不可用：%v", neighborErr)
+				utilities.Note("继续按候选列表完整扫描；Android 10+ / 精简容器常限制邻居表读取")
+			}
+
+			// 大网段没有存活裁剪时，完整 TCP 扫描会以小时计；
+			// 与其让用户等着，不如报错并给出可执行的下一步。
+			if candidateCount > huntNeighborFallbackLimit {
+				return fmt.Errorf("候选 %d 台主机超过 %d 台，但邻居发现不可用（%v）；请用更小的 CIDR，或加 --no-neighbor 明确接受完整扫描",
+					candidateCount, huntNeighborFallbackLimit, neighborErr)
+			}
+
+		case len(live) > 0:
+			neighbors = entries
+			remaining := huntNonIPv4Hosts(hosts)
+			scanHosts = mergeHuntHosts(live, remaining)
+
+			ipv4Total := len(huntNeighborHosts(hosts))
+			neighborLabel = fmt.Sprintf("%d/%d 台 IPv4 主机在线", len(live), ipv4Total)
+
+			if !options.JSON {
+				utilities.Info("邻居发现（ARP）：%s，跳过离线地址", neighborLabel)
+			}
+
+		default:
+			neighborLabel = fmt.Sprintf("0/%d 台解析到 MAC，退回完整扫描", len(huntNeighborHosts(hosts)))
+
+			if !options.JSON {
+				utilities.Warn("邻居发现没有拿到任何 MAC（可能是 AP 隔离或网段跨路由），改为完整 TCP 扫描")
+			}
+		}
+	}
+
+	options.broadcastHosts = scanHosts
+
+	// 组播/广播发现先跑：WS-Discovery 与 miIO 能直接给出「只连云端、
+	// 不开放端口」的设备地址；这些地址随后并入 TCP 扫描列表。
+	var extra []huntService
+	if options.MDNS || options.SSDP || options.ONVIFDiscovery || options.MIIO {
+		extra = runHuntBroadcastDiscovery(ctx, options)
+	}
+
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	broadcastHosts := make([]string, 0, len(extra))
+	for _, service := range extra {
+		if service.Host != "" && scope.contains(service.Host) {
+			broadcastHosts = append(broadcastHosts, service.Host)
+		}
+	}
+
+	scanHosts = mergeHuntHosts(scanHosts, broadcastHosts)
+
+	openPorts := scanHuntHosts(ctx, scanHosts, options)
 
 	if ctx.Err() != nil {
 		return nil
 	}
 
 	services := probeHuntServices(ctx, openPorts, options)
+	services = mergeHuntServices(services, extra)
 
-	if options.MDNS || options.SSDP {
-		extra := runHuntBroadcastDiscovery(ctx, options)
-		services = mergeHuntServices(services, extra)
-	}
+	// 清单只收有证据的主机（邻居表完整条目 / 开放端口 / 协议指纹），
+	// 不把「只是被扫过、没回应」的候选地址塞进 JSON。
+	inventory := buildHuntInventory(huntNeighborHostsFromEntries(neighbors), neighbors, openPorts, services)
 
-	return reportHuntServices(services, len(hosts), openPorts, time.Since(started), label, options)
-}
-
-// huntHosts 把目标解析成主机列表与可读标签。
-//
-// 目标可以是网卡名（en0）、all、CIDR（192.168.1.0/24）或单个 IP。
-// 多网卡时逐块扫描并去重，避免只扫了默认出口。
-func huntHosts(options huntOptions) ([]string, string, error) {
-	target := strings.TrimSpace(options.Target)
-	normalizedTarget := common.NormalizeHost(target)
-
-	if target != "" && (strings.Contains(target, "/") || net.ParseIP(normalizedTarget) != nil) {
-		localIP := ""
-
-		// 按地址族挑本机地址：CIDR 形式 ParseIP 返回 nil，
-		// 必须先看网段族，否则 v6 目标会拿 v4 地址去比对「跳过自己」。
-		parsed := net.ParseIP(normalizedTarget)
-		isIPv6 := common.IsIPv6Subnet(target) || (parsed != nil && parsed.To4() == nil)
-
-		selection := common.GetLANInterface()
-		if isIPv6 {
-			localIP = selection.IPv6
-		} else {
-			localIP = selection.IPv4
-		}
-
-		hosts, label, err := sweepHosts(target, localIP)
-		if err != nil {
-			return nil, "", err
-		}
-
-		sortHosts(hosts)
-
-		return hosts, label, nil
-	}
-
-	selections, err := resolveHuntInterfaces(target)
-	if err != nil {
-		return nil, "", err
-	}
-
-	seenHosts := make(map[string]bool)
-	seenNetworks := make(map[string]bool)
-	hosts := make([]string, 0, 256)
-	labels := make([]string, 0, len(selections))
-
-	for _, selection := range selections {
-		// 固定 /24：接口掩码在 Termux / 部分 Android ROM 上可能缺失或异常，
-		// 直接按掩码算会出现空网段或错误 /24；摄像头几乎都在同一 /24。
-		// v4 与 v6 各自独立收集：双栈网卡两侧都可能有目标，纯 v6 网卡
-		// 也不能因为没有 v4 就整块漏掉。
-		labelAdded := false
-
-		collect := func(subnet string, localIP string) error {
-			if subnet == "" || seenNetworks[subnet] {
-				return nil
-			}
-
-			seenNetworks[subnet] = true
-
-			subnetHosts, _, sweepError := sweepHosts(subnet, localIP)
-			if sweepError != nil {
-				return sweepError
-			}
-
-			// 同一网卡的 v4 与 v6 两侧各贡献一个网段，但标签只记一次。
-			if !labelAdded {
-				labels = append(labels, huntInterfaceLabel(selection))
-				labelAdded = true
-			}
-
-			for _, host := range subnetHosts {
-				if seenHosts[host] {
-					continue
-				}
-
-				seenHosts[host] = true
-				hosts = append(hosts, host)
-			}
-
-			return nil
-		}
-
-		if err := collect(common.Network24(selection.IPv4), selection.IPv4); err != nil {
-			return nil, "", err
-		}
-
-		ipv6Subnet := common.FormatInterfaceIPv6Subnet(selection)
-		if ipv6Subnet != "" && !seenNetworks[ipv6Subnet] {
-			// 前缀过宽（接口常见的 /64）时跳过并给出可执行的下一步，
-			// 而不是把整轮狩猎拖进无法枚举的地址空间。
-			if common.SubnetPrefixLen(ipv6Subnet) < common.IPv6AutoScanMaxPrefix {
-				utilities.Info("网卡 %s 的 IPv6 网段 %s 过宽，已跳过；如需狩猎请用 --target 指定 /%d 以内的 CIDR",
-					selection.Name, ipv6Subnet, common.IPv6AutoScanMaxPrefix)
-			} else if err := collect(ipv6Subnet, selection.IPv6); err != nil {
-				return nil, "", err
-			}
-		}
-	}
-
-	if len(hosts) == 0 {
-		return nil, "", errors.New("没有可用的网段，请用 --target 指定 CIDR 或 IP")
-	}
-
-	sortHosts(hosts)
-
-	return hosts, strings.Join(labels, " · "), nil
+	return reportHuntServices(huntReportData{
+		Services:       services,
+		Inventory:      inventory,
+		CandidateHosts: candidateCount,
+		ScannedHosts:   len(scanHosts),
+		OpenPorts:      openPorts,
+		Elapsed:        time.Since(started),
+		Label:          scope.Label,
+		Neighbor:       neighborLabel,
+	}, options)
 }
 
 // resolveHuntInterfaces 解析网卡参数。
@@ -558,28 +615,50 @@ func hostKey(host string) (int, []byte) {
 // scanHuntHosts 对每台主机做 TCP 探活，返回 host → 开放端口。
 func scanHuntHosts(ctx context.Context, hosts []string, options huntOptions) map[string][]int {
 	openPorts := make(map[string][]int, len(hosts))
+
+	if len(hosts) == 0 || len(options.Ports) == 0 {
+		return openPorts
+	}
+
 	started := time.Now()
+	totalPairs := len(hosts) * len(options.Ports)
+
+	// 端口级并发：/16 网段里逐台串行扫端口会把「单台 21 次超时」
+	// 放大成整轮小时级等待。--threads 仍表示主机并发，这里按倍数换算。
+	workers := options.Threads * huntPortWorkerFactor
+	if workers > huntMaxPortWorkers {
+		workers = huntMaxPortWorkers
+	}
+
+	if workers < 1 {
+		workers = 1
+	}
+
+	if workers > totalPairs {
+		workers = totalPairs
+	}
 
 	if !options.JSON {
-		utilities.Info("扫描 %d 台主机 × %d 个端口（并发 %d，单次超时 %s）",
-			len(hosts), len(options.Ports), options.Threads, utilities.FormatDuration(options.Timeout))
+		utilities.Info("扫描 %d 台主机 × %d 个端口（主机并发 %d / 端口并发 %d，单次超时 %s）",
+			len(hosts), len(options.Ports), options.Threads, workers, utilities.FormatDuration(options.Timeout))
 
 		utilities.StartProgress("准备 TCP 探活...")
 		utilities.SetProgressStart()
 	}
 
-	tasks := make(chan string)
+	tasks := make(chan hostPort)
+	openByHost := make(map[string][]int, len(hosts))
+	remaining := make(map[string]int, len(hosts))
+
+	for _, host := range hosts {
+		remaining[host] = len(options.Ports)
+	}
 
 	var (
-		waitGroup sync.WaitGroup
-		stateLock sync.Mutex
-		completed int
+		waitGroup     sync.WaitGroup
+		stateLock     sync.Mutex
+		completedHost int
 	)
-
-	workers := options.Threads
-	if workers > len(hosts) {
-		workers = len(hosts)
-	}
 
 	waitGroup.Add(workers)
 
@@ -587,29 +666,28 @@ func scanHuntHosts(ctx context.Context, hosts []string, options huntOptions) map
 		go func() {
 			defer waitGroup.Done()
 
-			for host := range tasks {
+			for task := range tasks {
 				select {
 				case <-ctx.Done():
 					return
 				default:
 				}
 
-				ports := openPortsForHost(host, options.Ports, options.Timeout)
+				if common.IsTCPPortOpen(task.Host, task.Port, options.Timeout) {
+					stateLock.Lock()
+					openByHost[task.Host] = append(openByHost[task.Host], task.Port)
+					stateLock.Unlock()
+				}
 
 				stateLock.Lock()
 
-				if len(ports) > 0 {
-					openPorts[host] = ports
+				remaining[task.Host]--
+				if remaining[task.Host] == 0 {
+					completedHost++
 
-					if utilities.VerboseEnabled() {
-						utilities.Verbose("%s 开放端口: %s", host, joinInts(ports))
+					if !options.JSON {
+						utilities.UpdateProgress(completedHost, len(hosts), "探活 "+task.Host)
 					}
-				}
-
-				completed++
-
-				if !options.JSON {
-					utilities.UpdateProgress(completed, len(hosts), "探活 "+host)
 				}
 
 				stateLock.Unlock()
@@ -617,41 +695,50 @@ func scanHuntHosts(ctx context.Context, hosts []string, options huntOptions) map
 		}()
 	}
 
+feed:
 	for _, host := range hosts {
-		select {
-		case <-ctx.Done():
-			close(tasks)
-			waitGroup.Wait()
-			utilities.StopProgress()
-
-			return openPorts
-		case tasks <- host:
+		for _, port := range options.Ports {
+			select {
+			case <-ctx.Done():
+				break feed
+			case tasks <- hostPort{Host: host, Port: port}:
+			}
 		}
 	}
 
 	close(tasks)
 	waitGroup.Wait()
 
+	stateLock.Lock()
+	for host, ports := range openByHost {
+		sort.Ints(ports)
+		openPorts[host] = ports
+	}
+	stateLock.Unlock()
+
 	if !options.JSON {
 		utilities.StopProgress()
-		utilities.Info("TCP 探活完成：%d 台主机有开放端口，用时 %s",
-			len(openPorts), utilities.FormatDuration(time.Since(started)))
-	}
 
-	return openPorts
-}
-
-// openPortsForHost 返回一台主机上开放的端口。
-func openPortsForHost(host string, ports []int, timeout time.Duration) []int {
-	open := make([]int, 0, len(ports))
-
-	for _, port := range ports {
-		if common.IsTCPPortOpen(host, port, timeout) {
-			open = append(open, port)
+		if ctx.Err() == nil {
+			utilities.Info("TCP 探活完成：%d 台主机有开放端口，用时 %s",
+				len(openPorts), utilities.FormatDuration(time.Since(started)))
 		}
 	}
 
-	return open
+	if utilities.VerboseEnabled() {
+		sortedHosts := make([]string, 0, len(openPorts))
+		for host := range openPorts {
+			sortedHosts = append(sortedHosts, host)
+		}
+
+		sortHosts(sortedHosts)
+
+		for _, host := range sortedHosts {
+			utilities.Verbose("%s 开放端口: %s", host, joinInts(openPorts[host]))
+		}
+	}
+
+	return openPorts
 }
 
 // hostPort 是一个待指纹的 host:port。
@@ -964,57 +1051,203 @@ func huntInterfaceLabel(selection common.InterfaceSelection) string {
 	return name + " " + subnet
 }
 
-// runHuntBroadcastDiscovery 执行 hunt 模式下的 mDNS / SSDP 补充发现。
+// runHuntBroadcastDiscovery 执行 hunt 模式的组播/广播发现：
+// WS-Discovery（ONVIF）、mDNS、SSDP 与小米 miIO。
+//
+// 这四个协议并行跑：串行各 3 秒会让默认狩猎多等 10 秒。命中的服务
+// 统一在窗口结束后打印，避免进度行与设备块交错。
 func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntService {
-	window := 3 * time.Second
+	window := huntBroadcastWindow
 	if options.Timeout > window {
 		window = options.Timeout
 	}
 
-	interfaceIP := ""
-	if selection := common.GetLANInterface(); selection.IPv4 != "" {
-		interfaceIP = selection.IPv4
+	if window > 5*time.Second {
+		window = 5 * time.Second
 	}
 
-	results := make([]huntService, 0, 4)
+	selection := common.GetLANInterface()
+	interfaceIP := selection.IPv4
+
+	if !options.JSON {
+		utilities.Info("组播/广播发现：WS-Discovery / mDNS / SSDP / miIO（窗口 %s）",
+			utilities.FormatDuration(window))
+	}
+
+	type broadcastResult struct {
+		label    string
+		services []huntService
+		err      error
+	}
+
+	resultChannel := make(chan broadcastResult, 4)
+	var waitGroup sync.WaitGroup
+
+	launch := func(label string, runner func() ([]huntService, error)) {
+		waitGroup.Add(1)
+
+		go func() {
+			defer waitGroup.Done()
+
+			services, err := runner()
+			resultChannel <- broadcastResult{label: label, services: services, err: err}
+		}()
+	}
+
+	if options.ONVIFDiscovery {
+		launch("WS-Discovery", func() ([]huntService, error) {
+			devices, err := onvif.Discover(ctx, interfaceIP, window)
+
+			services := make([]huntService, 0, len(devices))
+			for _, device := range devices {
+				services = append(services, onvifDeviceToHuntService(device))
+			}
+
+			return services, err
+		})
+	}
 
 	if options.MDNS {
-		if !options.JSON {
-			utilities.Info("追加 mDNS / DNS-SD 局域网发现（窗口 %s）", utilities.FormatDuration(window))
-		}
+		launch("mDNS", func() ([]huntService, error) {
+			found, err := discovery.DiscoverMDNS(ctx, interfaceIP, window)
 
-		if found, err := discovery.DiscoverMDNS(ctx, interfaceIP, window); err == nil {
+			services := make([]huntService, 0, len(found))
 			for _, item := range found {
-				service := discoveryToHuntService(item)
-				results = append(results, service)
-				if !options.JSON {
-					printHuntService(service)
-				}
+				services = append(services, discoveryToHuntService(item))
 			}
-		} else if !options.JSON {
-			utilities.Warn("mDNS 发现失败: %v", err)
-		}
+
+			return services, err
+		})
 	}
 
 	if options.SSDP {
-		if !options.JSON {
-			utilities.Info("追加 SSDP / UPnP 局域网发现（窗口 %s）", utilities.FormatDuration(window))
-		}
+		launch("SSDP", func() ([]huntService, error) {
+			found, err := discovery.DiscoverSSDP(ctx, interfaceIP, window)
 
-		if found, err := discovery.DiscoverSSDP(ctx, interfaceIP, window); err == nil {
+			services := make([]huntService, 0, len(found))
 			for _, item := range found {
-				service := discoveryToHuntService(item)
-				results = append(results, service)
-				if !options.JSON {
-					printHuntService(service)
+				services = append(services, discoveryToHuntService(item))
+			}
+
+			return services, err
+		})
+	}
+
+	if options.MIIO {
+		launch("miIO", func() ([]huntService, error) {
+			broadcasts := make([]string, 0, 2)
+			if selection.IPv4 != "" {
+				if address := common.SubnetBroadcast(selection.IPv4, selection.PrefixLen); address != "" {
+					broadcasts = append(broadcasts, net.JoinHostPort(address, fmt.Sprintf("%d", discovery.MiIODefaultPort)))
 				}
 			}
-		} else if !options.JSON {
-			utilities.Warn("SSDP 发现失败: %v", err)
+
+			broadcasts = append(broadcasts,
+				net.JoinHostPort("255.255.255.255", fmt.Sprintf("%d", discovery.MiIODefaultPort)))
+
+			found, err := discovery.DiscoverMiIO(ctx, discovery.MiIODiscoveryOptions{
+				InterfaceIP: interfaceIP,
+				Broadcasts:  broadcasts,
+				Hosts:       options.broadcastHosts,
+				Timeout:     window,
+			})
+
+			services := make([]huntService, 0, len(found))
+			for _, item := range found {
+				services = append(services, discoveryToHuntService(item))
+			}
+
+			return services, err
+		})
+	}
+
+	go func() {
+		waitGroup.Wait()
+		close(resultChannel)
+	}()
+
+	labels := make([]string, 0, 4)
+	byLabel := make(map[string]broadcastResult, 4)
+
+	for result := range resultChannel {
+		labels = append(labels, result.label)
+		byLabel[result.label] = result
+	}
+
+	sort.Strings(labels)
+
+	merged := make([]huntService, 0, 8)
+
+	for _, label := range labels {
+		result := byLabel[label]
+
+		if result.err != nil {
+			if !options.JSON && ctx.Err() == nil {
+				utilities.Warn("%s 发现失败: %v", label, result.err)
+			}
+
+			continue
+		}
+
+		merged = append(merged, result.services...)
+	}
+
+	sort.Slice(merged, func(left, right int) bool {
+		if merged[left].Host != merged[right].Host {
+			return hostLess(merged[left].Host, merged[right].Host)
+		}
+
+		return merged[left].Port < merged[right].Port
+	})
+
+	if !options.JSON {
+		printed := make(map[string]bool, len(merged))
+
+		for _, service := range merged {
+			key := fmt.Sprintf("%s|%d|%s", service.Host, service.Port, service.Protocol)
+			if printed[key] {
+				continue
+			}
+
+			printed[key] = true
+			printHuntService(service)
 		}
 	}
 
-	return results
+	return merged
+}
+
+// onvifDeviceToHuntService 把 WS-Discovery 结果转成统一狩猎结果。
+func onvifDeviceToHuntService(device model.DiscoveryDevice) huntService {
+	scheme := "http"
+	if device.UseHTTPS {
+		scheme = "https"
+	}
+
+	scopeInfo := onvif.ParseScopes(device.Scopes)
+
+	service := huntService{
+		Host:     device.Host,
+		Port:     device.Port,
+		Protocol: "onvif",
+		Scheme:   scheme,
+		Kinds:    []string{httpcam.KindONVIF},
+		App:      "ONVIF 设备（WS-Discovery）",
+		Vendor:   discovery.SanitizeUntrustedText(scopeInfo.Manufacturer, 64),
+	}
+
+	if scopeInfo.Name != "" {
+		service.Title = discovery.SanitizeUntrustedText(scopeInfo.Name, 96)
+	}
+
+	evidence := "WS-Discovery ProbeMatches"
+	if len(device.XAddrs) > 0 {
+		evidence += " → " + discovery.SanitizeUntrustedText(device.XAddrs[0], 128)
+	}
+
+	service.Evidence = []string{evidence}
+
+	return service
 }
 
 func discoveryToHuntService(item discovery.Service) huntService {
@@ -1024,15 +1257,24 @@ func discoveryToHuntService(item discovery.Service) huntService {
 		Protocol: item.Source,
 		Kinds:    []string{item.Source},
 		App:      item.App,
+		Vendor:   item.Manufacturer,
 		Title:    item.Instance,
 		Server:   item.Server,
 		Evidence: append([]string(nil), item.Evidence...),
 	}
 
-	if item.Protocol == "rtsp" {
+	switch item.Protocol {
+	case "rtsp":
 		service.Kinds = appendUniqueStrings(service.Kinds, "rtsp")
-	} else if item.Protocol == "onvif" {
+	case "onvif":
 		service.Kinds = appendUniqueStrings(service.Kinds, httpcam.KindONVIF)
+	case "miio":
+		service.Protocol = "miio"
+		service.Kinds = appendUniqueStrings(service.Kinds, "miio")
+	}
+	if item.Source == "miio" {
+		service.Protocol = "miio"
+		service.Kinds = appendUniqueStrings(service.Kinds, "miio")
 	}
 
 	return service

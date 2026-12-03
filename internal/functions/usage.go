@@ -313,40 +313,55 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
 const huntUsage = `用法: pwncamera hunt [网卡|CIDR|all] [选项]
 
 在局域网里找「像摄像头」的服务：ONVIF、RTSP、HTTP(S) 面板、MJPEG 流、
-WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Webcam / DroidCam）。
+WebRTC 网关（MediaMTX / go2rtc）、小米 miIO 设备（米家摄像头/网关），
+以及手机端 IP 摄像头 App（IP Webcam / DroidCam）。
+
+发现顺序：按真实掩码展开候选主机 → ARP/邻居表存活发现 → WS-Discovery /
+mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备清单。
 
 目标
   [网卡|CIDR|all]                   en0 / 192.168.1.0/24 / 192.168.1.10 / all
   --target <CIDR|IP>                同上，显式指定
+  --wide                            按网卡真实掩码扫描整个网段（上限 /16）
+                                    不加时：/22 以内按掩码扫，更大只扫本 /24
 
 扫描
   --ports <列表>                    只扫描这些端口（逗号分隔，支持 1-1000 区间）
   --deep                            并入 RTSP / ONVIF 知识库端口（更慢更全）
-  --threads <N>                     主机并发（默认 64，上限 128）
+  --threads <N>                     主机并发（默认 64，上限 128；端口并发自动放大）
   --timeout <秒>                    单次 TCP / HTTP 探测超时（默认 1）
 
+发现（默认全部开启）
+  --no-broadcast                    跳过 mDNS / SSDP / WS-Discovery 组播/广播发现
+  --no-mdns                         跳过 mDNS / DNS-SD
+  --no-ssdp                         跳过 SSDP / UPnP
+  --no-onvif-discovery              跳过 WS-Discovery
+  --no-miio                         跳过小米 miIO（UDP 54321 单播 + 广播）
+  --no-neighbor                     跳过 ARP / 邻居表存活发现，直接扫描全部候选
+  --mdns / --ssdp                   兼容旧脚本（现已默认开启）
+
 协议确认
-  --no-onvif                        跳过 ONVIF 确认
-  --no-rtsp                         跳过 RTSP 确认
+  --no-onvif                        跳过 ONVIF SOAP 确认
+  --no-rtsp                         跳过 RTSP OPTIONS 确认
   --no-http                         跳过 HTTP(S) 指纹
   --no-proprietary                  跳过雄迈（34567）/ 大华（37777）私有协议指纹
-  --mdns                            追加 mDNS / DNS-SD 摄像头发现
-  --ssdp                            追加 SSDP / UPnP 摄像头发现
   --all-http                        普通 HTTP 面板也列出来（默认只报像摄像头的）
 
 输出
+  --inventory                       列出全部在线主机（IP / MAC 厂商 / 端口 / 服务）
   --json                            JSON 输出（字段稳定，适合脚本）
   -v, --verbose                     输出判定依据（含每台主机的开放端口）
 
 说明
-  默认扫描所选网卡所在 /24。Termux / 双卡手机会优先选 Wi-Fi（wlan*），
-  不会误扫移动数据（rmnet/ccmni）；接口掩码缺失时按 /24 兜底。
+  自动选择默认路由所在的物理网卡（en0 / wlan0 / eth0），不会误选 hotspot
+  网桥或 docker0；Termux 双卡优先 Wi-Fi，不扫移动数据（rmnet/ccmni）。
   摄像头 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出，而不是丢弃。
-  结果为空时会打印开放端口与排查方向（AP 隔离 / VPN / 蜂窝出口 / 跨网段）。
+  结果为空时会打印开放端口、在线设备清单与排查方向（AP 隔离 / VPN / 跨网段）。
 
 示例:
   $ pwncamera hunt wlan0
   $ pwncamera hunt en0
+  $ pwncamera hunt 10.0.0.0/16 --wide --inventory
   $ pwncamera hunt 192.168.1.0/24 --deep
   $ pwncamera hunt --target 192.168.1.0/24 --json
   $ pwncamera hunt en0 --all-http -v

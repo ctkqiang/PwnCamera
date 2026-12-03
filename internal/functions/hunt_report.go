@@ -15,11 +15,26 @@ import (
 
 // huntReport 是 --json 的输出结构：字段稳定，不随展示文案变化。
 type huntReport struct {
-	Target         string        `json:"target"`
-	ScannedHosts   int           `json:"scanned_hosts"`
-	OpenHosts      int           `json:"open_hosts"`
-	ElapsedSeconds float64       `json:"elapsed_seconds"`
-	Services       []huntService `json:"services"`
+	Target            string        `json:"target"`
+	CandidateHosts    int           `json:"candidate_hosts,omitempty"`
+	ScannedHosts      int           `json:"scanned_hosts"`
+	OpenHosts         int           `json:"open_hosts"`
+	NeighborDiscovery string        `json:"neighbor_discovery,omitempty"`
+	ElapsedSeconds    float64       `json:"elapsed_seconds"`
+	Hosts             []huntHost    `json:"hosts,omitempty"`
+	Services          []huntService `json:"services"`
+}
+
+// huntReportData 是文本 / JSON 报告共用的运行结果。
+type huntReportData struct {
+	Services       []huntService
+	Inventory      []huntHost
+	CandidateHosts int
+	ScannedHosts   int
+	OpenPorts      map[string][]int
+	Elapsed        time.Duration
+	Label          string
+	Neighbor       string
 }
 
 // printHuntService 输出一条现场可读的命中块。
@@ -86,6 +101,11 @@ func huntHeadline(service huntService) string {
 			return service.App
 		}
 		return "SSDP / UPnP 摄像头"
+	case "miio":
+		if service.App != "" {
+			return service.App
+		}
+		return "Xiaomi miIO 设备（可能是摄像头/网关）"
 	case "tcp":
 		return "摄像头应用端口"
 	}
@@ -124,6 +144,8 @@ func huntProtocolLabel(service huntService) string {
 		return "mDNS"
 	case "ssdp":
 		return "SSDP"
+	case "miio":
+		return "miIO"
 	case "http":
 		if service.Scheme != "" {
 			return strings.ToUpper(service.Scheme)
@@ -138,21 +160,17 @@ func huntProtocolLabel(service huntService) string {
 }
 
 // reportHuntServices 输出收尾：JSON、零结果诊断或汇总表 + 下一步。
-func reportHuntServices(
-	services []huntService,
-	hosts int,
-	openPorts map[string][]int,
-	elapsed time.Duration,
-	label string,
-	options huntOptions,
-) error {
+func reportHuntServices(data huntReportData, options huntOptions) error {
 	if options.JSON {
 		report := huntReport{
-			Target:         label,
-			ScannedHosts:   hosts,
-			OpenHosts:      len(openPorts),
-			ElapsedSeconds: mathRound(elapsed.Seconds()),
-			Services:       services,
+			Target:            data.Label,
+			CandidateHosts:    data.CandidateHosts,
+			ScannedHosts:      data.ScannedHosts,
+			OpenHosts:         len(data.OpenPorts),
+			NeighborDiscovery: data.Neighbor,
+			ElapsedSeconds:    mathRound(data.Elapsed.Seconds()),
+			Hosts:             data.Inventory,
+			Services:          data.Services,
 		}
 
 		encoded, err := json.MarshalIndent(report, "", "  ")
@@ -165,17 +183,24 @@ func reportHuntServices(
 		return nil
 	}
 
-	utilities.Heading("结果", label)
+	utilities.Heading("结果", data.Label)
 
-	if len(services) == 0 {
-		reportHuntZeroResults(hosts, openPorts, elapsed, label)
+	if len(data.Services) == 0 {
+		printHuntVendorCandidates(data.Inventory)
+		reportHuntZeroResults(data, options)
+
+		if options.Inventory {
+			printHuntInventory(data.Inventory)
+		} else if len(data.Inventory) > 0 {
+			utilities.Info("共发现 %d 台在线主机；加 --inventory 查看完整设备清单", len(data.Inventory))
+		}
 
 		return nil
 	}
 
-	rows := make([][]string, 0, len(services))
+	rows := make([][]string, 0, len(data.Services))
 
-	for _, service := range services {
+	for _, service := range data.Services {
 		evidence := ""
 		if len(service.Evidence) > 0 {
 			evidence = utilities.Ellipsis(service.Evidence[0], 48)
@@ -192,10 +217,10 @@ func reportHuntServices(
 
 	utilities.Table("发现", []string{"主机", "端口", "类型", "识别", "依据"}, rows)
 
-	cameras := make([]huntService, 0, len(services))
-	candidates := make([]huntService, 0, len(services))
+	cameras := make([]huntService, 0, len(data.Services))
+	candidates := make([]huntService, 0, len(data.Services))
 
-	for _, service := range services {
+	for _, service := range data.Services {
 		if huntIsCamera(service) {
 			cameras = append(cameras, service)
 		} else {
@@ -203,10 +228,21 @@ func reportHuntServices(
 		}
 	}
 
+	scanScale := fmt.Sprintf("%d 台主机，其中 %d 台有开放端口", data.ScannedHosts, len(data.OpenPorts))
+	if data.CandidateHosts > data.ScannedHosts {
+		scanScale = fmt.Sprintf("%d 台候选 → 实际扫描 %d 台，其中 %d 台有开放端口",
+			data.CandidateHosts, data.ScannedHosts, len(data.OpenPorts))
+	}
+
 	pairs := []utilities.KeyValue{
 		{Key: "相机/网关", Value: fmt.Sprintf("%d 个服务（%d 台主机）", len(cameras), uniqueHostCount(cameras))},
-		{Key: "扫描规模", Value: fmt.Sprintf("%d 台主机，其中 %d 台有开放端口", hosts, len(openPorts))},
-		{Key: "用时", Value: utilities.FormatDuration(elapsed)},
+		{Key: "在线设备", Value: fmt.Sprintf("%d 台（%d 台有端口/服务指纹）", len(data.Inventory), inventoryServiceCount(data.Inventory))},
+		{Key: "扫描规模", Value: scanScale},
+		{Key: "用时", Value: utilities.FormatDuration(data.Elapsed)},
+	}
+
+	if data.Neighbor != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "邻居发现", Value: data.Neighbor})
 	}
 
 	if len(candidates) > 0 {
@@ -216,9 +252,22 @@ func reportHuntServices(
 		})
 	}
 
+	if vendorCandidates := huntVendorCandidates(data.Inventory); len(vendorCandidates) > 0 {
+		pairs = append(pairs, utilities.KeyValue{
+			Key:   "MAC 厂商候选",
+			Value: fmt.Sprintf("%d 台（仅厂商匹配，端口/协议未验证）", len(vendorCandidates)),
+		})
+	}
+
 	utilities.Block(pairs, 2)
 
-	printHuntNextSteps(services)
+	printHuntVendorCandidates(data.Inventory)
+
+	if options.Inventory {
+		printHuntInventory(data.Inventory)
+	}
+
+	printHuntNextSteps(data.Services)
 
 	return nil
 }
@@ -227,24 +276,29 @@ func reportHuntServices(
 //
 // 这是 Termux + 真实 Wi-Fi 现场最容易卡住的地方：结果为空时如果只打印
 // 「没发现」，用户无法区分「网段不对 / 走的是蜂窝 / AP 隔离 / 需登录」。
-func reportHuntZeroResults(
-	hosts int,
-	openPorts map[string][]int,
-	elapsed time.Duration,
-	label string,
-) {
-	utilities.Warn("没有命中摄像头指纹（扫描 %d 台主机，其中 %d 台有开放端口，用时 %s）",
-		hosts, len(openPorts), utilities.FormatDuration(elapsed))
+func reportHuntZeroResults(data huntReportData, options huntOptions) {
+	scale := fmt.Sprintf("扫描 %d 台主机", data.ScannedHosts)
+	if data.CandidateHosts > data.ScannedHosts {
+		scale = fmt.Sprintf("候选 %d 台 → 扫描 %d 台", data.CandidateHosts, data.ScannedHosts)
+	}
 
-	if len(openPorts) > 0 {
-		printHuntOpenPorts(openPorts)
+	utilities.Warn("没有命中摄像头指纹（%s，其中 %d 台有开放端口，用时 %s）",
+		scale, len(data.OpenPorts), utilities.FormatDuration(data.Elapsed))
+
+	if data.Neighbor != "" {
+		utilities.Note("邻居发现：%s", data.Neighbor)
+	}
+
+	if len(data.OpenPorts) > 0 {
+		printHuntOpenPorts(data.OpenPorts)
 
 		utilities.Heading("下一步", "")
 		utilities.Block([]utilities.KeyValue{
 			{Key: "1", Value: "pwncamera hunt <该主机> --all-http -v   # 看网页面板与判定证据"},
 			{Key: "2", Value: "pwncamera hunt <该主机> --deep           # 扩大端口（RTSP/ONVIF 知识库）"},
 			{Key: "3", Value: "pwncamera scan <该主机>                  # ONVIF/RTSP 深挖"},
-			{Key: "4", Value: "摄像头 Web UI 要求登录时，会以「需认证面板」形式出现"},
+			{Key: "4", Value: "pwncamera hunt <CIDR> --inventory         # 看全部在线设备与厂商"},
+			{Key: "5", Value: "摄像头 Web UI 要求登录时，会以「需认证面板」形式出现"},
 		}, 2)
 
 		return
@@ -255,12 +309,88 @@ func reportHuntZeroResults(
 	utilities.Block([]utilities.KeyValue{
 		{Key: "1", Value: "手机走的是移动数据（rmnet / ccmni）而不是 Wi-Fi：pwncamera hunt wlan0"},
 		{Key: "2", Value: "Wi-Fi 开了 AP 隔离 / 访客网络：手机访问不到摄像头，换主网络或关闭隔离"},
-		{Key: "3", Value: "摄像头在别的网段：pwncamera hunt <CIDR>"},
-		{Key: "4", Value: "VPN / 代理接管路由：断开后重试"},
-		{Key: "5", Value: "Termux：确认已连 Wi-Fi 并授予网络权限，再试 pwncamera hunt --target <CIDR> -v"},
+		{Key: "3", Value: "摄像头在更大的网段：pwncamera hunt <CIDR> --wide（例如 10.0.0.0/16）"},
+		{Key: "4", Value: "米家 / 云端摄像头不开放 TCP 端口：需与手机同一 Wi-Fi，hunt 会发 miIO UDP 54321 握手"},
+		{Key: "5", Value: "VPN / 代理接管路由：断开后重试"},
+		{Key: "6", Value: "Termux：确认已连 Wi-Fi 并授予网络权限，再试 pwncamera hunt --target <CIDR> -v"},
 	}, 2)
 
-	utilities.Info("当前目标：%s", label)
+	if options.Inventory && len(data.Inventory) > 0 {
+		utilities.Note("已发现 %d 台在线主机，清单见下", len(data.Inventory))
+	}
+
+	utilities.Info("当前目标：%s", data.Label)
+}
+
+// printHuntVendorCandidates 输出「MAC 厂商命中但协议未验证」的设备。
+//
+// 这是米家摄像头的兜底可见性：握手被过滤时至少能告诉用户
+// 「这个 IP 是小米设备」，而不是一行 0 结果。
+func printHuntVendorCandidates(inventory []huntHost) {
+	candidates := huntVendorCandidates(inventory)
+	if len(candidates) == 0 {
+		return
+	}
+
+	const maxShown = 20
+
+	utilities.Heading("MAC 厂商候选（未验证端口/协议）", "")
+
+	for index, host := range candidates {
+		if index >= maxShown {
+			break
+		}
+
+		identity := host.Vendor
+		if host.MAC != "" {
+			identity += "（MAC " + host.MAC + "）"
+		}
+
+		utilities.Success("%s  %s", host.Host, identity)
+	}
+
+	if len(candidates) > maxShown {
+		utilities.Note("（只列出前 %d 台；完整的用 --inventory 或 --json）", maxShown)
+	}
+}
+
+// printHuntInventory 输出局域网设备清单。
+func printHuntInventory(inventory []huntHost) {
+	if len(inventory) == 0 {
+		utilities.Info("没有可列出的在线主机")
+		return
+	}
+
+	rows := make([][]string, 0, len(inventory))
+
+	for _, host := range inventory {
+		identity := host.MAC
+		if host.Vendor != "" {
+			if identity != "" {
+				identity = host.Vendor + " (" + identity + ")"
+			} else {
+				identity = host.Vendor
+			}
+		}
+
+		if identity == "" {
+			identity = "—"
+		}
+
+		ports := joinInts(host.Ports)
+		if ports == "" {
+			ports = "—"
+		}
+
+		services := strings.Join(host.Services, " · ")
+		if services == "" {
+			services = "—"
+		}
+
+		rows = append(rows, []string{host.Host, identity, ports, services})
+	}
+
+	utilities.Table("局域网设备清单", []string{"主机", "MAC / 厂商", "开放端口", "服务"}, rows)
 }
 
 // printHuntOpenPorts 在零命中时列出开放端口，避免「有服务但全被过滤」的错觉。
@@ -326,6 +456,8 @@ func huntNextCommand(service huntService) string {
 		return fmt.Sprintf("pwncamera scan %s --vendor Dahua   # 大华设备（DHIP %d）评估", service.Host, service.Port)
 	case containsKind(service.Kinds, "droidcam"):
 		return fmt.Sprintf("手机端 DroidCam（%s:4747）：在 App 里输入本机地址即可取流", service.Host)
+	case service.Protocol == "miio" || containsKind(service.Kinds, "miio"):
+		return fmt.Sprintf("pwncamera hunt %s --all-http -v   # 米家设备：再确认是否还有 HTTP/RTSP 端点", service.Host)
 	case len(service.Media) > 0:
 		return fmt.Sprintf("媒体端点：%s", service.Media[0])
 	case service.Auth != "" && !huntIsCamera(service):
@@ -360,7 +492,7 @@ func huntServiceURL(service huntService) string {
 // huntIsCamera 判断一条结果是否算「相机/网关」，而不是仅有登录页的候选面板。
 func huntIsCamera(service huntService) bool {
 	switch service.Protocol {
-	case "onvif", "rtsp", "tcp", "dvrip", "dhip", "mdns", "ssdp":
+	case "onvif", "rtsp", "tcp", "dvrip", "dhip", "mdns", "ssdp", "miio":
 		return true
 	}
 
