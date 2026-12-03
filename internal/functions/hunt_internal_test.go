@@ -329,3 +329,30 @@ func TestHuntInterfaceLabelAlwaysUsesNetwork24(t *testing.T) {
 		t.Errorf("接口标签错误: %q", label)
 	}
 }
+
+func TestHuntProprietaryAndBroadcastOptions(t *testing.T) {
+	options, _, err := parseHuntOptions([]string{"192.168.1.10", "--mdns", "--ssdp", "--no-proprietary"})
+	if err != nil {
+		t.Fatalf("解析新开关失败: %v", err)
+	}
+
+	if !options.MDNS || !options.SSDP || !options.NoProprietary {
+		t.Errorf("开关状态异常: %+v", options)
+	}
+
+	xmeye := huntService{Host: "192.168.1.10", Port: 34567, Protocol: "dvrip", Kinds: []string{"xmeye"}}
+	if got := huntHeadline(xmeye); !strings.Contains(got, "XMEye") {
+		t.Errorf("雄迈标题异常: %q", got)
+	}
+	if !huntIsCamera(xmeye) {
+		t.Error("雄迈 DVRIP 服务应判为摄像头")
+	}
+
+	dahua := huntService{Host: "192.168.1.11", Port: 37777, Protocol: "dhip", Kinds: []string{"dahua"}}
+	if got := huntHeadline(dahua); !strings.Contains(got, "大华") {
+		t.Errorf("大华标题异常: %q", got)
+	}
+	if cmd := huntNextCommand(dahua); !strings.Contains(cmd, "--vendor Dahua") {
+		t.Errorf("大华下一步建议异常: %q", cmd)
+	}
+}

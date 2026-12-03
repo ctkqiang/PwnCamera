@@ -67,10 +67,15 @@ check "rtsp inspect 缺目标" "缺少目标" "$BIN" rtsp inspect
 check "rtsp 帮助包含 inspect" "inspect" "$BIN" rtsp --help
 check "rtsp 未知动作" "未知的 RTSP 动作" "$BIN" rtsp bogus 127.0.0.1
 check "discover 帮助包含 --sweep" "--sweep" "$BIN" discover --help
+check "discover 帮助包含 --mdns" "--mdns" "$BIN" discover --help
+check "discover 帮助包含 --ssdp" "--ssdp" "$BIN" discover --help
+check "discover 帮助包含 --all-protocols" "--all-protocols" "$BIN" discover --help
 check "discover 单轮窗口校验" "至少 1 秒" "$BIN" discover --round 0
 check "discover 时长校验" "不能为负" "$BIN" discover --duration -1
 check "discover 扫描目标校验" "不是合法的" "$BIN" discover --sweep-only --sweep-target not-an-ip
 check "hunt 帮助包含 --all-http" "--all-http" "$BIN" hunt --help
+check "hunt 帮助包含 --no-proprietary" "--no-proprietary" "$BIN" hunt --help
+check "hunt 帮助包含 --mdns" "--mdns" "$BIN" hunt --help
 check "hunt 帮助包含 --json" "--json" "$BIN" hunt --help
 check "hunt 链路不能全关" "不能同时生效" "$BIN" hunt --no-onvif --no-rtsp --no-http
 check "hunt 端口规格校验" "端口规格无效" "$BIN" hunt --ports nope --target 127.0.0.1

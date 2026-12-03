@@ -256,21 +256,25 @@ func evaluateSSDPCandidate(ctx context.Context, candidate ssdpResponse) (Service
 		return Service{}, false
 	}
 
-	manufacturer := nonEmpty(desc.Manufacturer, vendor)
-	model := nonEmpty(desc.ModelName, desc.FriendlyName)
+	manufacturer := sanitizeUntrustedText(nonEmpty(desc.Manufacturer, vendor), 80)
+	model := sanitizeUntrustedText(nonEmpty(desc.ModelName, desc.FriendlyName), 120)
+	friendlyName := sanitizeUntrustedText(desc.FriendlyName, 120)
+	safeST := sanitizeUntrustedText(candidate.ST, 120)
+	safeServer := sanitizeUntrustedText(candidate.Server, 120)
+	safeLocation := sanitizeUntrustedText(candidate.Location, 200)
 	if app == "" {
 		app = "UPnP 摄像头设备"
 	}
 
 	evidence := make([]string, 0, 3)
-	if candidate.ST != "" {
-		evidence = append(evidence, "SSDP ST: "+candidate.ST)
+	if safeST != "" {
+		evidence = append(evidence, "SSDP ST: "+safeST)
 	}
-	if candidate.Server != "" {
-		evidence = append(evidence, "SSDP Server: "+candidate.Server)
+	if safeServer != "" {
+		evidence = append(evidence, "SSDP Server: "+safeServer)
 	}
-	if desc.FriendlyName != "" {
-		evidence = append(evidence, "UPnP 名称: "+desc.FriendlyName)
+	if friendlyName != "" {
+		evidence = append(evidence, "UPnP 名称: "+friendlyName)
 	}
 
 	return Service{
@@ -278,13 +282,13 @@ func evaluateSSDPCandidate(ctx context.Context, candidate ssdpResponse) (Service
 		Host:         candidate.Host,
 		Port:         candidate.Port,
 		Protocol:     "ssdp",
-		ServiceType:  candidate.ST,
-		Instance:     desc.FriendlyName,
+		ServiceType:  safeST,
+		Instance:     friendlyName,
 		Manufacturer: manufacturer,
 		Model:        model,
 		App:          app,
-		Location:     candidate.Location,
-		Server:       candidate.Server,
+		Location:     safeLocation,
+		Server:       safeServer,
 		Evidence:     evidence,
 	}, true
 }
