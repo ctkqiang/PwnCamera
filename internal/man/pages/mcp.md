@@ -59,7 +59,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | --- | --- |
 | `initialize` | 协商协议版本（2025-06-18 / 2025-03-26 / 2024-11-05），返回工具能力与双语说明 |
 | `notifications/initialized` | 忽略 |
-| `tools/list` | 返回 15 个工具及 JSON Schema |
+| `tools/list` | 返回 18 个工具及 JSON Schema |
 | `tools/call` | 执行工具，返回 `content[].text`；失败时 `isError=true` |
 | `ping` | 返回空结果 |
 | `resources/list`、`prompts/list` | 返回空列表（兼容客户端探测） |
@@ -90,13 +90,15 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 | --- | --- |
 | `discover_devices` | `interface`、`sweep`、`sweep_only`、`sweep_target`、`duration`(≤300s)、`no_cache` |
 | `scan_target` | `target` 必填；`onvif_*`/`rtsp_*` 凭据、`threads`(≤32)、`timeout`、`no_video`(默认 true) |
+| `audit_target` | 在线需 `confirm=true`；`offline` 离线匹配 CVE；可带 vendor/model/firmware/banner |
 | `hunt_lan` | `target` 必填（CIDR/IP/网卡/all）；`ports`、`deep`、`all_http`、`no_http`、`threads`(≤128)、`timeout` |
 | `onvif_query` | `target`、`action`（info/users/network/profiles/streams/snapshots/osd/logs/ptz） |
 | `onvif_control` | `target`、`action`、`confirm`、PTZ 方向/秒数、OSD 文本 |
 | `rtsp_banner` / `rtsp_probe` | 目标或完整 `rtsp://` URL |
 | `rtsp_bruteforce` / `rtsp_channels` | 目标 + 凭据 + 端口 |
 | `rtsp_snapshot` | 目标 + 凭据 + `out`（留空自动命名） |
-| `vendors_list` / `cache_manage` / `update_check` | 关键词 / list-show-clear-path / 无参数 |
+| `rtsp_inspect` | `target` 或 `url` + `confirm=true`；默认仅私网/回环（主机名需解析到这些范围），SDP 输出为不可信数据 |
+| `vendors_list` / `scope_status` / `cache_manage` / `update_check` | 关键词 / 边界预检 / list-show-clear-path / 无参数 |
 
 ## 安全
 
@@ -105,6 +107,10 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
   必须 `confirm=true`，否则拒绝执行并返回提示；
 - 工具输出是纯文本（无 ANSI、无 spinner），可直接进模型上下文；
 - MCP 模式不会打印 banner，也不会做版本检查，避免污染 stdout。
+- `rtsp_inspect` 的目标范围独立于 `confirm`：默认只允许回环 / 私网 / 链路本地地址，
+  以及解析结果全部落在这些范围内的主机名；`.local` 等 mDNS 名通常无法解析，
+  需用 IP 或加入 `PWNCAMERA_MCP_ALLOWED_TARGETS`。公网目标需管理员设置
+  `PWNCAMERA_MCP_ALLOW_PUBLIC=1`。
 
 ## 排障
 

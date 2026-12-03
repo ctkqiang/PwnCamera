@@ -50,9 +50,13 @@ RTSP
 运行
   --timeout <sec>                   流探测超时（默认 10）
   --threads <N>                    并发数（默认 1）
+  --rate <速率>                    请求节流上限（如 2/s、30/m，防止压垮摄像头）
+  --gentle                         温和模式：单并发、1.5/s 限速并开启设备防锁定熔断
+  --lockout-limit <N>              连续连接异常达到 N 次自动熔断（0 表示关闭）
   --no-cache                       不读不写缓存
   --fresh                          忽略缓存但写入新结果
   -srt, --skip-reachability        跳过可达性检查
+  --audit                          扫描完成后执行被动安全态势评估与已知 CVE 匹配
   -h, --help                       显示本帮助
 
 示例:
@@ -74,6 +78,9 @@ const discoverUsage = `用法: pwncamera discover [iface|all] [选项]
   --sweep                          组播之外追加 TCP 扫描（绕过组播限制）
   --sweep-only                     跳过组播，只做 TCP 扫描
   --sweep-target <cidr|ip>         TCP 扫描目标，默认取网卡所在 /24
+  --mdns                           同时执行 mDNS / DNS-SD 摄像头发现（224.0.0.251:5353）
+  --ssdp                           同时执行 SSDP / UPnP 摄像头发现（239.255.255.250:1900）
+  --all-protocols                  同时启用 WS-Discovery + mDNS + SSDP 全部发现协议
   --no-cache                       发现结果不写入缓存
   -v, --verbose                    输出判定依据
 
@@ -127,6 +134,7 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
 动作
   banner <target>                    读取 Server 横幅并反推厂商
   probe --url <rtsp://...>         探测一条显式 URL（目标可省略）
+  inspect <target>                 纯 Go 解析 SDP 轨道/编码与隐藏音频流（免 ffmpeg）
   brute <target>                     只做凭据爆破，输出可用组合
   channels <target>                  枚举 DVR/NVR 可用通道
   record <target> --out <文件>       录像（auto = 自动命名）
@@ -143,7 +151,8 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
   --threads <N>                    并发数（默认 1）
   --timeout <sec>                   流探测超时（默认 10）
   --multi-channel                  优先尝试通道路径
-  --url <rtsp://...>               probe 动作必填
+  --url <rtsp://...>               probe / inspect 动作可显式指定完整 URL
+  --json                           以 JSON 输出（inspect 动作）
   --out <文件>                     record / snapshot 输出路径
   --no-cache                       不复用也不写入缓存
 
@@ -154,30 +163,39 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
   $ pwncamera rtsp record 192.168.1.10 --out auto`
 
 const vendorsUsage = `用法: pwncamera vendors [keyword]
+  pwncamera vendors --mac <MAC|OUI>
 
-参数
+参数与选项
   [关键词]                         只列出名称包含该子串的厂商（大小写不敏感）
+  --mac <MAC|OUI>                  根据 MAC 地址或 6 位 OUI 前缀离线反推摄像头 OEM 厂商
 
 示例:
   $ pwncamera vendors
   $ pwncamera vendors hik
-  $ pwncamera vendors dahua`
+  $ pwncamera vendors --mac AC:CC:8E:11:22:33`
 
 const cacheUsage = `用法: pwncamera cache <action>
 
 动作
   list                             列出全部缓存目标（不含口令）
-  show <target>                      显示单目标内容（口令以 * 遮蔽）
+  show <target>                    显示单目标内容（口令以 * 遮蔽）
+  status                           查看缓存加密状态（AES-256-GCM / 明文统计）
+  lock                             用 PWNCAMERA_VAULT_KEY 加密全部明文缓存
+  unlock                           用 PWNCAMERA_VAULT_KEY 解密全部缓存（需确认）
   clear                            清空全部缓存并清理 deface 档案（需确认）
   path                             打印缓存目录路径
 
 说明:
   缓存位于 ~/.pwncamera/cache/<host>.yaml，权限 0600。
+  设置环境变量 PWNCAMERA_VAULT_KEY 后，所有新写入的缓存自动采用 AES-256-GCM
+  加密落盘（PBKDF2-HMAC-SHA256 派生密钥），在笔记本与 Termux 共享存储下更安全。
   录像与抓拍默认落在 ~/.pwncamera/{recordings,snapshots}。
   设置环境变量 PWNCAMERA_HOME 可整体改到别的目录。
 
 示例:
   $ pwncamera cache list
+  $ pwncamera cache status
+  $ PWNCAMERA_VAULT_KEY="my-passphrase" pwncamera cache lock
   $ pwncamera cache show 192.168.1.10
   $ pwncamera cache clear`
 
@@ -216,7 +234,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / onvif / rtsp / discover / cache / install / mcp
+  scan / audit / onvif / rtsp / discover / hunt / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -263,14 +281,17 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   discover_devices    发现 ONVIF 设备（组播 / TCP 扫描）
   hunt_lan            局域网狩猎（ONVIF/RTSP/HTTP/MJPEG/WebRTC/手机 App）
   scan_target         完整评估（认证 → 枚举 → 通道）
+  audit_target        被动安全态势评估与已知 CVE 指纹匹配（支持离线模式）
   onvif_query         ONVIF 枚举（info/users/network/profiles/streams/...）
   onvif_control       ONVIF 控制（reboot/reset/move/deface/undeface）
   rtsp_banner         读 RTSP 横幅
   rtsp_probe          探测单条 rtsp:// URL
+  rtsp_inspect        RTSP SDP 深度解析与隐藏音频轨检测（confirm=true，默认仅私网）
   rtsp_bruteforce     RTSP 凭据爆破
   rtsp_channels       通道枚举
   rtsp_snapshot       抓拍单帧
   vendors_list        厂商知识库
+  scope_status        授权边界与审计日志状态 / 目标预检
   cache_manage        缓存查看/清理
   update_check        检查新版本
 
@@ -278,6 +299,8 @@ const mcpUsage = `用法: pwncamera mcp [--verbose] [--help]
   默认                             启动信息 + 每次请求（method / id / 工具名）+ 耗时、输出大小与错误
   -v, --verbose                    追加报文原文、应答原文与工具输出预览
   PWNCAMERA_MCP_VERBOSE=1          同上（环境变量，适合写进客户端配置）
+  --scope <规则>                   限定允许访问的目标范围（也可用 PWNCAMERA_SCOPE 或 scope.yaml）
+  --audit-log <文件|auto>          将每次工具调用与越界拦截写入 JSONL（也可用 PWNCAMERA_AUDIT_LOG）
   所有日志只写 stderr，stdout 只走 JSON-RPC 报文
 
 安全 / Safety:
@@ -306,6 +329,9 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
   --no-onvif                        跳过 ONVIF 确认
   --no-rtsp                         跳过 RTSP 确认
   --no-http                         跳过 HTTP(S) 指纹
+  --no-proprietary                  跳过雄迈（34567）/ 大华（37777）私有协议指纹
+  --mdns                            追加 mDNS / DNS-SD 摄像头发现
+  --ssdp                            追加 SSDP / UPnP 摄像头发现
   --all-http                        普通 HTTP 面板也列出来（默认只报像摄像头的）
 
 输出
@@ -327,13 +353,144 @@ WebRTC 网关（MediaMTX / go2rtc），以及手机端 IP 摄像头 App（IP Web
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
+const auditUsage = `用法: pwncamera audit <目标> [选项]
+  pwncamera audit --offline --vendor <厂商> [--model <型号>] [--firmware <版本>]
+
+目标与模式
+  <目标>                           待评估设备 IP 或主机名（离线模式可省略）
+  --offline                        纯离线被动 CVE 指纹匹配，不发起任何网络请求
+  --json                           以结构化 JSON 输出完整安全态势报告
+
+画像补充（离线评估或手动覆盖）
+  --vendor <厂商>                  厂商名称（如 Hikvision / Dahua / Axis / TP-Link）
+  --model <型号>                   设备型号（如 DS-2CD2042WD / Tapo C200）
+  --firmware <版本>                固件版本（如 V5.4.5 / 1.1.15）
+  --banner <横幅>                  RTSP/HTTP 横幅线索
+
+只读探测选项
+  -oP, --onvif-port <端口>         指定 ONVIF 端口
+  -ou, --onvif-username <用户>     ONVIF 用户名
+  -op, --onvif-password <口令>     ONVIF 口令
+  -P, --rtsp-port <端口>           指定 RTSP 端口
+  --http-ports <端口列表>          自定义 HTTP/HTTPS 检查端口（逗号分隔）
+  --timeout <秒>                   单次只读探测超时（默认 3，上限 30）
+  --no-cache                       不读取本地缓存
+  -v, --verbose                    输出详细判定依据
+
+说明:
+  所有检查均为非破坏性、只读分析，不执行任何漏洞利用代码。
+  覆盖四类风险：未认证暴露面（匿名 ONVIF/RTSP/MJPEG/网关 API）、弱认证与明文口令、
+  传输安全（明文 Basic/弱 TLS/过期或自签名证书）、已知高危 CVE 固件版本被动匹配。
+
+示例:
+  $ pwncamera audit 192.168.1.10
+  $ pwncamera audit 192.168.1.10 --json
+  $ pwncamera audit --offline --vendor Hikvision --model DS-2CD2042WD --firmware V5.4.5
+  $ pwncamera scan 192.168.1.10 --audit`
+
+const diffUsage = `用法: pwncamera diff <基线.json> <复测.json> [选项]
+
+对比两份 JSON 评估产物，输出整改效果：
+  audit --json   → 已修复 / 仍存在 / 新增风险
+  hunt --json    → 已收敛 / 持续暴露 / 新增暴露服务
+
+选项
+  --json                           以 JSON 输出对比结果
+  --fail-on-regression             存在新增风险或新增暴露服务时返回非零退出码
+
+示例:
+  $ pwncamera diff baseline-audit.json retest-audit.json
+  $ pwncamera diff before-hunt.json after-hunt.json --json
+  $ pwncamera diff baseline.json current.json --fail-on-regression`
+
+const crackUsage = `用法: pwncamera crack <digest|wsse|wordlist> [选项]
+
+离线破解与目标字典生成。digest / wsse 模式是纯本地计算：
+拿到一次 401 挑战或抓到的 WS-Security 头之后，全部哈希输入
+（realm/nonce/created）都已在手里，本机按字典重放即可，
+不向设备发任何数据包，因此不会触发账号锁定，字典规模也不受在线速率限制。
+
+模式
+  digest                           离线破解 RTSP Digest / Basic 挑战
+  wsse                             离线破解 ONVIF WS-Security PasswordDigest
+  wordlist                         生成目标相关字典（知识库 + 厂商档案 + 目标推导）
+
+digest 挑战来源（三选一，可组合）
+  --challenge <头>                 WWW-Authenticate 挑战头原文
+  --authorization <头>             抓到的完整 Authorization 头
+                                   （自动拆出 response/uri/nc/cnonce）
+  --url <rtsp://...>               现场向目标抓取一次 401 挑战
+  <response>                       位置参数直接给目标摘要
+
+digest 摘要输入
+  --method <方法>                  参与哈希的请求方法（默认 DESCRIBE）
+  --uri <path>                     参与哈希的请求 URI（默认取挑战里的 uri）
+  --response <摘要>                目标 response 摘要（十六进制或 Basic token）
+  --nc <计数器>                    qop=auth 的 nc（挑战缺省时显式给出）
+  --cnonce <随机数>                qop=auth 的 cnonce（挑战缺省时显式给出）
+
+wsse 摘要输入
+  --nonce <base64>                 抓到的 Base64 Nonce（参与哈希前先解码）
+  --created <时间戳>               WS-Security Created，如 2026-01-02T03:04:05Z
+  --digest <base64>                抓到的 Base64 PasswordDigest
+  --username <user>                已知用户名（仅展示；摘要与用户名无关）
+
+字典
+  --passwords <值或文件>           口令候选；指向文件时逐行读取
+  --usernames <值或文件>           用户名候选；指向文件时逐行读取
+
+wordlist 模式
+  --target <host>                  目标主机名，用于推导候选
+  --banner <文本>                  RTSP Server 横幅，用于反推厂商
+  --probe                          探测目标横幅以自动识别厂商
+  --vendor <厂商>                  手工指定厂商，跳过识别
+  --kind <passwords|usernames>     输出哪一类（默认 passwords）
+  --out <文件>                     写入文件（按仅属主可读 0600 落盘）
+  --limit <N>                      最多输出条数（0 表示不限）
+  --json                           以 JSON 输出
+  --timeout <sec>                  抓取挑战 / 横幅的超时（默认 5）
+
+示例:
+  $ pwncamera crack digest --url rtsp://192.168.1.10:554/stream1 --passwords list.txt
+  $ pwncamera crack digest --challenge 'Digest realm="IP Camera", nonce="abc", qop="auth"' --authorization 'Digest ...' --passwords admin
+  $ pwncamera crack wsse --nonce Tnl7WlQ0b1pUaw== --created 2026-01-02T03:04:05Z --digest 3Vv1... --passwords list.txt
+  $ pwncamera crack wordlist --target cam-301 --vendor Hikvision --out cam301.txt`
+
+const scopeUsage = `用法: pwncamera scope <动作> [参数]
+
+管理授权边界（目标白名单）与 JSONL 审计日志，确保命令与 MCP 调用都不会
+误触未授权目标，并为交付留下评估留痕。
+
+动作
+  show                             查看生效边界、来源与审计日志路径
+  set <规则[,规则...]> [--note]    保存边界到 ~/.pwncamera/scope.yaml
+  check <目标|CIDR>                预检目标是否在允许范围内
+  clear                            清空本地边界配置（需确认）
+  log [--limit <N>] [--file <路径>] 查看最近审计记录
+
+规则
+  IP / CIDR / 主机名 / 通配符后缀（*.lab.local）；! 前缀表示排除
+  多个条目用逗号或分号分隔，排除规则始终优先
+
+全局开关（任意子命令可用）
+  --scope <规则>                   本次运行临时覆盖授权边界
+  --audit-log <文件|auto>          本次运行开启审计日志（auto → ~/.pwncamera/audit.jsonl）
+
+示例:
+  $ pwncamera scope set 192.168.1.0/24,!192.168.1.1 --note "一楼监控评估"
+  $ pwncamera scope show
+  $ pwncamera scope check 192.168.1.10
+  $ pwncamera scope log --limit 20
+  $ pwncamera scan 192.168.1.10 --scope 192.168.1.0/24 --audit-log auto`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / discover / onvif / rtsp / vendors / cache / update / man
+  scan / audit / hunt / discover / onvif / rtsp / crack / diff / scope /
+  vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help

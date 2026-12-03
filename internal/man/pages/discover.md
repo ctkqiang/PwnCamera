@@ -8,6 +8,8 @@
 | 方式 | 依赖 | 适用 |
 | --- | --- | --- |
 | WS-Discovery 组播 | 239.255.255.250:3702，且系统允许发组播 | 同网段、无 VPN、无防火墙拦截 |
+| `--mdns` mDNS / DNS-SD | 224.0.0.251:5353 组播 | Axis、Reolink、Ubiquiti、HomeKit/go2rtc 等关闭 ONVIF 的设备 |
+| `--ssdp` SSDP / UPnP | 239.255.255.250:1900 组播 | 支持 UPnP DigitalSecurityCamera 或携带厂商特征的摄像头/NVR |
 | `--sweep` TCP 扫描 | 只要路由可达 | VPN、企业防火墙、macOS 本地网络限制、Termux |
 
 组播不跨网段，也不保证可用：VPN 会把组播路由吞掉，企业交换机常丢弃，

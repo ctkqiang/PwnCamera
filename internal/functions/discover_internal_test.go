@@ -167,10 +167,18 @@ func TestSweepPorts(t *testing.T) {
 // TestDiscoverUsageDocumentsSweep 保证帮助里始终能看到绕开组播的办法：
 // 用户遇到「卡住」时第一件事就是翻 --help。
 func TestDiscoverUsageDocumentsSweep(t *testing.T) {
-	for _, fragment := range []string{"--sweep", "--duration", "--sweep-target", "--sweep-only"} {
+	for _, fragment := range []string{"--sweep", "--duration", "--sweep-target", "--sweep-only", "--mdns", "--ssdp", "--all-protocols"} {
 		if !strings.Contains(discoverUsage, fragment) {
 			t.Errorf("discoverUsage 缺少 %q", fragment)
 		}
+	}
+
+	allOpts, _, err := parseDiscoverOptions([]string{"--all-protocols"})
+	if err != nil {
+		t.Fatalf("--all-protocols 解析失败: %v", err)
+	}
+	if !allOpts.MDNS || !allOpts.SSDP {
+		t.Errorf("--all-protocols 应同时开启 mDNS 与 SSDP: %+v", allOpts)
 	}
 }
 

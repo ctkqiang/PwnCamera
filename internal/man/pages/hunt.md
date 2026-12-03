@@ -43,6 +43,9 @@ pwncamera hunt --help
 | 抓拍端点 | `/shot.jpg`、`/snapshot.jpg` 等返回 image/jpeg |
 | JSON 遥测 | `/sensors.json`（IP Webcam）、`/info.json`、`/status.json` |
 | 手机端 App | IP Webcam（`/sensors.json` + 面板标题）、DroidCam（TCP 4747） |
+| 雄迈 / XMEye DVRIP | TCP 34567 的 0xFF 20 字节二进制头 + JSON 应答帧（提取设备类型与通道数） |
+| 大华 DHIP 私有协议 | TCP 37777 的 32 字节 `"DHIP"` 帧头 + JSON 认证挑战（提取 realm / 加密模式） |
+| mDNS / SSDP 广播 | `--mdns` / `--ssdp` 追加 `_rtsp._tcp`、`_axis-video._tcp` 与 UPnP 安全摄像头发现 |
 | WebRTC 网关 | MediaMTX（`/v3/paths/list` + 8889）、go2rtc（`/api/streams`）、WHEP/WHIP 信令 |
 | HTTP 面板 | 标题 / Server 命中摄像头特征；普通路由器面板默认不报 |
 | 需认证面板 | 根路径返回 401/403 的网页面板（摄像头/NVR Web UI 常要求登录），单独标注、不丢弃 |

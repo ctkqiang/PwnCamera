@@ -22,6 +22,8 @@ import (
 type OnvifScanResult struct {
 	Session      *onvif.DetectResult
 	Manufacturer string
+	DeviceInfo   *model.DeviceInformation
+	Users        []model.OnvifUser
 	Streams      []string
 	// PostActionDone 表示「只做动作」模式下动作是否成功执行。
 	PostActionDone bool
@@ -96,11 +98,13 @@ func AuthenticateOnvif(ctx context.Context, options *model.ScanOptions, kb model
 	}
 
 	detectOptions := onvif.DetectOptions{
-		Ports:     ports,
-		Usernames: usernames,
-		Passwords: passwords,
-		Threads:   defaultThreads(options.Threads),
-		Timeout:   onvifAttemptTimeout(),
+		Ports:            ports,
+		Usernames:        usernames,
+		Passwords:        passwords,
+		Threads:          defaultThreads(options.Threads),
+		Timeout:          onvifAttemptTimeout(),
+		RateLimit:        options.RateLimit,
+		LockoutThreshold: options.LockoutThreshold,
 
 		OnPortCheck: func(port int) {
 			utilities.UpdateProgress(0, len(ports), fmt.Sprintf("探测 ONVIF 端口 %d", port))
@@ -112,6 +116,10 @@ func AuthenticateOnvif(ctx context.Context, options *model.ScanOptions, kb model
 
 		OnProgress: func(completed int, total int) {
 			utilities.UpdateProgress(completed, total, "尝试 ONVIF 凭据组合")
+		},
+
+		OnLockout: func(reason string) {
+			utilities.Warn("ONVIF 保护熔断：%s", reason)
 		},
 	}
 
@@ -168,12 +176,14 @@ func finishOnvifSession(ctx context.Context, options *model.ScanOptions, result 
 			{Key: "硬件版本", Value: information.HardwareId},
 		}, 3)
 
+		result.DeviceInfo = information
 		result.Manufacturer = information.Manufacturer
 	} else {
 		utilities.Warn("读取设备信息失败: %v", err)
 	}
 
 	if users, err := client.Users(ctx); err == nil && len(users) > 0 {
+		result.Users = users
 		utilities.Heading("账号", fmt.Sprintf("%d 个", len(users)))
 
 		for _, user := range users {
@@ -201,12 +211,20 @@ func finishOnvifSession(ctx context.Context, options *model.ScanOptions, result 
 		utilities.Heading("网卡", fmt.Sprintf("%d 块", len(interfaces)))
 
 		for _, entry := range interfaces {
-			utilities.Block([]utilities.KeyValue{
+			pairs := []utilities.KeyValue{
 				{Key: "网卡", Value: entry.Name},
 				{Key: "类型", Value: entry.Type},
 				{Key: "MAC", Value: entry.MAC},
 				{Key: "IPv4", Value: entry.IPv4},
-			}, 3)
+			}
+			if oui, ok := storage.LookupOUI(entry.MAC); ok {
+				pairs = append(pairs, utilities.KeyValue{Key: "OUI 厂商", Value: oui.Display})
+				if result.Manufacturer == "" {
+					result.Manufacturer = oui.Vendor
+					utilities.Note("通过 MAC-OUI 推断设备 OEM 厂商：%s", oui.Display)
+				}
+			}
+			utilities.Block(pairs, 3)
 		}
 	}
 

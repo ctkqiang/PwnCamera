@@ -37,8 +37,14 @@
   box-sizing: border-box;
 }
 
+/* 移动端导航展开时锁住背景滚动。 */
+body.nav-locked {
+  overflow: hidden;
+}
+
 html {
   scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -74,6 +80,14 @@ code,
 kbd,
 pre {
   font-family: var(--mono);
+}
+
+/* 正文里的长路径 / URL 必须能断行，否则窄屏会被撑出横向滚动。 */
+p,
+li,
+td,
+dd {
+  overflow-wrap: break-word;
 }
 
 /* 页面骨架 ------------------------------------------------------------ */
@@ -163,10 +177,13 @@ pre {
 /* 表格 ---------------------------------------------------------------- */
 
 .table-scroll {
+  min-width: 0;
+  max-width: 100%;
   overflow-x: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--panel);
+  -webkit-overflow-scrolling: touch;
 }
 
 table {
@@ -350,6 +367,46 @@ td .muted {
 
 /* 窄屏微调 ------------------------------------------------------------ */
 
+@media (max-width: 900px) {
+  /* 网格 / 弹性子项默认 min-width:auto，宽表格或长命令行会把整页撑出
+     横向滚动；统一允许收缩，滚动交给 .table-scroll 自己处理。 */
+  .grid > *,
+  .groups > *,
+  .output-grid > *,
+  .cards > *,
+  .steps > *,
+  .step > * {
+    min-width: 0;
+  }
+
+  /* 两列表格在窄屏铺满宽度：固定布局 + 任意断行，避免一列被长命令撑宽。 */
+  .table-scroll:not(.table-wide) table {
+    min-width: 0;
+    table-layout: fixed;
+  }
+
+  .table-scroll:not(.table-wide) th,
+  .table-scroll:not(.table-wide) td {
+    overflow-wrap: anywhere;
+  }
+
+  .table-scroll:not(.table-wide) td.mono,
+  .table-scroll:not(.table-wide) th.mono {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* 三列宽表保留横向滚动；参数列允许换行，滚动距离不至于过大。 */
+  .table-wide table {
+    min-width: 520px;
+  }
+
+  .table-wide td.args {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (max-width: 640px) {
   body {
     font-size: 15px;
@@ -357,9 +414,5 @@ td .muted {
 
   .section {
     padding: 40px 0;
-  }
-
-  table {
-    min-width: 440px;
   }
 }

@@ -14,6 +14,7 @@ import (
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 )
 
 // probeEnvelope 用 GetSystemDateAndTime 做存活探测。
@@ -123,11 +124,13 @@ type DetectResult struct {
 
 // DetectOptions 控制检测规模与进度回调。
 type DetectOptions struct {
-	Ports     []int
-	Usernames []string
-	Passwords []string
-	Threads   int
-	Timeout   time.Duration
+	Ports            []int
+	Usernames        []string
+	Passwords        []string
+	Threads          int
+	Timeout          time.Duration
+	RateLimit        float64
+	LockoutThreshold int
 
 	// OnPortCheck 在每次端口探测前调用，用于打印实时进度。
 	OnPortCheck func(port int)
@@ -135,6 +138,8 @@ type DetectOptions struct {
 	OnAttempt func(port int, username string, password string)
 	// OnProgress 汇报已完成/总数，驱动百分比输出。
 	OnProgress func(completed int, total int)
+	// OnLockout 在触发连续异常或限流保护熔断时回调。
+	OnLockout func(reason string)
 }
 
 // Detect 在给定端口与凭据笛卡儿积上搜索可用的 ONVIF 会话。
@@ -194,10 +199,14 @@ func Detect(ctx context.Context, host string, options DetectOptions) *DetectResu
 	searchContext, cancel := context.WithCancel(ctx)
 	defer cancel()
 
+	limiter := common.NewRateLimiter(options.RateLimit)
+	guard := common.NewLockoutGuard(options.LockoutThreshold)
+
 	var (
-		stateLock sync.Mutex
-		found     *DetectResult
-		completed int
+		stateLock    sync.Mutex
+		found        *DetectResult
+		completed    int
+		lockNotified bool
 	)
 
 	tasks := make(chan attempt)
@@ -221,6 +230,12 @@ func Detect(ctx context.Context, host string, options DetectOptions) *DetectResu
 				}
 				stateLock.Unlock()
 
+				if limiter != nil {
+					if waitErr := limiter.Wait(searchContext); waitErr != nil {
+						return
+					}
+				}
+
 				if options.OnAttempt != nil {
 					options.OnAttempt(task.port, task.username, task.password)
 				}
@@ -229,6 +244,7 @@ func Detect(ctx context.Context, host string, options DetectOptions) *DetectResu
 
 				stateLock.Lock()
 				if err == nil && found == nil {
+					guard.RecordNormal()
 					found = &DetectResult{
 						Client:          client,
 						Port:            task.port,
@@ -237,6 +253,26 @@ func Detect(ctx context.Context, host string, options DetectOptions) *DetectResu
 						ResponsivePorts: append([]int(nil), responsivePorts...),
 					}
 					cancel()
+				} else if err != nil && guard != nil && searchContext.Err() == nil {
+					errText := err.Error()
+					lowerErr := strings.ToLower(errText)
+					// 区分正常认证拒绝（401/Fault）与传输层过载/锁定。
+					if strings.Contains(lowerErr, "timeout") ||
+						strings.Contains(lowerErr, "refused") ||
+						strings.Contains(lowerErr, "reset") ||
+						strings.Contains(lowerErr, "429") ||
+						strings.Contains(lowerErr, "503") ||
+						strings.Contains(lowerErr, "locked") {
+						if tripped, reason := guard.RecordError(errText); tripped && !lockNotified {
+							lockNotified = true
+							if options.OnLockout != nil {
+								options.OnLockout(reason)
+							}
+							cancel()
+						}
+					} else {
+						guard.RecordNormal()
+					}
 				}
 
 				completed++

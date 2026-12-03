@@ -1,10 +1,20 @@
-.PHONY: all build install clean tidy format test vet lint run \
-	help version discover scan onvif rtsp vendors cache man update \
-	termux install-termux cross-build compile ltrace docs docs-build mcp
+.PHONY: all build rebuild install clean clean-all tidy format fmt-check check \
+	test test-cover bench vet lint govulncheck run \
+	help version env discover scan onvif rtsp vendors cache man update \
+	termux install-termux cross-build release compile mcp \
+	docs docs-build docs-clean
+
+# 裸跑 `make` 不再沉默地只 build，而是先看到所有可用命令。
+.DEFAULT_GOAL := help
 
 MAIN_PATH  := ./cmd/pwncamera
+MCP_PATH   := ./cmd/mcp
 BUILD_PATH := build
 APP_NAME   := pwncamera
+
+# GO 可被外部覆盖（如 CI 里用 pinned 工具链：make test GO=go1.22.5）。
+GO      ?= go
+GOFLAGS ?=
 
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X github.com/ctkqiang/pwncamera/internal/constants.BuildVersion=$(VERSION)
@@ -17,11 +27,12 @@ PAGE    ?=
 KEYWORD ?=
 ARGS    ?=
 
-RUN := go run $(MAIN_PATH)
+RUN := $(GO) run $(MAIN_PATH)
 
 C_RESET := \033[0m
 C_CYAN  := \033[36m
 C_GREEN := \033[32m
+C_RED   := \033[31m
 C_GRAY  := \033[90m
 
 all: build
@@ -32,14 +43,17 @@ build:
 	@set -e; \
 	start=$$(date +%s); \
 	mkdir -p $(BUILD_PATH); \
-	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME) $(MAIN_PATH); \
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME) $(MAIN_PATH); \
 	size=$$(wc -c < "$(BUILD_PATH)/$(APP_NAME)" | tr -d ' '); \
 	elapsed=$$(( $$(date +%s) - start )); \
 	printf "  $(C_GREEN)✓$(C_RESET) %s  $(C_GRAY)%s · %s bytes · %ds$(C_RESET)\n" "$(BUILD_PATH)/$(APP_NAME)" "$(VERSION)" "$$size" "$$elapsed"
 
+# 改完代码想确认产物干净时用：先清缓存再构建，不背历史包袱。
+rebuild: clean build
+
 install:
-	go install -trimpath -ldflags "$(LDFLAGS)" $(MAIN_PATH)
-	@printf "  $(C_GREEN)✓$(C_RESET) installed %s ($(VERSION)) → $$(go env GOPATH)/bin\n" "$(APP_NAME)"
+	$(GO) install -trimpath -ldflags "$(LDFLAGS)" $(MAIN_PATH)
+	@printf "  $(C_GREEN)✓$(C_RESET) installed %s ($(VERSION)) → $$($(GO) env GOPATH)/bin\n" "$(APP_NAME)"
 
 # Termux / Android：GOOS=android 是 Termux 下 go build 的目标三元组。
 # 只产 arm64：32 位 android/arm 需要 cgo 外部链接，与「零依赖静态二进制」
@@ -47,7 +61,7 @@ install:
 termux:
 	@mkdir -p $(BUILD_PATH)
 	@CGO_ENABLED=0 GOOS=android GOARCH=arm64 \
-		go build -trimpath -ldflags "$(LDFLAGS)" \
+		$(GO) build -trimpath -ldflags "$(LDFLAGS)" \
 			-o "$(BUILD_PATH)/$(APP_NAME)-termux-arm64" $(MAIN_PATH)
 	@printf "  $(C_CYAN)▸$(C_RESET) %s\n" "$(BUILD_PATH)/$(APP_NAME)-termux-arm64"
 	@printf "  $(C_GREEN)✓$(C_RESET) termux 构建完成：拷到 \$$PREFIX/bin/$(APP_NAME)\n"
@@ -61,23 +75,66 @@ clean:
 	@rm -rf $(BUILD_PATH)
 	@printf "  $(C_GREEN)✓$(C_RESET) build/ cleaned\n"
 
+# 连 go test / cover 的残留产物一起清掉。
+clean-all: clean
+	@rm -f coverage.out coverage.html
+	@$(GO) clean -testcache
+	@printf "  $(C_GREEN)✓$(C_RESET) test 缓存与覆盖率产物已清理\n"
+
 tidy:
-	go mod tidy
+	$(GO) mod tidy
 	@printf "  $(C_GREEN)✓$(C_RESET) go mod tidy\n"
 
+# ---------------------------------------------------------------- 质量检查
+
 format:
-	go fmt ./...
+	$(GO) fmt ./...
 	@printf "  $(C_GREEN)✓$(C_RESET) go fmt ./...\n"
 
+# 只读检查，不落盘：CI 与提交前用，列出未格式化文件并失败。
+fmt-check:
+	@files=$$(gofmt -l .); \
+	if [ -n "$$files" ]; then \
+		printf "  $(C_RED)✗$(C_RESET) 以下文件未 gofmt：\n$$files\n"; \
+		exit 1; \
+	fi; \
+	printf "  $(C_GREEN)✓$(C_RESET) gofmt 通过\n"
+
+# 一条命令跑完提交前全量检查：格式 → vet → 测试。
+check: fmt-check vet test
+	@printf "  $(C_GREEN)✓$(C_RESET) all checks passed\n"
+
 test:
-	go test -race -count=1 ./...
+	$(GO) test -race -count=1 $(GOFLAGS) ./...
+
+# 覆盖率报告落在 build/ 下，HTML 可直接用浏览器打开。
+test-cover:
+	@mkdir -p $(BUILD_PATH)
+	@$(GO) test -race -count=1 -coverprofile=$(BUILD_PATH)/coverage.out ./...
+	@$(GO) tool cover -func=$(BUILD_PATH)/coverage.out | tail -1
+	@$(GO) tool cover -html=$(BUILD_PATH)/coverage.out -o $(BUILD_PATH)/coverage.html
+	@printf "  $(C_GREEN)✓$(C_RESET) 打开 %s 查看热力图\n" "$(BUILD_PATH)/coverage.html"
+
+bench:
+	@$(GO) test -run '^$$' -bench . -benchmem ./...
 
 vet:
-	go vet ./...
+	$(GO) vet ./...
 	@printf "  $(C_GREEN)✓$(C_RESET) go vet ./...\n"
 
-lint: vet test
+lint: check
 	@printf "  $(C_GREEN)✓$(C_RESET) lint passed\n"
+
+# 已知漏洞扫描：未安装时温柔提示而不是让整个流水线挂掉。
+govulncheck:
+	@if command -v govulncheck >/dev/null 2>&1; then \
+		govulncheck ./...; \
+	else \
+		printf "  $(C_GRAY)跳过：govulncheck 未安装$(C_RESET)\n"; \
+		printf "  $(C_GRAY)安装：go install golang.org/x/vuln/cmd/govulncheck@latest$(C_RESET)\n"; \
+	fi
+
+# ---------------------------------------------------------------- 交叉编译与发布
 
 # 交叉编译矩阵：覆盖三大桌面平台、Termux(android) 与 BSD。
 # 纯 Go + 标准库，CGO_ENABLED=0 全部可静态构建。
@@ -94,18 +151,26 @@ cross-build:
 		out="$(BUILD_PATH)/$(APP_NAME)-$$os-$$arch"; \
 		[ "$$os" = "windows" ] && out="$$out.exe"; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
-			go build -trimpath -ldflags "$(LDFLAGS)" -o "$$out" $(MAIN_PATH) || exit 1; \
+			$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o "$$out" $(MAIN_PATH) \
+			|| { printf "  $(C_RED)✗$(C_RESET) 构建失败：%s\n" "$$target"; exit 1; }; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch \
-			go build -trimpath -o /dev/null ./cmd/mcp || exit 1; \
+			$(GO) build -trimpath -o /dev/null $(MCP_PATH) \
+			|| { printf "  $(C_RED)✗$(C_RESET) mcp 构建失败：%s\n" "$$target"; exit 1; }; \
 		count=$$((count + 1)); \
 		printf "  $(C_CYAN)▸$(C_RESET) %s\n" "$$out"; \
 	done; \
 	elapsed=$$(( $$(date +%s) - start )); \
 	printf "  $(C_GREEN)✓$(C_RESET) cross-build %d targets · %ds\n" "$$count" "$$elapsed"
 
+# 发版前一键自检：全量检查 → 交叉编译 → MCP 二进制。
+release: check
+	@$(MAKE) cross-build
+	@$(MAKE) mcp
+	@printf "  $(C_GREEN)✓$(C_RESET) release %s 就绪，产物在 %s/\n" "$(VERSION)" "$(BUILD_PATH)"
+
 compile:
 	@mkdir -p $(BUILD_PATH)
-	@go build -gcflags="-S" -ldflags "$(LDFLAGS)" -o /dev/null $(MAIN_PATH) 2>&1 \
+	@$(GO) build -gcflags="-S" -ldflags "$(LDFLAGS)" -o /dev/null $(MAIN_PATH) 2>&1 \
 		| grep -v '<autogenerated>' | sed -E 's/\([^)]*\.go:[0-9]+\)//g' > $(BUILD_PATH)/$(APP_NAME).s
 	@lines=$$(wc -l < $(BUILD_PATH)/$(APP_NAME).s | tr -d ' '); \
 	printf "  $(C_GREEN)✓$(C_RESET) %s  $(C_GRAY)%s lines$(C_RESET)\n" "$(BUILD_PATH)/$(APP_NAME).s" "$$lines"
@@ -118,6 +183,13 @@ help:
 
 version:
 	@$(RUN) version
+
+# 一眼看当前工具链：排查「我这边能跑你那边不行」时先看这个。
+env:
+	@printf "  %-10s %s\n" "go"        "$$($(GO) version 2>/dev/null || echo '未安装！')"
+	@printf "  %-10s %s/%s\n" "os/arch" "$$($(GO) env GOOS)" "$$($(GO) env GOARCH)"
+	@printf "  %-10s %s\n" "version"  "$(VERSION)"
+	@printf "  %-10s %s\n" "gopath"   "$$($(GO) env GOPATH)"
 
 # 例：make discover IFACE=en0
 discover:
@@ -167,16 +239,22 @@ run:
 mcp:
 	@set -e; \
 	mkdir -p $(BUILD_PATH); \
-	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME)-mcp ./cmd/mcp
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME)-mcp $(MCP_PATH)
 	@printf "  $(C_GREEN)✓$(C_RESET) %s  $(C_GRAY)%s$(C_RESET)\n" "$(BUILD_PATH)/$(APP_NAME)-mcp" "$(VERSION)"
 
 # ---------------------------------------------------------------- 文档站
 
 # 本地起 Vue 文档站的开发服务器（需要 node/npm）
+# 依赖只在首次进入时安装，之后直接热启动。
 docs:
-	@cd docs && npm install --silent && npm run dev
+	@cd docs && { [ -d node_modules ] || npm install --no-audit --no-fund --silent; } && npm run dev
 
 # 只构建静态产物，用于本地确认 GitHub Pages 能否发布
 docs-build:
 	@cd docs && npm ci --no-audit --no-fund --silent && npm run build
 	@printf "  $(C_GREEN)✓$(C_RESET) docs/dist 已生成（GitHub Pages 产物）\n"
+
+# 清理文档站构建产物，node_modules 不动（下次 docs 可直接热启动）。
+docs-clean:
+	@rm -rf docs/dist
+	@printf "  $(C_GREEN)✓$(C_RESET) docs/dist cleaned\n"

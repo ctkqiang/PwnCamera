@@ -18,10 +18,12 @@ const (
 const (
 	// PID 文件与运行期目录：rc 脚本与 `pwncamera cache` 共用同一路径，
 	// 避免把缓存散落在当前工作目录（安全工具常被 cd 到任意目录运行）。
-	CONFIG_DIR_NAME = ".pwncamera"
-	CACHE_DIR_NAME  = "cache"
-	RECORD_DIR_NAME = "recordings"
-	SNAP_DIR_NAME   = "snapshots"
+	CONFIG_DIR_NAME     = ".pwncamera"
+	CACHE_DIR_NAME      = "cache"
+	RECORD_DIR_NAME     = "recordings"
+	SNAP_DIR_NAME       = "snapshots"
+	SCOPE_FILE_NAME     = "scope.yaml"
+	AUDIT_LOG_FILE_NAME = "audit.jsonl"
 
 	// 缓存与配置文件权限：凭据属于敏感数据，0750/0600 只留属主可读，
 	// 避免同机其他用户翻到摄像头口令。

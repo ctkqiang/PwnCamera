@@ -15,7 +15,7 @@ import { prefixRows, rtspStatusRows, widthRows } from '../data/content'
       <div class="output-grid">
         <article class="card block">
           <h3 class="block-title">前缀语义</h3>
-          <div class="table-scroll">
+          <div class="table-scroll table-wide">
             <table>
               <thead>
                 <tr>
@@ -37,7 +37,7 @@ import { prefixRows, rtspStatusRows, widthRows } from '../data/content'
 
         <article class="card block">
           <h3 class="block-title">RTSP 状态码判定</h3>
-          <div class="table-scroll">
+          <div class="table-scroll table-wide">
             <table>
               <thead>
                 <tr>

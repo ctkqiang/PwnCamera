@@ -350,3 +350,73 @@ func TestLogsNeverReachStdout(t *testing.T) {
 		t.Fatalf("stdout 不是合法 JSON: %v\n%s", err, output.String())
 	}
 }
+
+// TestAuditTargetOfflineInMCP 验证 MCP 的 audit_target 工具可在离线模式下精准匹配已知 CVE。
+func TestAuditTargetOfflineInMCP(t *testing.T) {
+	responses := runSession(t, []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name": "audit_target",
+			"arguments": map[string]any{
+				"offline":  true,
+				"vendor":   "Hikvision",
+				"model":    "DS-2CD2042WD",
+				"firmware": "V5.4.3",
+				"json":     true,
+			},
+		}),
+	})
+
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); isError {
+		t.Fatalf("离线 audit_target 不应报错: %#v", result)
+	}
+
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	for _, fragment := range []string{"CVE-2021-36260", "CVE-2017-7921", "已确认"} {
+		if !strings.Contains(text, fragment) {
+			t.Errorf("离线评估输出缺少 %q:\n%s", fragment, text)
+		}
+	}
+}
+
+// TestAuditTargetOnlineRequiresConfirm 验证 MCP 在线态势评估在未显式传 confirm=true 时被拒绝。
+func TestAuditTargetOnlineRequiresConfirm(t *testing.T) {
+	responses := runSession(t, []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name": "audit_target",
+			"arguments": map[string]any{
+				"target": "192.0.2.10",
+			},
+		}),
+	})
+
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); !isError {
+		t.Fatalf("在线 audit_target 未确认时必须返回 isError: %#v", result)
+	}
+
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "confirm=true") {
+		t.Errorf("拒绝信息应明确要求 confirm=true: %s", text)
+	}
+}
+
+// TestRtspInspectRequiresConfirm 验证 MCP 的 rtsp_inspect 在未显式传 confirm=true 时被拒绝。
+func TestRtspInspectRequiresConfirm(t *testing.T) {
+	responses := runSession(t, []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name":      "rtsp_inspect",
+			"arguments": map[string]any{"target": "192.0.2.10"},
+		}),
+	})
+
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); !isError {
+		t.Fatalf("rtsp_inspect 未传 confirm=true 必须拒绝: %#v", result)
+	}
+
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "confirm=true") {
+		t.Errorf("错误信息应要求 confirm=true: %s", text)
+	}
+}
