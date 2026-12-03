@@ -58,21 +58,41 @@ func runSweep(
 	seenNetworks := make(map[string]bool, len(selections))
 
 	if explicit := strings.TrimSpace(options.SweepTarget); explicit != "" {
+		// 显式目标的地址族决定本机地址用哪一侧：v6 网段要拿 IPv6 做
+		// 「跳过本机」比对，用 v4 永远匹配不上。
+		normalized := common.NormalizeHost(explicit)
 		localIP := ""
+
+		parsed := net.ParseIP(normalized)
+		isIPv6 := common.IsIPv6Subnet(explicit) || (parsed != nil && parsed.To4() == nil)
+
 		if len(selections) > 0 {
-			localIP = selections[0].IPv4
+			if isIPv6 {
+				localIP = selections[0].IPv6
+			} else {
+				localIP = selections[0].IPv4
+			}
 		}
 
 		targets = append(targets, target{network: explicit, localIP: localIP})
 	} else {
 		for _, selection := range selections {
-			subnet := common.FormatInterfaceSubnet(selection)
-			if subnet == "" || seenNetworks[subnet] {
-				continue
+			if subnet := common.FormatInterfaceSubnet(selection); subnet != "" && !seenNetworks[subnet] {
+				seenNetworks[subnet] = true
+				targets = append(targets, target{network: subnet, localIP: selection.IPv4})
 			}
 
-			seenNetworks[subnet] = true
-			targets = append(targets, target{network: subnet, localIP: selection.IPv4})
+			// IPv6 是附加目标：前缀过宽（接口常见的 /64）时跳过并给出
+			// 可执行的下一步，不能让整轮扫描因为一个无法枚举的网段失败。
+			if subnet := common.FormatInterfaceIPv6Subnet(selection); subnet != "" && !seenNetworks[subnet] {
+				if common.SubnetPrefixLen(subnet) < common.IPv6AutoScanMaxPrefix {
+					utilities.Info("网卡 %s 的 IPv6 网段 %s 过宽，已跳过；如需扫描请用 --sweep-target 指定 /%d 以内的 CIDR",
+						selection.Name, subnet, common.IPv6AutoScanMaxPrefix)
+				} else {
+					seenNetworks[subnet] = true
+					targets = append(targets, target{network: subnet, localIP: selection.IPv6})
+				}
+			}
 		}
 	}
 
@@ -218,7 +238,8 @@ func probeOnvifHost(ctx context.Context, host string, ports []int) (model.Discov
 			Host:     host,
 			Port:     port,
 			UseHTTPS: usesHTTPS(port),
-			XAddrs:   []string{fmt.Sprintf("%s://%s:%d/onvif/device_service", schemeFor(port), host, port)},
+			XAddrs: []string{fmt.Sprintf("%s://%s:%d/onvif/device_service",
+				schemeFor(port), common.BracketHost(host), port)},
 		}, true
 	}
 
@@ -252,11 +273,13 @@ func sweepPorts() []int {
 // sweepHosts 把 --sweep-target 展开成主机列表，返回列表与可读网段标签。
 //
 // 规则：
-//   - 单个 IP  → 只扫这一台；
-//   - CIDR     → 展开主机位；小于 /24 时收紧到 /24，避免一次扫太多；
-//   - 空字符串 → 由调用方用网卡地址拼出 /24。
+//   - 单个 IP（v4/v6）→ 只扫这一台；
+//   - IPv4 CIDR  → 展开主机位；小于 /24 时收紧到 /24，避免一次扫太多；
+//   - IPv6 CIDR  → 展开主机位；不收紧（v6 没有「同 /24」的现场经验），
+//     但前缀必须 ≥ /118，否则地址数超过 maxSweepHosts 直接报错；
+//   - 空字符串 → 由调用方用网卡地址拼出网段。
 func sweepHosts(target string, localIP string) ([]string, string, error) {
-	trimmed := strings.TrimSpace(target)
+	trimmed := common.NormalizeHost(strings.TrimSpace(target))
 
 	if trimmed == "" {
 		return nil, "", errors.New("扫描目标为空")
@@ -264,7 +287,7 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 
 	if !strings.Contains(trimmed, "/") {
 		if net.ParseIP(trimmed) == nil {
-			return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 IP 或 CIDR", trimmed)
+			return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 IP 或 CIDR", target)
 		}
 
 		return []string{trimmed}, trimmed, nil
@@ -272,12 +295,17 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 
 	_, network, err := net.ParseCIDR(trimmed)
 	if err != nil {
-		return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 CIDR", trimmed)
+		return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 CIDR", target)
 	}
 
 	ones, bits := network.Mask.Size()
+
+	if bits == 128 {
+		return sweepIPv6Hosts(target, network, ones, localIP)
+	}
+
 	if bits != 32 {
-		return nil, "", fmt.Errorf("只支持 IPv4 网段，收到 %q", trimmed)
+		return nil, "", fmt.Errorf("只支持 IPv4 / IPv6 网段，收到 %q", target)
 	}
 
 	// 小于 /24 的网段收紧到 /24：家用/办公场景里摄像头几乎都在同 /24，
@@ -292,12 +320,12 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 
 	limit := 1 << (32 - ones)
 	if limit > maxSweepHosts {
-		return nil, "", fmt.Errorf("网段 %q 太大（%d 台主机），请用更小的 CIDR", trimmed, limit)
+		return nil, "", fmt.Errorf("网段 %q 太大（%d 台主机），请用更小的 CIDR", target, limit)
 	}
 
 	base := network.IP.To4()
 	if base == nil {
-		return nil, "", fmt.Errorf("无法解析网段 %q", trimmed)
+		return nil, "", fmt.Errorf("无法解析网段 %q", target)
 	}
 
 	start := uint32(base[0])<<24 | uint32(base[1])<<16 | uint32(base[2])<<8 | uint32(base[3])
@@ -318,6 +346,64 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 	}
 
 	return hosts, network.String(), nil
+}
+
+// sweepIPv6Hosts 展开 IPv6 网段的主机位。
+//
+// 与 v4 的两处差异来自协议本身：
+//   - 没有广播地址，末位地址可用；偏移 0 是子网路由器任播地址，跳过；
+//   - 前缀比 /118 更宽时地址数指数增长（/64 = 2^64），必须显式拒绝，
+//     并提示用 --sweep-target 给出紧凑 CIDR，而不是让用户等到超时。
+func sweepIPv6Hosts(target string, network *net.IPNet, ones int, localIP string) ([]string, string, error) {
+	if ones < ipv6SweepMinPrefix {
+		return nil, "", fmt.Errorf(
+			"IPv6 网段 %q 太宽（当前 /%d，需前缀 ≥ /%d 才能扫描，/64 等宽网段无法枚举），请给出更紧凑的 CIDR，如 %s/%d",
+			target, ones, ipv6SweepMinPrefix, network.IP, ipv6SweepMinPrefix)
+	}
+
+	limit := 1 << (128 - ones)
+	if limit > maxSweepHosts {
+		return nil, "", fmt.Errorf("网段 %q 太大（%d 台主机），请用更小的 CIDR", target, limit)
+	}
+
+	base := network.IP.To16()
+	if base == nil {
+		return nil, "", fmt.Errorf("无法解析网段 %q", target)
+	}
+
+	hosts := make([]string, 0, limit)
+
+	for offset := 1; offset < limit; offset++ {
+		host := addIPv6Offset(base, offset)
+		if host == localIP {
+			continue
+		}
+
+		hosts = append(hosts, host)
+	}
+
+	return hosts, network.String(), nil
+}
+
+// ipv6SweepMinPrefix 是 IPv6 扫描允许的最宽前缀：/118 恰好 1024 个
+// 地址，与 maxSweepHosts 对齐。接口上常见的 /64 无法枚举，必须由
+// 用户显式收紧（如 2001:db8:1:1::/118）。
+const ipv6SweepMinPrefix = 118
+
+// addIPv6Offset 在 128 位地址上加偏移并返回字符串形式（带进位）。
+// 主机位不超过 10 位时偏移远小于 2^64，逐字节进位足够。
+func addIPv6Offset(base net.IP, offset int) string {
+	address := make(net.IP, net.IPv6len)
+	copy(address, base)
+
+	carry := offset
+	for index := net.IPv6len - 1; index >= 0 && carry > 0; index-- {
+		sum := int(address[index]) + carry
+		address[index] = byte(sum)
+		carry = sum >> 8
+	}
+
+	return address.String()
 }
 
 // usesHTTPS 判断端口是否按 HTTPS 处理。

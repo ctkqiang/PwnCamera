@@ -54,6 +54,7 @@ func (e *RTSPError) Unwrap() error { return e.Err }
 // 特殊约定：用户名与口令都为空串时视为「匿名」，
 // 不写 userinfo；只要有一项非空就都写进去，让
 // rtsp://admin:@host 与 rtsp://admin:pass@host 都能表达。
+// IPv6 字面量按 RFC 3986 加方括号，否则端口分隔符会与地址冒号混淆。
 func BuildURL(host string, port int, path string, username string, password string) string {
 	if port == 0 {
 		port = 554
@@ -72,7 +73,7 @@ func BuildURL(host string, port int, path string, username string, password stri
 		authorization = username + ":" + password + "@"
 	}
 
-	return fmt.Sprintf("rtsp://%s%s:%d%s", authorization, host, port, path)
+	return fmt.Sprintf("rtsp://%s%s:%d%s", authorization, common.BracketHost(host), port, path)
 }
 
 // URLParts 是 RTSP URL 的分解结果。
@@ -111,6 +112,27 @@ func ParseURL(raw string) URLParts {
 	if index := strings.Index(remaining, "/"); index >= 0 {
 		parts.Path = remaining[index:]
 		remaining = remaining[:index]
+	}
+
+	// IPv6 字面量必须带方括号：不先识别方括号，地址里的冒号会被
+	// 下面的 LastIndex(":") 当成端口分隔符，host 会被截成 "2001:db8"。
+	if strings.HasPrefix(remaining, "[") {
+		if close := strings.Index(remaining, "]"); close > 0 {
+			parts.Host = remaining[1:close]
+			rest := remaining[close+1:]
+
+			if strings.HasPrefix(rest, ":") {
+				if parsed, err := strconv.Atoi(rest[1:]); err == nil && parsed > 0 {
+					parts.Port = parsed
+				}
+			}
+
+			if parts.Path == "" {
+				parts.Path = "/"
+			}
+
+			return parts
+		}
 	}
 
 	if index := strings.LastIndex(remaining, ":"); index >= 0 {
@@ -367,6 +389,49 @@ func BasicAuthorization(username string, password string) string {
 	return "Basic " + token
 }
 
+// DigestResponse 计算 Digest 认证的 response 摘要，返回小写十六进制。
+//
+// 参与计算的字段全部来自挑战与请求本身：realm/nonce/algorithm/qop 来自
+// WWW-Authenticate，nc/cnonce 在 qop=auth 时必须由调用方给出——在线构造
+// 时自己生成，离线破解时取自抓到的 Authorization 头（缺了就算不出）。
+// 不支持的算法或 qop 返回空串，调用方据此放弃该组合。
+//
+// 导出给 `crack digest` 复用：在线认证与离线破解必须共用同一份哈希
+// 逻辑，两边各写一遍迟早会算出不同的结果。
+func DigestResponse(username string, password string, method string, uri string, params map[string]string) string {
+	realm, hasRealm := params["realm"]
+	nonce, hasNonce := params["nonce"]
+	if !hasRealm || !hasNonce {
+		return ""
+	}
+
+	algorithm := strings.ToUpper(params["algorithm"])
+	if algorithm != "" && algorithm != "MD5" {
+		return ""
+	}
+
+	ha1 := hashMD5(username + ":" + realm + ":" + password)
+	ha2 := hashMD5(method + ":" + uri)
+
+	qop := params["qop"]
+	if qop == "" {
+		return hashMD5(ha1 + ":" + nonce + ":" + ha2)
+	}
+
+	qopToken := strings.TrimSpace(strings.Split(qop, ",")[0])
+	if qopToken != "auth" {
+		return ""
+	}
+
+	nc := params["nc"]
+	cnonce := params["cnonce"]
+	if nc == "" || cnonce == "" {
+		return ""
+	}
+
+	return hashMD5(ha1 + ":" + nonce + ":" + nc + ":" + cnonce + ":" + qopToken + ":" + ha2)
+}
+
 // DigestAuthorization 构造 Digest 认证头。仅支持 MD5 与 qop=auth：
 // 摄像头固件几乎不实现 SHA-256/ auth-int，为不存在的场景写代码只会
 // 增加出错面。不支持的挑战返回空串，上层据此放弃该组合。
@@ -382,15 +447,19 @@ func DigestAuthorization(username string, password string, method string, uri st
 		return ""
 	}
 
-	ha1 := hashMD5(username + ":" + realm + ":" + password)
-	ha2 := hashMD5(method + ":" + uri)
-
 	parts := []string{
 		`username="` + username + `"`,
 		`realm="` + realm + `"`,
 		`nonce="` + nonce + `"`,
 		`uri="` + uri + `"`,
 		`algorithm="MD5"`,
+	}
+
+	// 计算用的参数副本：qop/nc/cnonce 是本次请求新生成的，不能回写到
+	// 调用方的挑战参数里——同一个挑战会被多对凭据复用。
+	compute := make(map[string]string, len(params)+3)
+	for key, value := range params {
+		compute[key] = value
 	}
 
 	qop := params["qop"]
@@ -407,7 +476,15 @@ func DigestAuthorization(username string, password string, method string, uri st
 
 		cnonce := hex.EncodeToString(nonceBytes)[:16]
 		count := "00000001"
-		response := hashMD5(ha1 + ":" + nonce + ":" + count + ":" + cnonce + ":" + qopToken + ":" + ha2)
+
+		compute["qop"] = qopToken
+		compute["nc"] = count
+		compute["cnonce"] = cnonce
+
+		response := DigestResponse(username, password, method, uri, compute)
+		if response == "" {
+			return ""
+		}
 
 		parts = append(parts,
 			`response="`+response+`"`,
@@ -416,7 +493,11 @@ func DigestAuthorization(username string, password string, method string, uri st
 			`cnonce="`+cnonce+`"`,
 		)
 	} else {
-		response := hashMD5(ha1 + ":" + nonce + ":" + ha2)
+		response := DigestResponse(username, password, method, uri, compute)
+		if response == "" {
+			return ""
+		}
+
 		parts = append(parts, `response="`+response+`"`)
 	}
 

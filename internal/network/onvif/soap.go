@@ -23,6 +23,7 @@ import (
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 )
 
 // Client 持有一个已认证的 ONVIF 会话。
@@ -61,13 +62,15 @@ func NewClient(auth model.OnvifAuth) *Client {
 }
 
 // serviceURL 按设备端口与协议拼出服务地址。
+// IPv6 字面量加方括号，否则 http://2001:db8::1:80/ 会被解析成
+// 主机 2001:db8:、端口 "::1:80"。
 func serviceURL(auth model.OnvifAuth, path string) string {
 	scheme := "http"
 	if auth.UseHTTPS || auth.Port == 443 || auth.Port == 8443 {
 		scheme = "https"
 	}
 
-	return fmt.Sprintf("%s://%s:%d%s", scheme, auth.Host, auth.Port, path)
+	return fmt.Sprintf("%s://%s:%d%s", scheme, common.BracketHost(auth.Host), auth.Port, path)
 }
 
 // soapEnvelope 是请求信封的最小骨架。
@@ -98,11 +101,9 @@ func (c *Client) securityHeader() string {
 
 	created := time.Now().UTC().Format("2006-01-02T15:04:05Z")
 
-	digestInput := append(append(append([]byte{}, nonceRaw...), []byte(created)...), []byte(c.Auth.Password)...)
-	sum := sha1.Sum(digestInput)
+	digest := WssePasswordDigest(nonceRaw, created, c.Auth.Password)
 
 	nonce := base64.StdEncoding.EncodeToString(nonceRaw)
-	digest := base64.StdEncoding.EncodeToString(sum[:])
 
 	return `<s:Header>` +
 		`<wsse:Security xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" ` +
@@ -114,6 +115,22 @@ func (c *Client) securityHeader() string {
 		`<wsu:Created>` + created + `</wsu:Created>` +
 		`</wsse:UsernameToken>` +
 		`</wsse:Security>`
+}
+
+// WssePasswordDigest 计算 WS-Security UsernameToken 的 PasswordDigest：
+// Base64(SHA1(nonce_raw || created || password))。
+//
+// nonce 传「原始字节」而不是 Base64 文本——这正是在线构造与离线破解
+// 共用的那一步：抓包拿到的 Nonce 是 Base64，破解前必须先解码，
+// 否则算出来的摘要永远对不上。导出该函数供 `crack wsse` 复用。
+func WssePasswordDigest(nonceRaw []byte, created string, password string) string {
+	digestInput := make([]byte, 0, len(nonceRaw)+len(created)+len(password))
+	digestInput = append(digestInput, nonceRaw...)
+	digestInput = append(digestInput, created...)
+	digestInput = append(digestInput, password...)
+
+	sum := sha1.Sum(digestInput) //nolint:gosec // WS-Security 规范指定 SHA-1
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
 // post 发送 SOAP 请求并返回原始状态码、响应头与正文。

@@ -366,7 +366,9 @@ func isAllowedProbeURL(raw string) bool {
 }
 
 func isAllowedProbeTarget(target string) bool {
-	t := strings.TrimSpace(target)
+	// 先归一化：IPv6 常写成 [2001:db8::1]，方括号会让 net.ParseIP 落空，
+	// 把受控本地目标误判成「非 IP 且不是 localhost」而被拒绝。
+	t := strings.Trim(strings.TrimSpace(target), "[]")
 	if t == "" {
 		return false
 	}

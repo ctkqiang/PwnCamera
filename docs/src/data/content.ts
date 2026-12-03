@@ -333,13 +333,26 @@ export const commandGroups: CommandGroup[] = [
     ],
   },
   {
+    id: 'crack',
+    title: 'crack · 离线凭据破解',
+    note: '不向设备发包：不触发账号锁定，字典规模不受 --rate 限制',
+    rows: [
+      { command: 'crack digest --url <rtsp://...>', desc: '现场抓 401 挑战并离线破解 Digest / Basic' },
+      { command: 'crack digest --challenge / --authorization', desc: '抓包重放（自动拆出 response/uri/nc/cnonce）' },
+      { command: 'crack wsse --nonce <b64> --created --digest', desc: '破解 ONVIF WS-Security PasswordDigest' },
+      { command: 'crack wordlist --target <host>', desc: '生成目标字典：知识库 + 厂商档案 + 目标推导' },
+      { command: '--passwords / --usernames <值或文件>', desc: '字典来源；指向文件时逐行读取' },
+      { command: '--kind <passwords|usernames> / --limit / --out', desc: 'wordlist 输出控制（--out 按 0600 落盘）' },
+    ],
+  },
+  {
     id: 'misc',
     title: '维护',
     note: '数据、手册与升级',
     rows: [
       { command: 'vendors [keyword]', desc: '列出内建厂商（466 家）' },
       { command: 'cache list|show|clear|path', desc: '管理本机缓存' },
-      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/discover/cache/install/mcp）' },
+      { command: 'man [page]', desc: '离线手册（scan/onvif/rtsp/crack/discover/cache/install/mcp）' },
       { command: 'mcp', desc: '以 MCP 服务端运行，供 LLM 客户端接入' },
       { command: 'update [--check|--json]', desc: '检查并升级到最新版本（支持指定版本/强制重装）' },
       { command: 'version', desc: '版本、平台与数据目录' },

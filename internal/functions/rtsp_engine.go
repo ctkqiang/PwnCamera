@@ -15,6 +15,7 @@ import (
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 	"github.com/ctkqiang/pwncamera/internal/network/rtsp"
 	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
@@ -329,13 +330,20 @@ type BruteForceResult struct {
 	Match *model.RtspAttempt
 	Probe *model.RtspProbeResult
 	Stats model.RtspBruteforceStats
+	// LockoutReason 非空表示保护熔断被触发，本轮在命中之前就被中止。
+	// 单独拎出来而不是塞进 Stats：它是「为什么停」而不是「试了几次」。
+	LockoutReason string
 }
 
 // RunRtspBruteforce 用有界并发池跑完整个组合集，命中即取消余下任务。
 //
 // 取消用 context 而不是共享 bool：探测函数内部的阻塞读写都监听 ctx，
 // 命中后能在一个轮询周期内真正停下，不必等正在飞行的请求全部超时。
-func RunRtspBruteforce(ctx context.Context, attempts []model.RtspAttempt, timeout time.Duration, threads int, ffprobeFallback bool) BruteForceResult {
+//
+// guard 是设备保护熔断器（nil 表示禁用）：429 / 连续超时会提前终止
+// 整轮爆破并把原因带回给调用方。凭据爆破对固件的伤害远大于探测，
+// 这一层保护必须由调用方按 --lockout-limit / --gentle 显式开启。
+func RunRtspBruteforce(ctx context.Context, attempts []model.RtspAttempt, timeout time.Duration, threads int, ffprobeFallback bool, guard *common.LockoutGuard) BruteForceResult {
 	result := BruteForceResult{}
 
 	if len(attempts) == 0 {
@@ -356,6 +364,17 @@ func RunRtspBruteforce(ctx context.Context, attempts []model.RtspAttempt, timeou
 		throughput int
 	)
 
+	// stop 把「命中」与「熔断」两种终态统一成一次取消 + 退出原因记录。
+	stop := func(reason string) {
+		stateLock.Lock()
+		if reason != "" && result.LockoutReason == "" {
+			result.LockoutReason = reason
+		}
+		stateLock.Unlock()
+
+		cancel()
+	}
+
 	tasks := make(chan model.RtspAttempt)
 	waitGroup.Add(threads)
 
@@ -365,13 +384,28 @@ func RunRtspBruteforce(ctx context.Context, attempts []model.RtspAttempt, timeou
 
 			for attempt := range tasks {
 				stateLock.Lock()
-				if result.Match != nil {
-					stateLock.Unlock()
-					return
-				}
+				terminal := result.Match != nil || result.LockoutReason != ""
 				stateLock.Unlock()
 
+				if terminal {
+					return
+				}
+
 				probe := ProbeAttempt(searchContext, attempt, timeout, ffprobeFallback)
+
+				// 熔断判定放在统计之前：设备已经限流时，继续累加
+				// 「认证失败」只会把报告带偏，第一优先级是停下来。
+				if guard != nil {
+					if probe.Error != "" {
+						if tripped, reason := guard.RecordError(probe.Error); tripped {
+							stop(reason)
+							return
+						}
+					} else if tripped, reason := guard.RecordStatus(probe.StatusCode); tripped {
+						stop(reason)
+						return
+					}
+				}
 
 				stateLock.Lock()
 
@@ -424,6 +458,11 @@ func RunRtspBruteforce(ctx context.Context, attempts []model.RtspAttempt, timeou
 	utilities.Note("爆破结束，共尝试 %d 次", result.Stats.Attempted)
 	utilities.Note("统计：认证失败 %d · 路径无效 %d · 探测错误 %d",
 		result.Stats.AuthFailed, result.Stats.InvalidPath, result.Stats.Errors)
+
+	if result.LockoutReason != "" {
+		utilities.Warn("已触发设备保护熔断：%s", result.LockoutReason)
+		utilities.Info("可降低速率后重试：--rate 1/s 或 --gentle；--lockout-limit 0 关闭自动熔断")
+	}
 
 	return result
 }

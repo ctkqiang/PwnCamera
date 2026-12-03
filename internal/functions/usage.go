@@ -394,13 +394,66 @@ const diffUsage = `用法: pwncamera diff <基线.json> <复测.json> [选项]
   $ pwncamera diff before-hunt.json after-hunt.json --json
   $ pwncamera diff baseline.json current.json --fail-on-regression`
 
+const crackUsage = `用法: pwncamera crack <digest|wsse|wordlist> [选项]
+
+离线破解与目标字典生成。digest / wsse 模式是纯本地计算：
+拿到一次 401 挑战或抓到的 WS-Security 头之后，全部哈希输入
+（realm/nonce/created）都已在手里，本机按字典重放即可，
+不向设备发任何数据包，因此不会触发账号锁定，字典规模也不受在线速率限制。
+
+模式
+  digest                           离线破解 RTSP Digest / Basic 挑战
+  wsse                             离线破解 ONVIF WS-Security PasswordDigest
+  wordlist                         生成目标相关字典（知识库 + 厂商档案 + 目标推导）
+
+digest 挑战来源（三选一，可组合）
+  --challenge <头>                 WWW-Authenticate 挑战头原文
+  --authorization <头>             抓到的完整 Authorization 头
+                                   （自动拆出 response/uri/nc/cnonce）
+  --url <rtsp://...>               现场向目标抓取一次 401 挑战
+  <response>                       位置参数直接给目标摘要
+
+digest 摘要输入
+  --method <方法>                  参与哈希的请求方法（默认 DESCRIBE）
+  --uri <path>                     参与哈希的请求 URI（默认取挑战里的 uri）
+  --response <摘要>                目标 response 摘要（十六进制或 Basic token）
+  --nc <计数器>                    qop=auth 的 nc（挑战缺省时显式给出）
+  --cnonce <随机数>                qop=auth 的 cnonce（挑战缺省时显式给出）
+
+wsse 摘要输入
+  --nonce <base64>                 抓到的 Base64 Nonce（参与哈希前先解码）
+  --created <时间戳>               WS-Security Created，如 2026-01-02T03:04:05Z
+  --digest <base64>                抓到的 Base64 PasswordDigest
+  --username <user>                已知用户名（仅展示；摘要与用户名无关）
+
+字典
+  --passwords <值或文件>           口令候选；指向文件时逐行读取
+  --usernames <值或文件>           用户名候选；指向文件时逐行读取
+
+wordlist 模式
+  --target <host>                  目标主机名，用于推导候选
+  --banner <文本>                  RTSP Server 横幅，用于反推厂商
+  --probe                          探测目标横幅以自动识别厂商
+  --vendor <厂商>                  手工指定厂商，跳过识别
+  --kind <passwords|usernames>     输出哪一类（默认 passwords）
+  --out <文件>                     写入文件（按仅属主可读 0600 落盘）
+  --limit <N>                      最多输出条数（0 表示不限）
+  --json                           以 JSON 输出
+  --timeout <sec>                  抓取挑战 / 横幅的超时（默认 5）
+
+示例:
+  $ pwncamera crack digest --url rtsp://192.168.1.10:554/stream1 --passwords list.txt
+  $ pwncamera crack digest --challenge 'Digest realm="IP Camera", nonce="abc", qop="auth"' --authorization 'Digest ...' --passwords admin
+  $ pwncamera crack wsse --nonce Tnl7WlQ0b1pUaw== --created 2026-01-02T03:04:05Z --digest 3Vv1... --passwords list.txt
+  $ pwncamera crack wordlist --target cam-301 --vendor Hikvision --out cam301.txt`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / audit / hunt / discover / onvif / rtsp / vendors / cache / update / man / mcp
+  scan / audit / hunt / discover / onvif / rtsp / crack / vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help
