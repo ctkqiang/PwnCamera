@@ -380,7 +380,7 @@ func sortFindings(items []DiffFindingItem) {
 func sortServices(items []DiffServiceItem) {
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Host != items[j].Host {
-			return ipLess(items[i].Host, items[j].Host)
+			return hostLess(items[i].Host, items[j].Host)
 		}
 		if items[i].Port != items[j].Port {
 			return items[i].Port < items[j].Port

@@ -271,7 +271,7 @@ func printHuntOpenPorts(openPorts map[string][]int) {
 	}
 
 	sort.Slice(hosts, func(left, right int) bool {
-		return ipLess(hosts[left], hosts[right])
+		return hostLess(hosts[left], hosts[right])
 	})
 
 	rows := make([][]string, 0, len(hosts))

@@ -531,10 +531,15 @@ func runRtspFlow(ctx context.Context, options *model.ScanOptions, kb model.RtspK
 
 	printAttemptPlan(options, len(attempts), len(ports), len(paths))
 
-	bruteForce := RunRtspBruteforce(ctx, attempts, timeout, options.Threads, true)
+	// 设备保护熔断：--lockout-limit / --gentle 开启，nil 表示禁用。
+	// 两轮爆破共用一个 guard——第一轮已经把设备打到限流时，
+	// 第二轮穷举只会让情况更糟。
+	guard := common.NewLockoutGuard(options.LockoutThreshold)
+
+	bruteForce := RunRtspBruteforce(ctx, attempts, timeout, options.Threads, true, guard)
 
 	// 第一轮全败时，若厂商未知且用户确认，再做一次全厂商路径穷举。
-	if bruteForce.Match == nil && vendor == "" && len(ResolveConnectionStrings(options.ConnectionString)) == 0 {
+	if bruteForce.Match == nil && bruteForce.LockoutReason == "" && vendor == "" && len(ResolveConnectionStrings(options.ConnectionString)) == 0 {
 		exhaustive := BuildRtspPaths(options, kb, nil, onvifResult.Streams, true)
 		exhaustiveAttempts := BuildRtspAttempts(options.Target, ports, exhaustive, usernames, passwords, options.Protocol)
 
@@ -545,12 +550,17 @@ func runRtspFlow(ctx context.Context, options *model.ScanOptions, kb model.RtspK
 			if confirmError == nil && confirmed {
 				utilities.Note("穷举 %d 条路径 × %d 个凭据组合", len(exhaustive), len(usernames)*len(passwords))
 
-				bruteForce = RunRtspBruteforce(ctx, exhaustiveAttempts, timeout, options.Threads, true)
+				bruteForce = RunRtspBruteforce(ctx, exhaustiveAttempts, timeout, options.Threads, true, guard)
 			}
 		}
 	}
 
 	if bruteForce.Match == nil {
+		if bruteForce.LockoutReason != "" {
+			authStep.Fail("设备保护熔断，已中止爆破")
+			return result, fmt.Errorf("RTSP 爆破被设备保护中止:\n%s", bruteForce.LockoutReason)
+		}
+
 		authStep.Fail("未找到可用组合")
 		return result, fmt.Errorf("未能识别可用的 RTSP 流\n%s", rtspFailureHint(options))
 	}

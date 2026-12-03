@@ -103,6 +103,15 @@ var helpGroups = []helpGroup{
 		},
 	},
 	{
+		Title: "凭据",
+		Note:  "离线破解与字典生成",
+		Commands: []helpCommand{
+			{Signature: "crack digest --url <rtsp://...>", Summary: "离线破解 RTSP Digest / Basic 挑战", Usage: crackUsage},
+			{Signature: "crack wsse --nonce <b64> ...", Summary: "离线破解 ONVIF WS-Security PasswordDigest", Usage: crackUsage},
+			{Signature: "crack wordlist --target <host>", Summary: "生成目标相关字典（知识库 + 厂商 + 推导）", Usage: crackUsage},
+		},
+	},
+	{
 		Title: "数据与维护",
 		Commands: []helpCommand{
 			{Signature: "diff <old.json> <new.json>", Summary: "对比整改前后的安全态势或狩猎 JSON 报告", Usage: diffUsage},
@@ -444,6 +453,7 @@ func topicUsage(topic string) (string, bool) {
 		"discover": discoverUsage,
 		"onvif":    onvifUsage,
 		"rtsp":     rtspUsage,
+		"crack":    crackUsage,
 		"vendors":  vendorsUsage,
 		"diff":     diffUsage,
 		"cache":    cacheUsage,
@@ -458,7 +468,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "audit", "hunt", "discover", "onvif", "rtsp", "diff", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "audit", "hunt", "discover", "onvif", "rtsp", "crack", "diff", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

@@ -19,10 +19,16 @@ import (
 
 // InterfaceSelection 描述一块用于发现/探测的本机网卡。
 // Name 为空表示由系统自选出口网卡。
+//
+// IPv6 / IPv6PrefixLen 与 IPv4 并列保存：双栈网络上摄像头可能只在
+// v6 侧可达（运营商 CPE、IPv6-only 实验网），只留 v4 会整块漏掉。
+// IPv4 的语义保持不变——它仍是「优先出口」，IPv6 是附加信息。
 type InterfaceSelection struct {
-	Name      string
-	IPv4      string
-	PrefixLen int
+	Name          string
+	IPv4          string
+	PrefixLen     int
+	IPv6          string
+	IPv6PrefixLen int
 }
 
 // PingAvailable 报告系统里是否存在 ping 命令。
@@ -39,9 +45,19 @@ func PingAvailable() bool {
 // 返回 false 不代表主机一定离线：大量摄像头与防火墙直接丢弃 ICMP，
 // 所以 false 只用于「提示用户是否继续」，不作为中止依据。
 func IsHostReachable(target string, timeout time.Duration, attempts int) bool {
+	// 0. 归一化：URL 风格的方括号不被 DNS 与 ping 接受；%zone 保留，
+	// 链路本地目标（fe80::…%en0）必须带 zone 才能拨通。
+	normalized := strings.TrimSpace(target)
+	if strings.HasPrefix(normalized, "[") {
+		if close := strings.Index(normalized, "]"); close > 0 {
+			normalized = normalized[1:close]
+		}
+	}
+
 	// 1. 名称解析：解析不到的输入一定是错的，没必要继续。
-	if net.ParseIP(target) == nil {
-		if _, err := net.LookupHost(target); err != nil {
+	// IPv6 字面量允许带 %zone，它不是域名，不能送去 DNS。
+	if !isIPv6Literal(normalized) && net.ParseIP(normalized) == nil {
+		if _, err := net.LookupHost(normalized); err != nil {
 			return false
 		}
 	}
@@ -49,12 +65,30 @@ func IsHostReachable(target string, timeout time.Duration, attempts int) bool {
 	// 2. ICMP：不引入原始套接字特权，直接借系统 ping 的退出码。
 	// 最多 2 次尝试：单次丢包在无线环境很常见，再多只是拖慢启动。
 	for attempt := 0; attempt < attempts; attempt++ {
-		if icmpReachable(target, timeout) {
+		if icmpReachable(normalized, timeout) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// NormalizeHost 归一化主机字面量：去掉 URL 用的方括号与 %zone 后缀，
+// IPv4 / 主机名原样返回。扫描与校验场景用它——展开网段时 zone 无意义。
+func NormalizeHost(value string) string {
+	trimmed := strings.TrimSpace(value)
+
+	if strings.HasPrefix(trimmed, "[") {
+		if close := strings.Index(trimmed, "]"); close > 0 {
+			trimmed = trimmed[1:close]
+		}
+	}
+
+	if index := strings.Index(trimmed, "%"); index > 0 && strings.Contains(trimmed[:index], ":") {
+		trimmed = trimmed[:index]
+	}
+
+	return trimmed
 }
 
 // icmpReachable 调用系统 ping 判定可达性。macOS/Linux 参数一致
@@ -65,18 +99,56 @@ func icmpReachable(target string, timeout time.Duration) bool {
 		seconds = 1
 	}
 
-	var args []string
-	if runtime.GOOS == "windows" {
-		args = []string{"-n", "1", "-w", fmt.Sprintf("%d", seconds*1000), target}
-	} else {
-		args = []string{"-c", "1", "-W", fmt.Sprintf("%d", seconds), target}
+	if runPing(pingArgs(target, seconds, ""), timeout) {
+		return true
 	}
 
+	// 部分实现（busybox、老版 iputils、个别 Termux 镜像）不会按地址
+	// 字面量自动选网络族，IPv6 目标必须显式给 -6；补一次再判不可达。
+	if isIPv6Literal(target) {
+		return runPing(pingArgs(target, seconds, "-6"), timeout)
+	}
+
+	return false
+}
+
+// pingArgs 按平台拼 ping 参数；family 为空表示不指定地址族。
+func pingArgs(target string, seconds int, family string) []string {
+	if runtime.GOOS == "windows" {
+		args := make([]string, 0, 6)
+		if family != "" {
+			args = append(args, family)
+		}
+
+		return append(args, "-n", "1", "-w", fmt.Sprintf("%d", seconds*1000), target)
+	}
+
+	args := make([]string, 0, 6)
+	if family != "" {
+		args = append(args, family)
+	}
+
+	return append(args, "-c", "1", "-W", fmt.Sprintf("%d", seconds), target)
+}
+
+// runPing 执行一次 ping，超时后按不可达处理。
+func runPing(args []string, timeout time.Duration) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout+2*time.Second)
 	defer cancel()
 
 	command := exec.CommandContext(ctx, "ping", args...)
 	return command.Run() == nil
+}
+
+// isIPv6Literal 判断目标是否为 IPv6 字面量（容忍 %zone 后缀）。
+func isIPv6Literal(value string) bool {
+	trimmed := strings.TrimSpace(value)
+	if index := strings.Index(trimmed, "%"); index >= 0 {
+		trimmed = trimmed[:index]
+	}
+
+	parsed := net.ParseIP(trimmed)
+	return parsed != nil && parsed.To4() == nil
 }
 
 // IsTCPPortOpen 判断目标端口是否接受连接。connect 扫描免 root，
@@ -93,7 +165,7 @@ func IsTCPPortOpen(target string, port int, timeout time.Duration) bool {
 	return true
 }
 
-// ListDiscoveryInterfaces 返回每块网卡的第一个可用 IPv4 地址。
+// ListDiscoveryInterfaces 返回每块网卡的第一个可用 IPv4 与 IPv6 地址。
 // 发现阶段按网卡逐个发 WS-Discovery 组播，多网卡主机常把摄像头
 // 挂在第二块网卡上，只发默认出口会漏设备。
 func ListDiscoveryInterfaces() ([]InterfaceSelection, error) {
@@ -120,26 +192,39 @@ func ListDiscoveryInterfaces() ([]InterfaceSelection, error) {
 			continue
 		}
 
+		selection := InterfaceSelection{Name: name}
+
 		for _, address := range addresses {
 			ipNet, ok := address.(*net.IPNet)
 			if !ok {
 				continue
 			}
 
-			ipv4 := ipNet.IP.To4()
-			if ipv4 == nil || ipv4.IsLoopback() || ipv4.IsUnspecified() {
-				continue
+			prefix, _ := ipNet.Mask.Size()
+
+			// 两个分支各自独立判断：只配了 IPv6 的网卡也要能被枚举到，
+			// 用 if/else 会让「先遇到 v6 地址」的网卡永远填不上 v4。
+			if selection.IPv4 == "" {
+				if ipv4 := ipNet.IP.To4(); ipv4 != nil && !ipv4.IsLoopback() && !ipv4.IsUnspecified() {
+					selection.IPv4 = ipv4.String()
+					selection.PrefixLen = prefix
+				}
 			}
 
-			prefix, _ := ipNet.Mask.Size()
-			selections = append(selections, InterfaceSelection{
-				Name:      name,
-				IPv4:      ipv4.String(),
-				PrefixLen: prefix,
-			})
-			seen[name] = true
-			break
+			if selection.IPv6 == "" {
+				if ipv6 := usableIPv6(ipNet.IP); ipv6 != "" {
+					selection.IPv6 = ipv6
+					selection.IPv6PrefixLen = prefix
+				}
+			}
 		}
+
+		if selection.IPv4 == "" && selection.IPv6 == "" {
+			continue
+		}
+
+		seen[name] = true
+		selections = append(selections, selection)
 	}
 
 	sort.Slice(selections, func(left, right int) bool {
@@ -147,6 +232,26 @@ func ListDiscoveryInterfaces() ([]InterfaceSelection, error) {
 	})
 
 	return selections, nil
+}
+
+// usableIPv6 返回网卡上可用于扫描的 IPv6 地址（空串表示没有）。
+//
+// 排除三类：
+//   - 回环 / 未指定：没有扫描价值；
+//   - 链路本地（fe80::/10）：拨号必须带 %zone，而按网段展开出的目标
+//     拿不到 zone，生成的地址连不通，留着只会污染扫描列表；
+//   - v4 映射地址（::ffff:a.b.c.d）：那本质是 IPv4，交给 v4 分支处理。
+func usableIPv6(ip net.IP) string {
+	if ip == nil || ip.To4() != nil {
+		return ""
+	}
+
+	ipv6 := ip.To16()
+	if ipv6 == nil || ipv6.IsLoopback() || ipv6.IsUnspecified() || ipv6.IsLinkLocalUnicast() {
+		return ""
+	}
+
+	return ipv6.String()
 }
 
 // GetDefaultInterface 取默认路由出口网卡的 IPv4：向外部地址建一个
@@ -188,7 +293,7 @@ func defaultLocalIPv4() string {
 	return localAddress.IP.String()
 }
 
-// ResolveInterfaceSelection 把用户给的网卡名解析成 IPv4；
+// ResolveInterfaceSelection 把用户给的网卡名解析成 IPv4 / IPv6 地址；
 // 找不到时返回仅带名字的选择，让上层报错并提示可用网卡。
 func ResolveInterfaceSelection(name string) InterfaceSelection {
 	expected := strings.TrimSpace(name)
@@ -208,26 +313,32 @@ func ResolveInterfaceSelection(name string) InterfaceSelection {
 			return InterfaceSelection{Name: networkInterface.Name}
 		}
 
+		selection := InterfaceSelection{Name: networkInterface.Name}
+
 		for _, address := range addresses {
 			ipNet, ok := address.(*net.IPNet)
 			if !ok {
 				continue
 			}
 
-			ipv4 := ipNet.IP.To4()
-			if ipv4 == nil || ipv4.IsLoopback() {
-				continue
+			prefix, _ := ipNet.Mask.Size()
+
+			if selection.IPv4 == "" {
+				if ipv4 := ipNet.IP.To4(); ipv4 != nil && !ipv4.IsLoopback() {
+					selection.IPv4 = ipv4.String()
+					selection.PrefixLen = prefix
+				}
 			}
 
-			prefix, _ := ipNet.Mask.Size()
-			return InterfaceSelection{
-				Name:      networkInterface.Name,
-				IPv4:      ipv4.String(),
-				PrefixLen: prefix,
+			if selection.IPv6 == "" {
+				if ipv6 := usableIPv6(ipNet.IP); ipv6 != "" {
+					selection.IPv6 = ipv6
+					selection.IPv6PrefixLen = prefix
+				}
 			}
 		}
 
-		return InterfaceSelection{Name: networkInterface.Name}
+		return selection
 	}
 
 	return InterfaceSelection{Name: expected}
@@ -252,6 +363,62 @@ func FormatInterfaceSubnet(selection InterfaceSelection) string {
 	}
 
 	return fmt.Sprintf("%s/%d", network.String(), selection.PrefixLen)
+}
+
+// FormatInterfaceIPv6Subnet 返回 2001:db8::/64 形式的 IPv6 网络地址。
+// 仅在 IPv6 与前缀都已知时有效，否则返回空串。
+//
+// 与 v4 的 /24 兜底不同，这里严格按接口前缀：IPv6 的接口前缀通常
+// 就是 /64，人为收紧到别的前缀会得到与现场不符的地址空间。
+func FormatInterfaceIPv6Subnet(selection InterfaceSelection) string {
+	if selection.IPv6 == "" || selection.IPv6PrefixLen <= 0 || selection.IPv6PrefixLen > 128 {
+		return ""
+	}
+
+	parsed := net.ParseIP(NormalizeHost(selection.IPv6))
+	if parsed == nil || parsed.To4() != nil {
+		return ""
+	}
+
+	network := parsed.Mask(net.CIDRMask(selection.IPv6PrefixLen, 128))
+	if network == nil {
+		return ""
+	}
+
+	return fmt.Sprintf("%s/%d", network.String(), selection.IPv6PrefixLen)
+}
+
+// IPv6AutoScanMaxPrefix 是自动扫描 IPv6 网段时允许的最宽前缀。
+//
+// /118 恰好 1024 个地址，与发现扫描的主机上限一致；而接口上常见的
+// /64 是 2^64 个地址，任何实现都无法枚举——遇到比 /118 更宽的网段
+// 时应提示用户显式给出紧凑 CIDR，而不是静默跳过或扫到超时。
+const IPv6AutoScanMaxPrefix = 118
+
+// SubnetPrefixLen 取 CIDR 字符串的前缀长度；不是合法 CIDR 返回 -1。
+func SubnetPrefixLen(subnet string) int {
+	_, network, err := net.ParseCIDR(strings.TrimSpace(subnet))
+	if err != nil {
+		return -1
+	}
+
+	ones, _ := network.Mask.Size()
+	return ones
+}
+
+// IsIPv6Subnet 判断 CIDR 字符串是否属于 IPv6 地址族。
+func IsIPv6Subnet(subnet string) bool {
+	trimmed := strings.TrimSpace(subnet)
+	if !strings.Contains(trimmed, "/") {
+		return false
+	}
+
+	_, network, err := net.ParseCIDR(trimmed)
+	if err != nil {
+		return false
+	}
+
+	return network.IP.To4() == nil
 }
 
 // IsCellularInterfaceName 判断网卡名是否像移动数据出口。
@@ -303,6 +470,76 @@ func IsPrivateIPv4(value string) bool {
 	return false
 }
 
+// IsPrivateIPv6 判断是否为 ULA 唯一本地地址（fc00::/7）。
+//
+// 这是 RFC1918 在 v6 侧的对应物：fc00::/7 覆盖 fc00::–fdff::，
+// 现场里写作 fc00:: / fd00:: 开头。链路本地（fe80::/10）与回环
+// 单独由 IsLocalIP 判定，不混在这里——「私有」与「本地」的语义
+// 在排查问题时需要分开看。
+func IsPrivateIPv6(value string) bool {
+	parsed := net.ParseIP(NormalizeHost(value))
+	if parsed == nil || parsed.To4() != nil {
+		return false
+	}
+
+	ipv6 := parsed.To16()
+	if ipv6 == nil {
+		return false
+	}
+
+	// fc00::/7：首字节高 7 位为 1111110，即 0xfc 与 0xfd。
+	return ipv6[0]&0xfe == 0xfc
+}
+
+// IsLocalIP 判断 IP 是否属于「本机 / 本地链路」：回环与链路本地
+// （单播、组播）。v4 与 v6 通吃。未指定地址（0.0.0.0 / ::）不算——
+// 它指向「本机全部接口」，作为探测目标只会得到歧义结果。
+func IsLocalIP(value string) bool {
+	parsed := net.ParseIP(NormalizeHost(value))
+	if parsed == nil {
+		return false
+	}
+
+	return parsed.IsLoopback() || parsed.IsLinkLocalUnicast() || parsed.IsLinkLocalMulticast()
+}
+
+// IsPrivateOrLocalIP 是探测目标放行的统一判定：回环 / 链路本地 /
+// RFC1918 / ULA 都算「受控本地目标」，公网地址一律拒绝。
+//
+// MCP 的目标范围策略与 CLI 的提示文案共用它，避免两处规则漂移。
+func IsPrivateOrLocalIP(value string) bool {
+	parsed := net.ParseIP(NormalizeHost(value))
+	if parsed == nil {
+		return false
+	}
+
+	if IsLocalIP(parsed.String()) {
+		return true
+	}
+
+	if v4 := parsed.To4(); v4 != nil {
+		return IsPrivateIPv4(v4.String())
+	}
+
+	return IsPrivateIPv6(parsed.String())
+}
+
+// BracketHost 给 IPv6 字面量加方括号：URL 的主机部分必须写成
+// [2001:db8::1]，否则端口分隔符会与地址里的冒号混淆。
+// IPv4 与主机名原样返回。
+func BracketHost(host string) string {
+	trimmed := strings.TrimSpace(host)
+	if trimmed == "" || strings.HasPrefix(trimmed, "[") {
+		return trimmed
+	}
+
+	if strings.Contains(trimmed, ":") {
+		return "[" + trimmed + "]"
+	}
+
+	return trimmed
+}
+
 // Network24 返回 IP 所在的 /24 网段。
 //
 // hunt 始终以 /24 为单位扫描：摄像头几乎都在同一 /24 内，扫更大网段
@@ -332,9 +569,19 @@ func GetLANInterface() InterfaceSelection {
 	selections, err := ListDiscoveryInterfaces()
 	if err == nil {
 		var fallback InterfaceSelection
+		var ipv6Only InterfaceSelection
 
 		for _, selection := range selections {
-			if selection.IPv4 == "" || IsCellularInterfaceName(selection.Name) {
+			if IsCellularInterfaceName(selection.Name) {
+				continue
+			}
+
+			// 纯 v6 网卡单独记一份兜底：没有 v4 的机器上，
+			// 扫描至少还能拿到 v6 侧网段，而不是直接报「无法确定网卡」。
+			if selection.IPv4 == "" {
+				if ipv6Only.Name == "" && selection.IPv6 != "" {
+					ipv6Only = selection
+				}
 				continue
 			}
 
@@ -353,6 +600,10 @@ func GetLANInterface() InterfaceSelection {
 
 		if fallback.IPv4 != "" {
 			return fallback
+		}
+
+		if ipv6Only.Name != "" {
+			return ipv6Only
 		}
 	}
 

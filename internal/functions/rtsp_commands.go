@@ -15,6 +15,7 @@ import (
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 	"github.com/ctkqiang/pwncamera/internal/network/rtsp"
 	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
@@ -319,8 +320,14 @@ func resolveWorkingAttempt(ctx context.Context, options *model.ScanOptions, time
 
 	printAttemptPlan(options, len(attempts), len(ports), len(paths))
 
-	result := RunRtspBruteforce(ctx, attempts, timeout, options.Threads, true)
+	// 与 scan 一致：--lockout-limit / --gentle 开启设备保护熔断。
+	result := RunRtspBruteforce(ctx, attempts, timeout, options.Threads, true,
+		common.NewLockoutGuard(options.LockoutThreshold))
 	if result.Match == nil {
+		if result.LockoutReason != "" {
+			return nil, fmt.Errorf("RTSP 爆破被设备保护中止:\n%s", result.LockoutReason)
+		}
+
 		return nil, errors.New("未能找到可用的 RTSP 组合\n" + rtspFailureHint(options))
 	}
 

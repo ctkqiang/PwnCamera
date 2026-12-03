@@ -210,6 +210,34 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `rtsp record/snapshot <目标> --out auto` | 录像 / 抓拍 |
 | `rtsp play <目标>` | ffplay 实时预览 |
 
+### 凭据
+
+> 离线破解不向设备发任何数据包：拿到一次 401 挑战或抓到的 WS-Security 头后，
+> 全部哈希输入（`realm` / `nonce` / `created`）都已在手里，本机按字典重放即可。
+> 不触发账号锁定，字典规模也不受 `--rate` 限制。
+
+| 命令 | 说明 |
+| --- | --- |
+| `crack digest` | 离线破解 RTSP Digest / Basic 挑战（`--url` 现场抓取或 `--challenge` / `--authorization` 抓包重放） |
+| `crack wsse` | 离线破解 ONVIF WS-Security `Base64(SHA1(nonce‖created‖password))` |
+| `crack wordlist` | 生成目标相关字典：知识库 + 厂商档案 + 主机名/厂商推导（`--out` 按 0600 落盘） |
+
+```bash
+# 现场抓 401 挑战并按字典离线破解
+pwncamera crack digest --url rtsp://192.168.1.10:554/stream1 --passwords list.txt
+
+# 抓包重放：挑战头 + 完整认证头（自动拆出 response/uri/nc/cnonce）
+pwncamera crack digest --challenge 'Digest realm="IP Camera", nonce="abc", qop="auth"' \
+  --authorization 'Digest username="admin", response="...", uri="/", nc=00000001, cnonce="..."' \
+  --passwords list.txt
+
+# ONVIF WS-Security 摘要（Nonce 先解码成原始字节再参与哈希）
+pwncamera crack wsse --nonce Tnl7WlQ0b1pUaw== --created 2026-01-02T03:04:05Z --digest 3Vv1... --passwords list.txt
+
+# 生成目标字典
+pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
+```
+
 ### 数据与维护
 
 | 命令 | 说明 |
@@ -218,7 +246,7 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `cache list\|show\|clear\|path` | 查看/清理 `~/.pwncamera` 缓存 |
 | `update [--check]` | 下载对应平台发布包并原地升级 |
 | `mcp` | 以 MCP 服务端运行（stdio，JSON-RPC 2.0），供 LLM 客户端接入 |
-| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `cache` / `install` / `mcp`） |
+| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `crack` / `discover` / `cache` / `install` / `mcp`） |
 | `version` | 版本、平台与数据目录 |
 | `help [命令]` | 总览或单命令用法 |
 
@@ -314,9 +342,29 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 - 手机端 App 是启发式识别：IP Webcam 用 `/sensors.json` + 标题确认，
   DroidCam 用 TCP `4747` 默认端口确认；改了端口的 App 可能只能靠面板特征发现。
 - 默认只扫所选网卡所在 `/24`：Termux / 双卡手机优先 Wi-Fi（`wlan*`），不会误扫移动数据
-  （`rmnet`/`ccmni`）；接口掩码缺失时按 `/24` 兜底。
+  （`rmnet`/`ccmni`）；接口掩码缺失时按 `/24` 兜底。IPv6 侧不收紧前缀（没有「同 /24」
+  的现场经验），接口常见的 `/64` 无法枚举时跳过并提示用 `--target` 给紧凑 CIDR。
 - 摄像头 / NVR 的 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出而不是丢弃；
   0 命中时打印开放端口与排查方向（AP 隔离 / VPN / 蜂窝出口 / 跨网段）。
+
+### IPv6
+
+目标校验、网段展开、排序与 URL 拼装全链路支持 IPv6：
+
+- **目标**：`2001:db8::1` 与 `[2001:db8::1]` 都接受，统一返回去括号的裸地址；
+  拨号层用 `net.JoinHostPort` 加括号，URL 层用 `BracketHost` 加括号。
+  带 `%zone` 的链路本地地址暂不接受——扫描展开拿不到 zone。
+- **扫描**：`--sweep-target` 支持 v6 CIDR，前缀必须 `≥ /118`（恰好 1024 台，
+  与扫描上限一致）；接口上常见的 `/64` 是 2^64 个地址，遇到时跳过并提示
+  给出紧凑 CIDR（如 `2001:db8:1:1::/118`），而不是扫到超时。v6 没有广播地址，
+  末位地址可用；偏移 0 是子网路由器任播地址，跳过。
+- **网卡**：`InterfaceSelection` 同时记录 v4 与 v6 地址，双栈网卡两侧都扫，
+  纯 v6 网卡不再整块漏掉。
+- **排序**：`v4 → v6 → 主机名` 分族排序，同族内按地址字节比较——
+  混排按字典序会得到 `10.0.0.10 < 9.9.9.9` 这类反直觉结果。
+- **协议层**：`rtsp.BuildURL` / `ParseURL` / `DetectBanner`、ONVIF `serviceURL`
+  与 XAddrs 拼装均按 RFC 3986 加方括号；WS-Discovery 仍是 IPv4 组播
+  （`239.255.255.250:3702`），v6 侧的 `ff02::c` 尚未接入。
 
 ### 通道枚举的假阳性防护
 

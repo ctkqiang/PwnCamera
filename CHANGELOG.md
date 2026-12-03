@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.11.0] — IPv6 支持与离线凭据破解
+
+### 新增
+
+- **IPv6 支持（全链路）**：
+  - 目标校验接受 `2001:db8::1` 与 `[2001:db8::1]` 两种写法，统一返回裸地址；
+  - `discover --sweep-target` / `hunt --target` 支持 v6 CIDR，前缀须 `≥ /118`
+    （恰好 1024 台，与扫描上限一致），过宽网段带可执行提示地拒绝而不是扫到超时；
+    v6 无广播地址，末位可用，偏移 0 的子网路由器任播地址跳过；
+  - 网卡枚举同时记录 v4 与 v6 地址，双栈网卡两侧都扫，纯 v6 网卡不再漏掉；
+  - 主机排序改为 `v4 → v6 → 主机名` 分族 + 地址字节比较，混排不再跳动；
+  - `rtsp.BuildURL` / `ParseURL` / `DetectBanner`、ONVIF `serviceURL` 与 XAddrs
+    按 RFC 3986 给 v6 加方括号；MCP 探测目标校验接受方括号写法。
+  - WS-Discovery 仍为 IPv4 组播，v6 `ff02::c` 暂未接入。
+- **`pwncamera crack`**：离线凭据破解与目标字典生成，不向设备发任何数据包，
+  不触发账号锁定，字典规模不受 `--rate` 限制：
+  - `digest`：离线破解 RTSP Digest / Basic 挑战。`--url` 现场抓取 401 挑战，
+    或 `--challenge` + `--authorization` 抓包重放（自动拆出 `response` / `uri` /
+    `nc` / `cnonce`）；`qop=auth` 缺 `nc` / `cnonce` 时报错而不是算错。
+  - `wsse`：离线破解 ONVIF WS-Security `Base64(SHA1(nonce_raw || created || password))`，
+    抓到的 Base64 Nonce 先解码再参与哈希；摘要与用户名无关，只遍历口令。
+  - `wordlist`：三类来源生成目标字典并逐条标注来源——知识库、厂商档案
+    （`--vendor` / `--banner` / `--probe`）、目标推导（主机名标签与厂商的确定性
+    变形）；`--out` 按 `0600` 落盘。
+- **离线破解原语导出**：`rtsp.DigestResponse`（`DigestAuthorization` 改为复用）与
+  `onvif.WssePasswordDigest`（`securityHeader` 改为复用），在线构造与离线破解
+  共用同一份哈希逻辑。
+- **RTSP 爆破接入设备保护熔断**：`RunRtspBruteforce` 接收 `LockoutGuard`，
+  429 / 连续异常提前终止整轮并把原因带回（`BruteForceResult.LockoutReason`）；
+  `scan` 两轮爆破共用一个 guard。请求节流仍只在 `rtsp.Send` 内做一次，
+  工作协程不重复消耗配额。
+- **IPv6 基础工具**：`common.NormalizeHost` / `BracketHost` / `IsPrivateIPv6` /
+  `IsPrivateOrLocalIP` / `FormatInterfaceIPv6Subnet` / `IsIPv6Subnet` /
+  `SubnetPrefixLen`；ICMP 探活对 v6 字面量补 `-6` 重试。
+- 手册页 `crack.md`（随 embed 自动注册）。
+
+### 测试
+
+- RFC 2617 官方 Digest 算例、WS-Security 摘要独立实现核对；
+  crack 参数归位与模式前置校验；目标推导的确定性与 IP 字面量排除。
+- IPv6 目标校验、/126 展开与 /64 拒绝提示、分族排序；
+  `common` 方括号归一化 / ULA 判定 / 网段格式化；
+  RTSP URL 拼装-解析往返。
+
 ## [0.10.0] — RTSP SDP 深度解析与 AI 安全加固
 
 ### 新增

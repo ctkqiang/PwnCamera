@@ -78,6 +78,21 @@ check "hunt 线程校验" "1 到 128" "$BIN" hunt --threads 999
 check "未知子命令" "未知函数" "$BIN" nosuch
 check "help 未知主题" "没有" "$BIN" help nosuch
 
+echo "离线凭据破解"
+check "help crack 输出用法" "离线破解" "$BIN" help crack
+check "crack 未知模式" "未知的 crack 模式" "$BIN" crack bogus
+check "crack digest 缺挑战来源" "--challenge" "$BIN" crack digest --passwords admin
+check "crack wsse 缺 Nonce" "--nonce" "$BIN" crack wsse --created 2026-01-02T03:04:05Z --digest ZGVhZA==
+check "crack wsse 缺 Digest" "--digest" "$BIN" crack wsse --nonce bm9uY2U= --created 2026-01-02T03:04:05Z
+check "crack 帮助包含三种模式" "wordlist" "$BIN" crack --help
+check "man crack 输出手册" "离线凭据破解" "$BIN" man crack
+check "crack wsse 离线命中" "命中口令" "$BIN" crack wsse \
+  --nonce "$(printf 'nonce-16-bytes!!' | base64)" \
+  --created 2026-01-02T03:04:05Z \
+  --digest "$(printf 'nonce-16-bytes!!2026-01-02T03:04:05Zs3cr3t' | openssl sha1 -binary | base64)" \
+  --passwords s3cr3t
+check "scan 接受 IPv6 目标" "目标" "$BIN" scan "[::1]" --help
+
 echo "数据与缓存"
 check "vendors 关键词匹配" "Hikvision" "$BIN" vendors hik
 check "vendors MAC-OUI 反推" "Axis" "$BIN" vendors --mac AC:CC:8E:11:22:33

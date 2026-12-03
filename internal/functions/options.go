@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -31,8 +32,14 @@ var (
 	hostnamePattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`)
 )
 
-// ValidateTarget 校验目标是否为 IP、FQDN 或短主机名。
+// ValidateTarget 校验目标是否为 IP（v4/v6）、FQDN 或短主机名。
 // 拒绝尾点：尾点会改变 DNS 查询语义，在渗透脚本里通常是笔误。
+//
+// IPv6 接受两种写法：裸地址（2001:db8::1）与 URL 风格的方括号
+// （[2001:db8::1]）；返回值统一为去括号的裸地址——拨号层用
+// net.JoinHostPort 自己加括号，URL 拼装层用 BracketHost 加括号。
+// 带 %zone 的链路本地地址（fe80::1%en0）暂不接受：扫描展开拿不到
+// zone，放进来只会在后续步骤产生连不通的目标。
 func ValidateTarget(value string) (string, error) {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
@@ -41,6 +48,25 @@ func ValidateTarget(value string) (string, error) {
 
 	if strings.HasSuffix(trimmed, ".") {
 		return "", errors.New("目标不允许以点结尾")
+	}
+
+	candidate := trimmed
+	if strings.HasPrefix(candidate, "[") && strings.HasSuffix(candidate, "]") {
+		candidate = candidate[1 : len(candidate)-1]
+	}
+
+	// 冒号只可能来自 IPv6 字面量：主机名规则不允许冒号，
+	// 提前分族能让报错信息直接指出「IPv6 非法」而不是「不是主机名」。
+	if strings.Contains(candidate, ":") {
+		if strings.Contains(candidate, "%") {
+			return "", fmt.Errorf("IPv6 地址不支持 %%zone 后缀: %s", trimmed)
+		}
+
+		if net.ParseIP(candidate) == nil {
+			return "", fmt.Errorf("非法的 IPv6 地址: %s", trimmed)
+		}
+
+		return candidate, nil
 	}
 
 	if ipPattern.MatchString(trimmed) {
