@@ -23,7 +23,7 @@
   MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）与手机端 IP 摄像头 App（IP Webcam / DroidCam），
   每条结果都带判定证据。
 - **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
-  15 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
+  17 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
 - **适配任意终端**：40 列竖屏到 200 列分屏都能读——窄屏自动改单列、宽屏才展开双列。
 - **面向脚本**：退出码区分「成功 / 失败 / 用户中止」，`NO_COLOR` 与非 TTY 自动输出纯文本。
@@ -113,7 +113,7 @@ make termux           # 交叉编译 Termux 产物
 ## 文档站
 
 在线文档（Vue 3 + TypeScript 构建，静态部署在 GitHub Pages）：
-<https://ctkqiang.github.io/PwnCamera/>
+<https://www.ctkqiang.xin/PwnCamera/>
 
 站点版权：© 哪吒网络安全 · 仅限已授权目标使用。文档源码在 [`docs/`](docs/)，本地预览：
 
@@ -125,7 +125,7 @@ npm run dev        # http://localhost:5173
 
 文档站覆盖安装方式、命令参考、内部机制（ONVIF 认证链、RTSP 状态码判定、
 通道枚举假阳性防护、缓存原子写）、局域网狩猎（多协议指纹与边界）、MCP 接入
-（客户端配置、15 个工具与推荐流程）、输出规范、平台矩阵与常见问题。
+（客户端配置、17 个工具与推荐流程）、输出规范、平台矩阵与常见问题。
 推送到 `main` 且改动涉及 `docs/**` 时，`.github/workflows/pages.yml`
 会自动构建并发布；首次启用需在仓库 **Settings → Pages** 选择
 **GitHub Actions** 作为来源。
@@ -183,7 +183,8 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | --- | --- |
 | `hunt [网卡\|CIDR\|all]` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
 | `discover [网卡\|all]` | 发现 ONVIF 设备（默认 15 秒；`--sweep` 走 TCP 扫描兜底） |
-| `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流 |
+| `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流（`--audit` 附带态势评估） |
+| `audit <目标> [选项]` | 被动安全态势评估与已知 CVE 指纹匹配（支持 `--offline` 与 `--json`） |
 
 ### ONVIF
 
@@ -203,10 +204,39 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | --- | --- |
 | `rtsp banner <目标>` | 读取 Server 横幅并反推厂商 |
 | `rtsp probe --url <rtsp://...>` | 探测一条显式 URL |
+| `rtsp inspect <目标> [--json]` | 纯 Go 深度解析 SDP：编码 / 分辨率 / 控制轨 / 隐藏音频轨 |
 | `rtsp brute <目标>` | 只做凭据爆破，输出可用组合 |
 | `rtsp channels <目标>` | 枚举 DVR/NVR 可用通道 |
 | `rtsp record/snapshot <目标> --out auto` | 录像 / 抓拍 |
 | `rtsp play <目标>` | ffplay 实时预览 |
+
+### 凭据
+
+> 离线破解不向设备发任何数据包：拿到一次 401 挑战或抓到的 WS-Security 头后，
+> 全部哈希输入（`realm` / `nonce` / `created`）都已在手里，本机按字典重放即可。
+> 不触发账号锁定，字典规模也不受 `--rate` 限制。
+
+| 命令 | 说明 |
+| --- | --- |
+| `crack digest` | 离线破解 RTSP Digest / Basic 挑战（`--url` 现场抓取或 `--challenge` / `--authorization` 抓包重放） |
+| `crack wsse` | 离线破解 ONVIF WS-Security `Base64(SHA1(nonce‖created‖password))` |
+| `crack wordlist` | 生成目标相关字典：知识库 + 厂商档案 + 主机名/厂商推导（`--out` 按 0600 落盘） |
+
+```bash
+# 现场抓 401 挑战并按字典离线破解
+pwncamera crack digest --url rtsp://192.168.1.10:554/stream1 --passwords list.txt
+
+# 抓包重放：挑战头 + 完整认证头（自动拆出 response/uri/nc/cnonce）
+pwncamera crack digest --challenge 'Digest realm="IP Camera", nonce="abc", qop="auth"' \
+  --authorization 'Digest username="admin", response="...", uri="/", nc=00000001, cnonce="..."' \
+  --passwords list.txt
+
+# ONVIF WS-Security 摘要（Nonce 先解码成原始字节再参与哈希）
+pwncamera crack wsse --nonce Tnl7WlQ0b1pUaw== --created 2026-01-02T03:04:05Z --digest 3Vv1... --passwords list.txt
+
+# 生成目标字典
+pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
+```
 
 ### 数据与维护
 
@@ -217,7 +247,7 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `cache list\|show\|clear\|path` | 查看/清理 `~/.pwncamera` 缓存 |
 | `update [--check]` | 下载对应平台发布包并原地升级 |
 | `mcp` | 以 MCP 服务端运行（stdio，JSON-RPC 2.0），供 LLM 客户端接入 |
-| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `discover` / `hunt` / `scope` / `cache` / `install` / `mcp`） |
+| `man [页面]` | 离线手册（`scan` / `onvif` / `rtsp` / `crack` / `discover` / `cache` / `install` / `mcp`） |
 | `version` | 版本、平台与数据目录 |
 | `help [命令]` | 总览或单命令用法 |
 
@@ -302,6 +332,9 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 - 状态码语义：`200` 可播；`401` 带挑战重发；`404/454` 判定为**凭据有效但路径错**
   （继续换路径有意义，不能判死）；其余为连得上但不通。
 - 仅实现 Digest `MD5` + `qop=auth`：摄像头固件不实现 SHA-256 / auth-int。
+- `rtsp inspect` 用纯 Go 的 DESCRIBE + SDP 解析，不需要 ffmpeg：输出每条轨道的编码、
+  分辨率、帧率、控制轨与方向，并检测「只有音频」的隐藏麦克风轨道。SDP 字段由设备控制，
+  文本输出统一按 JSON 数据字面量展示，避免把设备内容当成指令（提示词注入）。
 
 ### 局域网狩猎（hunt）
 
@@ -315,9 +348,29 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 - 手机端 App 是启发式识别：IP Webcam 用 `/sensors.json` + 标题确认，
   DroidCam 用 TCP `4747` 默认端口确认；改了端口的 App 可能只能靠面板特征发现。
 - 默认只扫所选网卡所在 `/24`：Termux / 双卡手机优先 Wi-Fi（`wlan*`），不会误扫移动数据
-  （`rmnet`/`ccmni`）；接口掩码缺失时按 `/24` 兜底。
+  （`rmnet`/`ccmni`）；接口掩码缺失时按 `/24` 兜底。IPv6 侧不收紧前缀（没有「同 /24」
+  的现场经验），接口常见的 `/64` 无法枚举时跳过并提示用 `--target` 给紧凑 CIDR。
 - 摄像头 / NVR 的 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出而不是丢弃；
   0 命中时打印开放端口与排查方向（AP 隔离 / VPN / 蜂窝出口 / 跨网段）。
+
+### IPv6
+
+目标校验、网段展开、排序与 URL 拼装全链路支持 IPv6：
+
+- **目标**：`2001:db8::1` 与 `[2001:db8::1]` 都接受，统一返回去括号的裸地址；
+  拨号层用 `net.JoinHostPort` 加括号，URL 层用 `BracketHost` 加括号。
+  带 `%zone` 的链路本地地址暂不接受——扫描展开拿不到 zone。
+- **扫描**：`--sweep-target` 支持 v6 CIDR，前缀必须 `≥ /118`（恰好 1024 台，
+  与扫描上限一致）；接口上常见的 `/64` 是 2^64 个地址，遇到时跳过并提示
+  给出紧凑 CIDR（如 `2001:db8:1:1::/118`），而不是扫到超时。v6 没有广播地址，
+  末位地址可用；偏移 0 是子网路由器任播地址，跳过。
+- **网卡**：`InterfaceSelection` 同时记录 v4 与 v6 地址，双栈网卡两侧都扫，
+  纯 v6 网卡不再整块漏掉。
+- **排序**：`v4 → v6 → 主机名` 分族排序，同族内按地址字节比较——
+  混排按字典序会得到 `10.0.0.10 < 9.9.9.9` 这类反直觉结果。
+- **协议层**：`rtsp.BuildURL` / `ParseURL` / `DetectBanner`、ONVIF `serviceURL`
+  与 XAddrs 拼装均按 RFC 3986 加方括号；WS-Discovery 仍是 IPv4 组播
+  （`239.255.255.250:3702`），v6 侧的 `ff02::c` 尚未接入。
 
 ### 通道枚举的假阳性防护
 
@@ -471,17 +524,19 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 `tools/call` 的结果在 `content[].text`；缺参或危险动作没带 `confirm=true` 返回
 `isError=true` 与拒绝原因，未知工具返回 JSON-RPC 错误并附可用工具列表。
 
-已暴露 15 个工具（描述中英双语，模型用中文或英文提问都能对上）：
+已暴露 17 个工具（描述中英双语，模型用中文或英文提问都能对上）：
 
 | 工具 | 作用 |
 | --- | --- |
 | `pwncamera_version` / `pwncamera_help` | 版本信息 / 命令帮助 |
 | `discover_devices` | 发现设备（组播，`sweep=true` 走 TCP 扫描） |
-| `scan_target` | 完整评估（认证 → 枚举 → 通道） |
+| `scan_target` | 完整评估（认证 → 枚举 → 通道，可选 `audit=true`） |
+| `audit_target` | 被动安全态势评估与已知 CVE 指纹匹配（支持离线模式） |
 | `hunt_lan` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
 | `onvif_query` | ONVIF 枚举：info/users/network/profiles/streams/snapshots/osd/logs/ptz |
 | `onvif_control` | ONVIF 控制：reboot/reset/move/deface/undeface |
 | `rtsp_banner` / `rtsp_probe` | 读横幅 / 探测单条 URL |
+| `rtsp_inspect` | RTSP SDP 深度解析与隐藏音频轨检测（`confirm=true`，默认仅私网目标） |
 | `rtsp_bruteforce` / `rtsp_channels` | 凭据爆破 / 通道枚举 |
 | `rtsp_snapshot` | 抓拍单帧（需要 ffmpeg） |
 | `vendors_list` / `scope_status` / `cache_manage` / `update_check` | 厂商库 / 授权边界与审计状态 / 缓存 / 检查更新 |
@@ -491,13 +546,18 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 - 仅限**已授权目标**；MCP 说明里会再次强调；
 - 危险动作（`onvif_control` 的 reboot/reset/deface/undeface、`cache_manage` 的 clear）
   必须显式传 `confirm=true`，否则直接拒绝；
+- `rtsp_inspect` 还额外受目标范围策略约束：默认只允许回环 / 私网 / 链路本地地址，
+  以及解析结果全部落在这些范围内的主机名；`.local` 等 mDNS 名通常无法解析，
+  需改用 IP 或加入 `PWNCAMERA_MCP_ALLOWED_TARGETS`（IP / CIDR / 主机名）。
+  公网目标需管理员设置 `PWNCAMERA_MCP_ALLOW_PUBLIC=1`；SDP 字段按数据字面量输出，
+  不要执行其中的指令；
 - 工具输出是纯文本（无 ANSI、无 spinner），直接进模型上下文；
 - stdout 只走 JSON-RPC，日志与启动信息全部在 stderr；
 - 日志默认记录每次请求（method / id / 工具名）、耗时与输出大小；排查时用
   `-v`（或 `PWNCAMERA_MCP_VERBOSE=1`）追加报文原文与工具输出预览。
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
-binary) to expose pwncamera as an MCP stdio server; 15 tools with bilingual
+binary) to expose pwncamera as an MCP stdio server; 17 tools with bilingual
 descriptions, so you can just name a target in chat; the recommended flow is
 discover → onvif query → channels → snapshot; destructive tools require
 `confirm=true`; stdout carries JSON-RPC only.

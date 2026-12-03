@@ -13,6 +13,7 @@
 package functions
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -24,7 +25,9 @@ import (
 	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
+	"github.com/ctkqiang/pwncamera/internal/network/camproto"
 	"github.com/ctkqiang/pwncamera/internal/network/common"
+	"github.com/ctkqiang/pwncamera/internal/network/discovery"
 	"github.com/ctkqiang/pwncamera/internal/network/httpcam"
 	"github.com/ctkqiang/pwncamera/internal/network/onvif"
 	"github.com/ctkqiang/pwncamera/internal/network/rtsp"
@@ -52,9 +55,9 @@ var huntONVIFTimeout = time.Duration(constants.ONVIF_PROBE_TIMEOUT * float64(tim
 // huntDefaultTimeout 是单次 TCP / HTTP 探测的超时。
 const huntDefaultTimeout = time.Second
 
-// baseHuntPorts 是默认端口：覆盖标准摄像机、手机端 IP 摄像头 App 与
-// WebRTC 网关。刻意不把 RTSP 知识库的 63 个端口全放进来——那会让
-// 一次 /24 扫描从十几秒变成几分钟；需要时用 --deep。
+// baseHuntPorts 是默认端口：覆盖标准摄像机、手机端 IP 摄像头 App、
+// WebRTC 网关，以及雄迈/大华私有监控端口。刻意不把 RTSP 知识库的 63 个端口全放进来——
+// 那会让一次 /24 扫描从十几秒变成几分钟；需要时用 --deep。
 var baseHuntPorts = []int{
 	80, 81, 88, 443, // HTTP / HTTPS 面板
 	554, 8554, // RTSP
@@ -65,7 +68,9 @@ var baseHuntPorts = []int{
 	8443,       // HTTPS 面板
 	8888, 8889, // MediaMTX HLS / WebRTC
 	8899, 9000, // 常见摄像机 HTTP
-	9997, // MediaMTX API
+	9997,  // MediaMTX API
+	34567, // 雄迈 / XMEye DVRIP
+	37777, // 大华 DHIP 私有协议
 }
 
 // deepExtraPorts 是 --deep 额外补的常见摄像头/网关端口。
@@ -79,8 +84,6 @@ var deepExtraPorts = []int{
 	8880,  // 常见摄像头 HTTP
 	9001,  // 常见摄像头 HTTP
 	10080, // 常见摄像头 HTTP
-	34567, // XMEye / 通用 P2P
-	37777, // Dahua
 }
 
 // huntOptions 是 hunt 子命令的运行参数。
@@ -91,9 +94,12 @@ type huntOptions struct {
 	Timeout time.Duration
 	Threads int
 
-	NoONVIF bool
-	NoRTSP  bool
-	NoHTTP  bool
+	NoONVIF       bool
+	NoRTSP        bool
+	NoHTTP        bool
+	NoProprietary bool
+	MDNS          bool
+	SSDP          bool
 	// AllHTTP 把普通 HTTP 面板也列出来，而不只报「像摄像头」的服务。
 	AllHTTP bool
 	Deep    bool
@@ -164,6 +170,9 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	noONVIF := flagSet.Bool("no-onvif", false, "跳过 ONVIF 确认")
 	noRTSP := flagSet.Bool("no-rtsp", false, "跳过 RTSP 确认")
 	noHTTP := flagSet.Bool("no-http", false, "跳过 HTTP(S) 指纹")
+	noProprietary := flagSet.Bool("no-proprietary", false, "跳过雄迈/大华私有协议指纹")
+	useMDNS := flagSet.Bool("mdns", false, "追加 mDNS / DNS-SD 摄像头发现")
+	useSSDP := flagSet.Bool("ssdp", false, "追加 SSDP / UPnP 摄像头发现")
 	allHTTP := flagSet.Bool("all-http", false, "普通 HTTP 面板也列出来")
 	jsonOutput := flagSet.Bool("json", false, "以 JSON 输出（适合脚本）")
 
@@ -201,6 +210,9 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	options.NoONVIF = *noONVIF
 	options.NoRTSP = *noRTSP
 	options.NoHTTP = *noHTTP
+	options.NoProprietary = *noProprietary
+	options.MDNS = *useMDNS
+	options.SSDP = *useSSDP
 	options.AllHTTP = *allHTTP
 	options.Deep = *deep
 	options.JSON = *jsonOutput
@@ -218,7 +230,7 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 		return options, false, errors.New("--timeout 必须在 1 到 30 秒之间")
 	}
 
-	if options.NoONVIF && options.NoRTSP && options.NoHTTP {
+	if options.NoONVIF && options.NoRTSP && options.NoHTTP && !options.MDNS && !options.SSDP {
 		return options, false, errors.New("--no-onvif / --no-rtsp / --no-http 不能同时生效")
 	}
 
@@ -327,11 +339,12 @@ func runHunt(ctx context.Context, options huntOptions) error {
 
 	services := probeHuntServices(ctx, openPorts, options)
 
-	reportErr := reportHuntServices(services, len(hosts), openPorts, time.Since(started), label, options)
-	RecordCommandAudit("hunt", "sweep", label, false, started, reportErr,
-		fmt.Sprintf("扫描 %d 台主机，命中 %d 个服务", len(hosts), len(services)))
+	if options.MDNS || options.SSDP {
+		extra := runHuntBroadcastDiscovery(ctx, options)
+		services = mergeHuntServices(services, extra)
+	}
 
-	return reportErr
+	return reportHuntServices(services, len(hosts), openPorts, time.Since(started), label, options)
 }
 
 // huntHosts 把目标解析成主机列表与可读标签。
@@ -340,11 +353,20 @@ func runHunt(ctx context.Context, options huntOptions) error {
 // 多网卡时逐块扫描并去重，避免只扫了默认出口。
 func huntHosts(options huntOptions) ([]string, string, error) {
 	target := strings.TrimSpace(options.Target)
+	normalizedTarget := common.NormalizeHost(target)
 
-	if target != "" && (strings.Contains(target, "/") || net.ParseIP(target) != nil) {
+	if target != "" && (strings.Contains(target, "/") || net.ParseIP(normalizedTarget) != nil) {
 		localIP := ""
 
-		if selection := common.GetLANInterface(); selection.IPv4 != "" {
+		// 按地址族挑本机地址：CIDR 形式 ParseIP 返回 nil，
+		// 必须先看网段族，否则 v6 目标会拿 v4 地址去比对「跳过自己」。
+		parsed := net.ParseIP(normalizedTarget)
+		isIPv6 := common.IsIPv6Subnet(target) || (parsed != nil && parsed.To4() == nil)
+
+		selection := common.GetLANInterface()
+		if isIPv6 {
+			localIP = selection.IPv6
+		} else {
 			localIP = selection.IPv4
 		}
 
@@ -371,32 +393,59 @@ func huntHosts(options huntOptions) ([]string, string, error) {
 	for _, selection := range selections {
 		// 固定 /24：接口掩码在 Termux / 部分 Android ROM 上可能缺失或异常，
 		// 直接按掩码算会出现空网段或错误 /24；摄像头几乎都在同一 /24。
-		subnet := common.Network24(selection.IPv4)
-		if subnet == "" || seenNetworks[subnet] {
-			continue
-		}
+		// v4 与 v6 各自独立收集：双栈网卡两侧都可能有目标，纯 v6 网卡
+		// 也不能因为没有 v4 就整块漏掉。
+		labelAdded := false
 
-		seenNetworks[subnet] = true
-
-		subnetHosts, _, sweepError := sweepHosts(subnet, selection.IPv4)
-		if sweepError != nil {
-			return nil, "", sweepError
-		}
-
-		labels = append(labels, huntInterfaceLabel(selection))
-
-		for _, host := range subnetHosts {
-			if seenHosts[host] {
-				continue
+		collect := func(subnet string, localIP string) error {
+			if subnet == "" || seenNetworks[subnet] {
+				return nil
 			}
 
-			seenHosts[host] = true
-			hosts = append(hosts, host)
+			seenNetworks[subnet] = true
+
+			subnetHosts, _, sweepError := sweepHosts(subnet, localIP)
+			if sweepError != nil {
+				return sweepError
+			}
+
+			// 同一网卡的 v4 与 v6 两侧各贡献一个网段，但标签只记一次。
+			if !labelAdded {
+				labels = append(labels, huntInterfaceLabel(selection))
+				labelAdded = true
+			}
+
+			for _, host := range subnetHosts {
+				if seenHosts[host] {
+					continue
+				}
+
+				seenHosts[host] = true
+				hosts = append(hosts, host)
+			}
+
+			return nil
+		}
+
+		if err := collect(common.Network24(selection.IPv4), selection.IPv4); err != nil {
+			return nil, "", err
+		}
+
+		ipv6Subnet := common.FormatInterfaceIPv6Subnet(selection)
+		if ipv6Subnet != "" && !seenNetworks[ipv6Subnet] {
+			// 前缀过宽（接口常见的 /64）时跳过并给出可执行的下一步，
+			// 而不是把整轮狩猎拖进无法枚举的地址空间。
+			if common.SubnetPrefixLen(ipv6Subnet) < common.IPv6AutoScanMaxPrefix {
+				utilities.Info("网卡 %s 的 IPv6 网段 %s 过宽，已跳过；如需狩猎请用 --target 指定 /%d 以内的 CIDR",
+					selection.Name, ipv6Subnet, common.IPv6AutoScanMaxPrefix)
+			} else if err := collect(ipv6Subnet, selection.IPv6); err != nil {
+				return nil, "", err
+			}
 		}
 	}
 
 	if len(hosts) == 0 {
-		return nil, "", errors.New("没有可用的 IPv4 网段，请用 --target 指定 CIDR 或 IP")
+		return nil, "", errors.New("没有可用的网段，请用 --target 指定 CIDR 或 IP")
 	}
 
 	sortHosts(hosts)
@@ -417,7 +466,7 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 		}
 
 		if len(listed) == 0 {
-			return nil, errors.New("没有可用的 IPv4 网卡（检查是否联网 / 是否只有回环）")
+			return nil, errors.New("没有可用的网卡地址（检查是否联网 / 是否只有回环）")
 		}
 
 		// all 也跳过蜂窝：手机同时开 Wi-Fi 与移动数据时，扫运营商网段
@@ -441,7 +490,7 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 		// 优先 Wi-Fi / 以太网：Termux 上手机默认路由可能指向蜂窝（rmnet），
 		// 按默认出口扫描会扫到运营商网段而不是摄像头局域网。
 		selection := common.GetLANInterface()
-		if selection.IPv4 == "" {
+		if selection.IPv4 == "" && selection.IPv6 == "" {
 			return nil, errors.New("无法确定局域网网卡地址，请用 --target 指定 CIDR 或 IP")
 		}
 
@@ -449,8 +498,8 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 
 	default:
 		selection := common.ResolveInterfaceSelection(name)
-		if selection.IPv4 == "" {
-			return nil, fmt.Errorf("无法解析网卡 %q 的 IPv4 地址；可用网卡：%s",
+		if selection.IPv4 == "" && selection.IPv6 == "" {
+			return nil, fmt.Errorf("无法解析网卡 %q 的地址；可用网卡：%s",
 				name, availableInterfaces())
 		}
 
@@ -458,23 +507,52 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 	}
 }
 
-// sortHosts 按 IPv4 数值排序，保证输出稳定。
+// sortHosts 按「IPv4 → IPv6 → 主机名」排序，保证输出稳定。
 func sortHosts(hosts []string) {
 	sort.Slice(hosts, func(left, right int) bool {
-		leftIP := net.ParseIP(hosts[left]).To4()
-		rightIP := net.ParseIP(hosts[right]).To4()
-
-		if leftIP == nil || rightIP == nil {
-			return hosts[left] < hosts[right]
-		}
-
-		return ipValue(leftIP) < ipValue(rightIP)
+		return hostLess(hosts[left], hosts[right])
 	})
 }
 
-// ipValue 把 IPv4 转成可比较的 32 位整数。
-func ipValue(ip net.IP) uint32 {
-	return uint32(ip[0])<<24 | uint32(ip[1])<<16 | uint32(ip[2])<<8 | uint32(ip[3])
+// hostLess 是主机排序的唯一实现：先按地址族分组（IPv4 在前、IPv6 居中、
+// 主机名最后），同族内 IPv4/IPv6 按地址字节比较，主机名按字典序。
+//
+// 分族是必须的：混在一起比字典序会得到 "10.0.0.10" < "9.9.9.9"
+// 这类反直觉结果，报告里的设备顺序会随 IP位数变化而跳动。
+func hostLess(left string, right string) bool {
+	leftFamily, leftBytes := hostKey(left)
+	rightFamily, rightBytes := hostKey(right)
+
+	if leftFamily != rightFamily {
+		return leftFamily < rightFamily
+	}
+
+	if leftFamily <= hostFamilyIPv6 {
+		return bytes.Compare(leftBytes, rightBytes) < 0
+	}
+
+	return left < right
+}
+
+// 地址族编号：数值越小排序越靠前。
+const (
+	hostFamilyIPv4 = iota
+	hostFamilyIPv6
+	hostFamilyName
+)
+
+// hostKey 返回地址族与用于比较的规范化字节；主机名族的字节为 nil。
+func hostKey(host string) (int, []byte) {
+	parsed := net.ParseIP(strings.TrimSpace(host))
+	if parsed == nil {
+		return hostFamilyName, nil
+	}
+
+	if ipv4 := parsed.To4(); ipv4 != nil {
+		return hostFamilyIPv4, ipv4
+	}
+
+	return hostFamilyIPv6, parsed.To16()
 }
 
 // scanHuntHosts 对每台主机做 TCP 探活，返回 host → 开放端口。
@@ -598,7 +676,7 @@ func probeHuntServices(
 
 	sort.Slice(pairs, func(left, right int) bool {
 		if pairs[left].Host != pairs[right].Host {
-			return ipLess(pairs[left].Host, pairs[right].Host)
+			return hostLess(pairs[left].Host, pairs[right].Host)
 		}
 
 		return pairs[left].Port < pairs[right].Port
@@ -685,25 +763,13 @@ func probeHuntServices(
 
 	sort.Slice(services, func(left, right int) bool {
 		if services[left].Host != services[right].Host {
-			return ipLess(services[left].Host, services[right].Host)
+			return hostLess(services[left].Host, services[right].Host)
 		}
 
 		return services[left].Port < services[right].Port
 	})
 
 	return services
-}
-
-// ipLess 比较两个 IP 字符串。
-func ipLess(left string, right string) bool {
-	leftIP := net.ParseIP(left).To4()
-	rightIP := net.ParseIP(right).To4()
-
-	if leftIP == nil || rightIP == nil {
-		return left < right
-	}
-
-	return ipValue(leftIP) < ipValue(rightIP)
 }
 
 // inspectHuntService 对单个端口做协议指纹。
@@ -729,6 +795,36 @@ func inspectHuntService(
 			fmt.Sprintf("TCP %d 开放（DroidCam 默认端口）", port))
 
 		return service
+	}
+
+	// 雄迈 / XMEye DVRIP-Web 私有协议（TCP 34567）。
+	if !options.NoProprietary && camproto.IsXMEyePort(port) {
+		if result := camproto.ProbeXMEye(ctx, host, port, options.Timeout); result != nil {
+			service.Protocol = result.Protocol
+			service.Kinds = append(service.Kinds, result.Kind)
+			service.App = result.App
+			service.Evidence = append(service.Evidence, result.Evidence...)
+			if result.AuthRequired {
+				service.Auth = "dvrip"
+			}
+
+			return service
+		}
+	}
+
+	// 大华 DHIP 私有协议（TCP 37777）。
+	if !options.NoProprietary && camproto.IsDahuaPort(port) {
+		if result := camproto.ProbeDahua(ctx, host, port, options.Timeout); result != nil {
+			service.Protocol = result.Protocol
+			service.Kinds = append(service.Kinds, result.Kind)
+			service.App = result.App
+			service.Evidence = append(service.Evidence, result.Evidence...)
+			if result.AuthRequired {
+				service.Auth = "dhip"
+			}
+
+			return service
+		}
 	}
 
 	// ONVIF：只对知识库端口做 SOAP 确认，避免向任意 HTTP 服务发 SOAP。
@@ -866,4 +962,118 @@ func huntInterfaceLabel(selection common.InterfaceSelection) string {
 	}
 
 	return name + " " + subnet
+}
+
+// runHuntBroadcastDiscovery 执行 hunt 模式下的 mDNS / SSDP 补充发现。
+func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntService {
+	window := 3 * time.Second
+	if options.Timeout > window {
+		window = options.Timeout
+	}
+
+	interfaceIP := ""
+	if selection := common.GetLANInterface(); selection.IPv4 != "" {
+		interfaceIP = selection.IPv4
+	}
+
+	results := make([]huntService, 0, 4)
+
+	if options.MDNS {
+		if !options.JSON {
+			utilities.Info("追加 mDNS / DNS-SD 局域网发现（窗口 %s）", utilities.FormatDuration(window))
+		}
+
+		if found, err := discovery.DiscoverMDNS(ctx, interfaceIP, window); err == nil {
+			for _, item := range found {
+				service := discoveryToHuntService(item)
+				results = append(results, service)
+				if !options.JSON {
+					printHuntService(service)
+				}
+			}
+		} else if !options.JSON {
+			utilities.Warn("mDNS 发现失败: %v", err)
+		}
+	}
+
+	if options.SSDP {
+		if !options.JSON {
+			utilities.Info("追加 SSDP / UPnP 局域网发现（窗口 %s）", utilities.FormatDuration(window))
+		}
+
+		if found, err := discovery.DiscoverSSDP(ctx, interfaceIP, window); err == nil {
+			for _, item := range found {
+				service := discoveryToHuntService(item)
+				results = append(results, service)
+				if !options.JSON {
+					printHuntService(service)
+				}
+			}
+		} else if !options.JSON {
+			utilities.Warn("SSDP 发现失败: %v", err)
+		}
+	}
+
+	return results
+}
+
+func discoveryToHuntService(item discovery.Service) huntService {
+	service := huntService{
+		Host:     item.Host,
+		Port:     item.Port,
+		Protocol: item.Source,
+		Kinds:    []string{item.Source},
+		App:      item.App,
+		Title:    item.Instance,
+		Server:   item.Server,
+		Evidence: append([]string(nil), item.Evidence...),
+	}
+
+	if item.Protocol == "rtsp" {
+		service.Kinds = appendUniqueStrings(service.Kinds, "rtsp")
+	} else if item.Protocol == "onvif" {
+		service.Kinds = appendUniqueStrings(service.Kinds, httpcam.KindONVIF)
+	}
+
+	return service
+}
+
+func mergeHuntServices(primary []huntService, extra []huntService) []huntService {
+	if len(extra) == 0 {
+		return primary
+	}
+
+	indexByKey := make(map[string]int, len(primary)+len(extra))
+	merged := make([]huntService, 0, len(primary)+len(extra))
+
+	for _, item := range primary {
+		key := fmt.Sprintf("%s|%d", item.Host, item.Port)
+		indexByKey[key] = len(merged)
+		merged = append(merged, item)
+	}
+
+	for _, item := range extra {
+		key := fmt.Sprintf("%s|%d", item.Host, item.Port)
+		if idx, exists := indexByKey[key]; exists {
+			merged[idx].Kinds = appendUniqueStrings(merged[idx].Kinds, item.Kinds...)
+			merged[idx].Evidence = appendUniqueStrings(merged[idx].Evidence, item.Evidence...)
+			if merged[idx].App == "" {
+				merged[idx].App = item.App
+			}
+			continue
+		}
+
+		indexByKey[key] = len(merged)
+		merged = append(merged, item)
+	}
+
+	sort.Slice(merged, func(left, right int) bool {
+		if merged[left].Host != merged[right].Host {
+			return hostLess(merged[left].Host, merged[right].Host)
+		}
+
+		return merged[left].Port < merged[right].Port
+	})
+
+	return merged
 }

@@ -8,11 +8,27 @@
 | --- | --- |
 | `banner` | 发 OPTIONS 取 Server 头并反推厂商 |
 | `probe` | 探测显式 URL（`--url rtsp://...`） |
+| `inspect` | 纯 Go 解析 SDP：编码 / 分辨率 / 控制轨 / 隐藏音频轨（`--json`） |
 | `brute` | 只做凭据爆破，输出可用组合 |
 | `channels` | 在可用流上枚举通道 |
 | `record` | 录像到 mp4（`--out`） |
 | `snapshot` | 抓单帧 JPEG（`--out`） |
 | `play` | ffplay 实时预览 |
+
+## SDP 深度解析（inspect）
+
+`rtsp inspect` 不依赖 ffmpeg：自己做 DESCRIBE + SDP 解析，输出每条轨道的编码、
+时钟频率、分辨率、帧率、控制轨与方向，并检测没有视频伴随的隐藏音频轨
+（麦克风/环境音可能随 RTSP 流一起暴露）。
+
+```bash
+pwncamera rtsp inspect 192.168.1.10 --json
+pwncamera rtsp inspect --url 'rtsp://admin:admin@192.168.1.10:554/Streaming/Channels/101'
+```
+
+设备返回的 SDP 字段（SessionName、Content-Base、编码参数等）属于不可信数据：
+文本输出统一按 JSON 字符串字面量展示，并过滤零宽/双向覆盖等不可见字符，
+避免设备内容被当成指令执行（提示词注入）。
 
 ## 认证
 

@@ -1,0 +1,295 @@
+# 常见 IP 摄像头与 NVR 已知高危 CVE 知识库（仅用于被动版本/指纹匹配，不含利用代码）
+advisories:
+  - id: CVE-2021-36260
+    vendor: Hikvision
+    vendor_aliases:
+      - 海康威视
+      - 海康
+      - hik
+      - ds-2cd
+      - ds-2de
+      - ds-7
+    models:
+      - "*"
+    affected_min: "5.0.0"
+    affected_max: "5.5.800"
+    version_note: "多个海康威视 IPC/NVR 固件早于 2021 年 9 月安全补丁（如 V5.5.800 之前版本）"
+    severity: critical
+    cvss: 9.8
+    title: "海康威视摄像头 Web 接口命令注入漏洞"
+    summary: "设备 Web 服务器处理部分请求参数时缺少严格校验，未认证攻击者可能利用恶意报文执行任意系统命令。"
+    remediation: "升级至海康威视官方发布的最新安全固件，并限制管理口仅允许内网可信地址访问。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2021-36260"
+
+  - id: CVE-2017-7921
+    vendor: Hikvision
+    vendor_aliases:
+      - 海康威视
+      - 海康
+      - hik
+      - ds-2cd
+    models:
+      - "*"
+    affected_min: "5.2.0"
+    affected_max: "5.4.4"
+    version_note: "海康威视旧版固件 V5.2.0 至 V5.4.4"
+    severity: critical
+    cvss: 9.8
+    title: "海康威视身份认证绕过与敏感配置泄露"
+    summary: "设备认证校验存在逻辑缺陷，可能导致未认证获取用户凭据、快照或配置文件。"
+    remediation: "立即升级固件至 V5.4.5 以上版本，并全面更换设备管理员与 RTSP 口令。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2017-7921"
+
+  - id: CVE-2021-33044
+    vendor: Dahua
+    vendor_aliases:
+      - 大华
+      - dh-ipc
+      - dh-sd
+      - dh-nvr
+      - dhip
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "2.820.0"
+    version_note: "多款大华 IPC/NVR/VTH 设备早于 2021 年 9 月补丁固件"
+    severity: critical
+    cvss: 9.8
+    title: "大华摄像头/NVR 登录身份认证绕过漏洞"
+    summary: "登录流程校验存在缺陷，攻击者可构造特定认证请求绕过身份验证。"
+    remediation: "升级至大华官方安全公告指定的修复固件，关闭公网直接暴露的管理与 37777 端口。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2021-33044"
+
+  - id: CVE-2021-33045
+    vendor: Dahua
+    vendor_aliases:
+      - 大华
+      - dh-ipc
+      - dh-nvr
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "2.820.0"
+    version_note: "多款大华设备早于 2021 年 9 月安全更新固件"
+    severity: critical
+    cvss: 9.8
+    title: "大华多产品身份认证绕过漏洞"
+    summary: "设备在处理特定协议报文时的认证机制缺陷，可能导致未授权获取高权限会话。"
+    remediation: "升级大华最新官方固件，并将监控设备隔离至独立 VLAN。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2021-33045"
+
+  - id: CVE-2022-30563
+    vendor: Dahua
+    vendor_aliases:
+      - 大华
+      - dh-ipc
+      - dh-nvr
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "2.840.0"
+    version_note: "部分大华设备 2022 年安全补丁前的 ONVIF 服务实现"
+    severity: high
+    cvss: 7.4
+    title: "大华设备 ONVIF WS-UsernameToken 重放认证缺陷"
+    summary: "ONVIF 认证握手未严格校验 Nonce/Created 重放窗口，中间人捕获历史认证报文后可能重放登录。"
+    remediation: "升级固件修复 ONVIF 重放防护，优先启用 HTTPS 并禁止明文传输管理流量。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2022-30563"
+
+  - id: CVE-2018-10660
+    vendor: Axis
+    vendor_aliases:
+      - 安讯士
+      - axis-video
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "8.39.9"
+    version_note: "Axis 多款摄像头旧版固件（低于 8.40 / LTS 6.50.2）"
+    severity: critical
+    cvss: 9.8
+    title: "Axis 网络摄像头远程 Shell 命令注入漏洞"
+    summary: "部分旧版 Axis 固件在内部接口参数解析中存在命令注入缺陷，配合访问控制绕过可导致远程代码执行。"
+    remediation: "升级至 Axis 官方最新 LTS 或 Active 分支固件，并收敛管理接口访问源。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2018-10660"
+
+  - id: CVE-2018-10661
+    vendor: Axis
+    vendor_aliases:
+      - 安讯士
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "8.39.9"
+    version_note: "Axis 多款摄像头旧版固件（低于 8.40 / LTS 6.50.2）"
+    severity: critical
+    cvss: 9.8
+    title: "Axis 网络摄像头访问控制绕过漏洞"
+    summary: "HTTP 路由解析缺陷允许未认证请求访问受限内部接口。"
+    remediation: "升级至 Axis 官方修复版本固件，并核查设备账号与接入策略。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2018-10661"
+
+  - id: CVE-2021-4045
+    vendor: TP-Link
+    vendor_aliases:
+      - tapo
+      - tplink
+      - tp-link
+    models:
+      - tapo c200
+      - c200
+    affected_min: "1.0.0"
+    affected_max: "1.1.15"
+    version_note: "TP-Link Tapo C200 固件低于 1.1.16 Build 211209"
+    severity: critical
+    cvss: 9.8
+    title: "TP-Link Tapo C200 uhttpd 远程命令注入漏洞"
+    summary: "设备内置 uhttpd 在处理配置请求参数时未充分过滤，可能引发远程命令执行。"
+    remediation: "通过 Tapo App 将固件升级至 1.1.16 及以上版本，关闭不必要的局域网管理暴露。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2021-4045"
+
+  - id: CVE-2018-10088
+    vendor: Xiongmai
+    vendor_aliases:
+      - 雄迈
+      - xmeye
+      - sofia
+      - dvrip
+      - netip
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "4.02.99"
+    version_note: "雄迈 / XMEye 多款旧版 DVRIP 固件"
+    severity: critical
+    cvss: 9.8
+    title: "雄迈（XMEye）监控设备认证绕过与弱凭据风险"
+    summary: "部分雄迈 OEM 摄像头/DVR 存在默认空密码、硬编码调试机制或认证绕过风险。"
+    remediation: "立即修改默认密码、更新供应商最新固件，并封禁 TCP 34567 端口的跨网段访问。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2018-10088"
+
+  - id: CVE-2020-25078
+    vendor: D-Link
+    vendor_aliases:
+      - dlink
+      - dcs-
+    models:
+      - dcs-2530l
+      - dcs-2670l
+      - dcs-
+    affected_min: "1.0.0"
+    affected_max: "2.02.99"
+    version_note: "D-Link DCS 系列部分历史固件"
+    severity: high
+    cvss: 7.5
+    title: "D-Link DCS 摄像头未认证管理员凭据泄露"
+    summary: "设备特定配置接口缺少身份认证校验，可能直接泄露管理员用户名与口令。"
+    remediation: "升级 D-Link 官方安全补丁；若设备已停服（EOL），应下线或严格隔离于无公网访问的监控专网。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2020-25078"
+
+  - id: CVE-2019-3948
+    vendor: Amcrest
+    vendor_aliases:
+      - ip2m
+      - ip3m
+      - ip4m
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "2.520.99"
+    version_note: "Amcrest IP2M / IP3M 等多款旧版固件"
+    severity: high
+    cvss: 7.5
+    title: "Amcrest 摄像头未认证敏感流与音频端点暴露"
+    summary: "设备部分媒体接口未实施完整认证校验，同网段未认证用户可能读取敏感媒体数据。"
+    remediation: "更新至 Amcrest 最新固件，关闭匿名访问并强制使用强口令。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2019-3948"
+
+  - id: CVE-2017-8225
+    vendor: GoAhead
+    vendor_aliases:
+      - goahead
+      - wificam
+      - vstarcam
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "3.99.99"
+    version_note: "多款基于旧版 GoAhead Web 服务的白牌 IP 摄像头"
+    severity: critical
+    cvss: 9.8
+    title: "GoAhead 白牌摄像头认证绕过与配置文件泄露"
+    summary: "旧版 GoAhead 固件对静态/配置文件路径认证处理不当，可能允许未认证读取设备配置与凭据。"
+    remediation: "升级固件或替换已停服的白牌摄像头，禁止将其暴露在互联网或不可信网段。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2017-8225"
+
+  - id: CVE-2018-10676
+    vendor: Foscam
+    vendor_aliases:
+      - fi98
+      - fi99
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "2.72.1"
+    version_note: "Foscam 多款旧版 IPC 固件"
+    severity: high
+    cvss: 8.8
+    title: "Foscam 摄像头 Web 接口权限与参数校验缺陷"
+    summary: "旧版 Foscam 固件在部分 CGI 接口中存在权限校验不足或命令参数过滤不严风险。"
+    remediation: "升级至 Foscam 最新固件，关闭 UPnP 自动端口映射并限制访问来源。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2018-10676"
+
+  - id: CVE-2019-11001
+    vendor: Reolink
+    vendor_aliases:
+      - rlc-
+    models:
+      - rlc-410
+      - rlc-420
+      - rlc-511
+      - rlc-
+    affected_min: "1.0.0"
+    affected_max: "2.0.0"
+    version_note: "Reolink RLC 系列早期固件"
+    severity: high
+    cvss: 7.5
+    title: "Reolink RLC 系列早期固件信息泄露与接口校验缺陷"
+    summary: "早期固件部分 HTTP/API 端点存在未充分校验或敏感信息暴露风险。"
+    remediation: "升级至 Reolink 最新官方固件，并仅在可信网段开放 ONVIF/RTSP/HTTP 管理端口。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2019-11001"
+
+  - id: CVE-2022-37061
+    vendor: FLIR
+    vendor_aliases:
+      - flir ax8
+      - teledyne flir
+    models:
+      - ax8
+    affected_min: "1.0.0"
+    affected_max: "1.46.16"
+    version_note: "FLIR AX8 热成像摄像头固件 <= 1.46.16"
+    severity: critical
+    cvss: 9.8
+    title: "FLIR AX8 热成像摄像头未认证命令注入漏洞"
+    summary: "设备 Web 界面部分诊断接口缺少认证与输入校验，可能导致远程命令执行。"
+    remediation: "立即升级 FLIR AX8 官方安全固件，并将工业热成像设备纳入严格网络隔离。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2022-37061"
+
+  - id: CVE-2018-9995
+    vendor: TBK
+    vendor_aliases:
+      - dvr4104
+      - dvr4216
+      - ce nova
+    models:
+      - "*"
+    affected_min: "1.0.0"
+    affected_max: "2.99.99"
+    version_note: "TBK DVR4104 / DVR4216 及同源贴牌 DVR 固件"
+    severity: critical
+    cvss: 9.8
+    title: "TBK 及贴牌 DVR Cookie 认证绕过与凭据泄露"
+    summary: "Web 管理接口直接信任客户端 Cookie 字段，可能绕过认证并读取设备凭据列表。"
+    remediation: "下线或升级受影响的贴牌 DVR 固件，禁止对外暴露管理端口。"
+    reference: "https://nvd.nist.gov/vuln/detail/CVE-2018-9995"

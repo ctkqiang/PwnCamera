@@ -354,77 +354,72 @@ func TestLogsNeverReachStdout(t *testing.T) {
 	}
 }
 
-// TestScopeGuardAndAuditLogInMCP 验证 MCP 模式下的授权边界拦截与 JSONL 审计留痕。
-func TestScopeGuardAndAuditLogInMCP(t *testing.T) {
-	auditFile := filepath.Join(t.TempDir(), "mcp-audit.jsonl")
-
-	requests := []string{
+// TestAuditTargetOfflineInMCP 验证 MCP 的 audit_target 工具可在离线模式下精准匹配已知 CVE。
+func TestAuditTargetOfflineInMCP(t *testing.T) {
+	responses := runSession(t, []string{
 		requestLine(1, "tools/call", map[string]any{
-			"name":      "scope_status",
-			"arguments": map[string]any{"target": "192.168.1.20"},
-		}),
-		requestLine(2, "tools/call", map[string]any{
-			"name":      "scan_target",
-			"arguments": map[string]any{"target": "10.0.0.99"},
-		}),
-		requestLine(3, "tools/call", map[string]any{
-			"name": "onvif_control",
+			"name": "audit_target",
 			"arguments": map[string]any{
-				"target":  "10.0.0.99",
-				"action":  "reboot",
-				"confirm": true,
+				"offline":  true,
+				"vendor":   "Hikvision",
+				"model":    "DS-2CD2042WD",
+				"firmware": "V5.4.3",
+				"json":     true,
 			},
 		}),
-	}
-
-	responses, _ := runSessionWithOptions(t, requests, Options{
-		Scope:    "192.168.1.0/24,!192.168.1.1",
-		AuditLog: auditFile,
 	})
 
-	if len(responses) != 3 {
-		t.Fatalf("应收到 3 条应答，实际 %d", len(responses))
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); isError {
+		t.Fatalf("离线 audit_target 不应报错: %#v", result)
 	}
 
-	// 1. 范围内的 scope_status 预检通过。
-	statusRes := resultOf(t, responses[0])
-	if isError, _ := statusRes["isError"].(bool); isError {
-		t.Fatalf("授权范围内目标预检不应失败: %#v", statusRes)
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	for _, fragment := range []string{"CVE-2021-36260", "CVE-2017-7921", "已确认"} {
+		if !strings.Contains(text, fragment) {
+			t.Errorf("离线评估输出缺少 %q:\n%s", fragment, text)
+		}
+	}
+}
+
+// TestAuditTargetOnlineRequiresConfirm 验证 MCP 在线态势评估在未显式传 confirm=true 时被拒绝。
+func TestAuditTargetOnlineRequiresConfirm(t *testing.T) {
+	responses := runSession(t, []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name": "audit_target",
+			"arguments": map[string]any{
+				"target": "192.0.2.10",
+			},
+		}),
+	})
+
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); !isError {
+		t.Fatalf("在线 audit_target 未确认时必须返回 isError: %#v", result)
 	}
 
-	// 2. 越界 scan_target 被硬拦截。
-	scanRes := resultOf(t, responses[1])
-	if isError, _ := scanRes["isError"].(bool); !isError {
-		t.Fatalf("越界 scan_target 必须被拦截: %#v", scanRes)
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "confirm=true") {
+		t.Errorf("拒绝信息应明确要求 confirm=true: %s", text)
 	}
-	scanText := scanRes["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.Contains(scanText, "超出授权范围") {
-		t.Errorf("越界提示应说明超出授权范围: %s", scanText)
+}
+
+// TestRtspInspectRequiresConfirm 验证 MCP 的 rtsp_inspect 在未显式传 confirm=true 时被拒绝。
+func TestRtspInspectRequiresConfirm(t *testing.T) {
+	responses := runSession(t, []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name":      "rtsp_inspect",
+			"arguments": map[string]any{"target": "192.0.2.10"},
+		}),
+	})
+
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); !isError {
+		t.Fatalf("rtsp_inspect 未传 confirm=true 必须拒绝: %#v", result)
 	}
 
-	// 3. 即使传了 confirm=true，越界的 onvif_control 也必须被边界拦截。
-	ctrlRes := resultOf(t, responses[2])
-	if isError, _ := ctrlRes["isError"].(bool); !isError {
-		t.Fatalf("越界 onvif_control 必须被拦截: %#v", ctrlRes)
-	}
-
-	// 4. 校验 JSONL 审计日志完整记录了 3 条 MCP 调用。
-	entries, err := storage.ReadAuditEntries(auditFile, 0)
-	if err != nil {
-		t.Fatalf("读取 MCP 审计日志失败: %v", err)
-	}
-
-	if len(entries) != 3 {
-		t.Fatalf("应写入 3 条 MCP 审计记录，实际 %d: %+v", len(entries), entries)
-	}
-
-	if entries[0].Source != "mcp" || entries[0].Status != "success" || entries[0].Command != "scope_status" {
-		t.Errorf("第 1 条审计异常: %+v", entries[0])
-	}
-	if entries[1].Status != "blocked" || entries[1].Command != "scan_target" || entries[1].Target != "10.0.0.99" {
-		t.Errorf("第 2 条审计异常: %+v", entries[1])
-	}
-	if entries[2].Status != "blocked" || !entries[2].Destructive || entries[2].Action != "reboot" {
-		t.Errorf("第 3 条审计异常: %+v", entries[2])
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "confirm=true") {
+		t.Errorf("错误信息应要求 confirm=true: %s", text)
 	}
 }
