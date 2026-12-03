@@ -23,7 +23,7 @@
   MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）与手机端 IP 摄像头 App（IP Webcam / DroidCam），
   每条结果都带判定证据。
 - **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
-  17 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
+  18 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
 - **适配任意终端**：40 列竖屏到 200 列分屏都能读——窄屏自动改单列、宽屏才展开双列。
 - **面向脚本**：退出码区分「成功 / 失败 / 用户中止」，`NO_COLOR` 与非 TTY 自动输出纯文本。
@@ -125,7 +125,7 @@ npm run dev        # http://localhost:5173
 
 文档站覆盖安装方式、命令参考、内部机制（ONVIF 认证链、RTSP 状态码判定、
 通道枚举假阳性防护、缓存原子写）、局域网狩猎（多协议指纹与边界）、MCP 接入
-（客户端配置、17 个工具与推荐流程）、输出规范、平台矩阵与常见问题。
+（客户端配置、18 个工具与推荐流程）、输出规范、平台矩阵与常见问题。
 推送到 `main` 且改动涉及 `docs/**` 时，`.github/workflows/pages.yml`
 会自动构建并发布；首次启用需在仓库 **Settings → Pages** 选择
 **GitHub Actions** 作为来源。
@@ -525,7 +525,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 `tools/call` 的结果在 `content[].text`；缺参或危险动作没带 `confirm=true` 返回
 `isError=true` 与拒绝原因，未知工具返回 JSON-RPC 错误并附可用工具列表。
 
-已暴露 17 个工具（描述中英双语，模型用中文或英文提问都能对上）：
+已暴露 18 个工具（描述中英双语，模型用中文或英文提问都能对上）：
 
 | 工具 | 作用 |
 | --- | --- |
@@ -558,7 +558,7 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
   `-v`（或 `PWNCAMERA_MCP_VERBOSE=1`）追加报文原文与工具输出预览。
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
-binary) to expose pwncamera as an MCP stdio server; 17 tools with bilingual
+binary) to expose pwncamera as an MCP stdio server; 18 tools with bilingual
 descriptions, so you can just name a target in chat; the recommended flow is
 discover → onvif query → channels → snapshot; destructive tools require
 `confirm=true`; stdout carries JSON-RPC only.

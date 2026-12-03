@@ -115,6 +115,7 @@ var helpGroups = []helpGroup{
 		Title: "数据与维护",
 		Commands: []helpCommand{
 			{Signature: "diff <old.json> <new.json>", Summary: "对比整改前后的安全态势或狩猎 JSON 报告", Usage: diffUsage},
+			{Signature: "scope show|set|check|clear|log", Summary: "授权边界白名单与 JSONL 审计日志", Usage: scopeUsage},
 			{Signature: "vendors [keyword]", Summary: "内建 RTSP 厂商清单", Usage: vendorsUsage},
 			{Signature: "cache list|show|clear|path", Summary: "查看/清理本机缓存", Usage: cacheUsage},
 			{Signature: "update [--check]", Summary: "检查并升级到最新版本", Usage: updateUsage},
@@ -456,6 +457,7 @@ func topicUsage(topic string) (string, bool) {
 		"crack":    crackUsage,
 		"vendors":  vendorsUsage,
 		"diff":     diffUsage,
+		"scope":    scopeUsage,
 		"cache":    cacheUsage,
 		"update":   updateUsage,
 		"man":      manUsage,
@@ -468,7 +470,7 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "audit", "hunt", "discover", "onvif", "rtsp", "crack", "diff", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "audit", "hunt", "discover", "onvif", "rtsp", "crack", "diff", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

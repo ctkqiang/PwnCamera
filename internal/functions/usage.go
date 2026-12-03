@@ -456,13 +456,41 @@ wordlist 模式
   $ pwncamera crack wsse --nonce Tnl7WlQ0b1pUaw== --created 2026-01-02T03:04:05Z --digest 3Vv1... --passwords list.txt
   $ pwncamera crack wordlist --target cam-301 --vendor Hikvision --out cam301.txt`
 
+const scopeUsage = `用法: pwncamera scope <动作> [参数]
+
+管理授权边界（目标白名单）与 JSONL 审计日志，确保命令与 MCP 调用都不会
+误触未授权目标，并为交付留下评估留痕。
+
+动作
+  show                             查看生效边界、来源与审计日志路径
+  set <规则[,规则...]> [--note]    保存边界到 ~/.pwncamera/scope.yaml
+  check <目标|CIDR>                预检目标是否在允许范围内
+  clear                            清空本地边界配置（需确认）
+  log [--limit <N>] [--file <路径>] 查看最近审计记录
+
+规则
+  IP / CIDR / 主机名 / 通配符后缀（*.lab.local）；! 前缀表示排除
+  多个条目用逗号或分号分隔，排除规则始终优先
+
+全局开关（任意子命令可用）
+  --scope <规则>                   本次运行临时覆盖授权边界
+  --audit-log <文件|auto>          本次运行开启审计日志（auto → ~/.pwncamera/audit.jsonl）
+
+示例:
+  $ pwncamera scope set 192.168.1.0/24,!192.168.1.1 --note "一楼监控评估"
+  $ pwncamera scope show
+  $ pwncamera scope check 192.168.1.10
+  $ pwncamera scope log --limit 20
+  $ pwncamera scan 192.168.1.10 --scope 192.168.1.0/24 --audit-log auto`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / audit / hunt / discover / onvif / rtsp / crack / vendors / cache / update / man / mcp
+  scan / audit / hunt / discover / onvif / rtsp / crack / diff / scope /
+  vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help

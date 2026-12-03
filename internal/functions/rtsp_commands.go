@@ -78,13 +78,13 @@ func Rtsp(arguments []string) error {
 	}
 
 	started := time.Now()
-	runErr := runRtspAction(action, options, url, output)
+	runErr := runRtspAction(action, options, url, output, jsonOut)
 	RecordCommandAudit("rtsp", action, target, false, started, runErr, "")
 
 	return runErr
 }
 
-func runRtspAction(action string, options *model.ScanOptions, url string, output string) error {
+func runRtspAction(action string, options *model.ScanOptions, url string, output string, jsonOut bool) error {
 	target := options.Target
 
 	ctx, stop := interruptContext()

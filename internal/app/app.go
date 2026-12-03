@@ -33,6 +33,7 @@ var commandHandlers = map[string]utilities.CommandFunction{
 	"crack":    functions.Crack,
 	"vendors":  functions.Vendors,
 	"diff":     functions.Diff,
+	"scope":    functions.Scope,
 	"cache":    functions.Cache,
 	"update":   functions.Update,
 	"man":      functions.Man,
