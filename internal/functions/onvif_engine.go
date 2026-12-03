@@ -96,11 +96,13 @@ func AuthenticateOnvif(ctx context.Context, options *model.ScanOptions, kb model
 	}
 
 	detectOptions := onvif.DetectOptions{
-		Ports:     ports,
-		Usernames: usernames,
-		Passwords: passwords,
-		Threads:   defaultThreads(options.Threads),
-		Timeout:   onvifAttemptTimeout(),
+		Ports:            ports,
+		Usernames:        usernames,
+		Passwords:        passwords,
+		Threads:          defaultThreads(options.Threads),
+		Timeout:          onvifAttemptTimeout(),
+		RateLimit:        options.RateLimit,
+		LockoutThreshold: options.LockoutThreshold,
 
 		OnPortCheck: func(port int) {
 			utilities.UpdateProgress(0, len(ports), fmt.Sprintf("探测 ONVIF 端口 %d", port))
@@ -112,6 +114,10 @@ func AuthenticateOnvif(ctx context.Context, options *model.ScanOptions, kb model
 
 		OnProgress: func(completed int, total int) {
 			utilities.UpdateProgress(completed, total, "尝试 ONVIF 凭据组合")
+		},
+
+		OnLockout: func(reason string) {
+			utilities.Warn("ONVIF 保护熔断：%s", reason)
 		},
 	}
 

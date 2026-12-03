@@ -216,6 +216,9 @@ func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, bool, 
 	flagSet.StringVar(&options.OnvifPassword, "onvif-password", "", "ONVIF 口令或字典")
 	flagSet.StringVar(&options.OnvifPassword, "op", "", "ONVIF 口令（简写）")
 	flagSet.IntVar(&options.Threads, "threads", 1, "并发数")
+	rateSpec := flagSet.String("rate", "", "请求限速（如 2/s、30/m）")
+	gentle := flagSet.Bool("gentle", false, "温和模式：单并发、1.5/s 限速并开启设备防锁定熔断")
+	lockoutLimit := flagSet.Int("lockout-limit", 0, "连续连接异常熔断阈值（0 表示关闭）")
 	flagSet.BoolVar(&options.NoCache, "no-cache", false, "禁用缓存")
 
 	verbose := flagSet.Bool("verbose", false, "输出判定依据")
@@ -225,7 +228,7 @@ func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, bool, 
 		"-oP": true, "--onvif-port": true,
 		"-ou": true, "--onvif-username": true,
 		"-op": true, "--onvif-password": true,
-		"--threads": true,
+		"--threads": true, "--rate": true, "--lockout-limit": true,
 	})
 
 	done, err := ParseFlagSet(flagSet, flags, onvifUsage)
@@ -235,6 +238,10 @@ func parseOnvifOptions(arguments []string) (*model.ScanOptions, []string, bool, 
 
 	if err != nil {
 		return options, nil, true, err
+	}
+
+	if err := applyRateLimitOptions(options, *rateSpec, *gentle, *lockoutLimit); err != nil {
+		return options, nil, false, err
 	}
 
 	utilities.SetVerbose(*verbose)
@@ -273,13 +280,18 @@ func connectOnvif(ctx context.Context, options *model.ScanOptions) (*onvif.Clien
 	utilities.StartProgress("尝试 ONVIF 认证...")
 
 	result := onvif.Detect(ctx, options.Target, onvif.DetectOptions{
-		Ports:     ports,
-		Usernames: usernames,
-		Passwords: passwords,
-		Threads:   defaultThreads(options.Threads),
-		Timeout:   onvifAttemptTimeout(),
+		Ports:            ports,
+		Usernames:        usernames,
+		Passwords:        passwords,
+		Threads:          defaultThreads(options.Threads),
+		Timeout:          onvifAttemptTimeout(),
+		RateLimit:        options.RateLimit,
+		LockoutThreshold: options.LockoutThreshold,
 		OnProgress: func(completed int, total int) {
 			utilities.UpdateProgress(completed, total, "尝试 ONVIF 凭据组合")
+		},
+		OnLockout: func(reason string) {
+			utilities.Warn("ONVIF 保护熔断：%s", reason)
 		},
 	})
 

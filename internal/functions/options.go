@@ -17,6 +17,7 @@ import (
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 	"github.com/ctkqiang/pwncamera/internal/network/rtsp"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
@@ -494,4 +495,33 @@ func defaultThreads(value int) int {
 	}
 
 	return value
+}
+
+// applyRateLimitOptions 解析 --rate / --gentle / --lockout-limit，并归一化到 ScanOptions。
+func applyRateLimitOptions(options *model.ScanOptions, rateSpec string, gentle bool, lockoutLimit int) error {
+	if lockoutLimit < 0 {
+		return errors.New("--lockout-limit 不能为负数（0 表示禁用自动熔断）")
+	}
+
+	rps, err := common.ParseRateSpec(rateSpec)
+	if err != nil {
+		return err
+	}
+
+	options.Gentle = gentle
+	options.RateLimit = rps
+	options.LockoutThreshold = lockoutLimit
+
+	if gentle {
+		options.Threads = 1
+		if options.RateLimit == 0 || options.RateLimit > common.GentleRatePerSecond {
+			options.RateLimit = common.GentleRatePerSecond
+		}
+		if options.LockoutThreshold == 0 {
+			options.LockoutThreshold = common.DefaultLockoutThreshold
+		}
+	}
+
+	common.SetGlobalRateLimit(options.RateLimit)
+	return nil
 }

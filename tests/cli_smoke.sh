@@ -57,6 +57,9 @@ check "动作与 skip-onvif 冲突" "不能与 --skip-onvif" "$BIN" scan 192.168
 check "非法 PTZ 方向" "方向必须是" "$BIN" scan 192.168.1.10 --move sideways,2
 check "record 与 snapshot 互斥" "不能同时使用" "$BIN" scan 192.168.1.10 --record auto --snapshot auto
 check "非法协议" "tcp 或 udp" "$BIN" scan 192.168.1.10 --protocol sctp
+check "scan 帮助包含 --gentle" "--gentle" "$BIN" scan --help
+check "scan 非法速率" "速率格式" "$BIN" scan 192.168.1.10 --rate bad-rate
+check "scan 负数熔断阈值" "不能为负数" "$BIN" scan 192.168.1.10 --lockout-limit -1
 check "onvif 缺目标" "缺少目标" "$BIN" onvif info
 check "onvif 未知动作" "未知的 ONVIF 动作" "$BIN" onvif bogus 127.0.0.1
 check "rtsp probe 缺 url" "--url" "$BIN" rtsp probe 127.0.0.1

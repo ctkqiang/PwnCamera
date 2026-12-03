@@ -53,6 +53,9 @@ type ScanOptions struct {
 	PortTimeout      int
 	Vendor           string
 	Threads          int
+	RateLimit        float64
+	Gentle           bool
+	LockoutThreshold int
 
 	Banner       bool
 	MultiChannel bool

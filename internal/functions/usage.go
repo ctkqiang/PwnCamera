@@ -50,6 +50,9 @@ RTSP
 运行
   --timeout <sec>                   流探测超时（默认 10）
   --threads <N>                    并发数（默认 1）
+  --rate <速率>                    请求节流上限（如 2/s、30/m，防止压垮摄像头）
+  --gentle                         温和模式：单并发、1.5/s 限速并开启设备防锁定熔断
+  --lockout-limit <N>              连续连接异常达到 N 次自动熔断（0 表示关闭）
   --no-cache                       不读不写缓存
   --fresh                          忽略缓存但写入新结果
   -srt, --skip-reachability        跳过可达性检查

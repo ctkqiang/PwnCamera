@@ -219,6 +219,9 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 	flagSet.StringVar(&options.Protocol, "protocol", "tcp", "传输协议")
 	flagSet.IntVar(&options.Threads, "threads", 1, "并发数")
 	flagSet.IntVar(&options.Timeout, "timeout", constants.RTSP_STREAM_TIMEOUT, "流探测超时（秒）")
+	rateSpec := flagSet.String("rate", "", "请求限速（如 2/s、30/m）")
+	gentle := flagSet.Bool("gentle", false, "温和模式：单并发并限制请求频率")
+	lockoutLimit := flagSet.Int("lockout-limit", 0, "连续异常熔断阈值（0 表示关闭）")
 	flagSet.BoolVar(&options.MultiChannel, "multi-channel", false, "优先多通道路径")
 	flagSet.BoolVar(&options.NoCache, "no-cache", false, "禁用缓存")
 
@@ -238,6 +241,7 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 		"-cn": true, "--connection-string": true,
 		"--vendor": true, "--protocol": true,
 		"--threads": true, "--timeout": true,
+		"--rate": true, "--lockout-limit": true,
 		"--url": true, "--out": true,
 	})
 
@@ -252,6 +256,10 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 
 	if options.Timeout <= 0 {
 		return options, nil, "", "", false, errors.New("--timeout 必须大于 0")
+	}
+
+	if err := applyRateLimitOptions(options, *rateSpec, *gentle, *lockoutLimit); err != nil {
+		return options, nil, "", "", false, err
 	}
 
 	utilities.SetVerbose(*verbose)
