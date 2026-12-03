@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"unicode"
 )
 
 // SDPTrack 描述 SDP 中的单条媒体轨道（视频 / 音频 / 元数据）。
@@ -285,12 +286,15 @@ func SanitizeURLForDisplay(raw string) string {
 
 // sanitizeSDPField 清洗来自远端设备的不可信 SDP 文本（去除控制字符并限制长度），
 // 防止设备返回恶意字段触发终端转义污染或 MCP 提示词注入。
+//
+// 除 ASCII 控制字符外，还去掉 Unicode 控制符与格式符（Cf）：
+// 零宽字符、双向覆盖（U+202E）等可以伪装字段内容或隐藏指令，终端里看不出来。
 func sanitizeSDPField(raw string, maxRunes int) string {
 	var builder strings.Builder
 	builder.Grow(len(raw))
 
 	for _, char := range raw {
-		if char < 0x20 || char == 0x7f {
+		if char == '\u2028' || char == '\u2029' || unicode.IsControl(char) || unicode.In(char, unicode.Cf) {
 			builder.WriteByte(' ')
 			continue
 		}

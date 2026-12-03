@@ -284,6 +284,13 @@ func handleRtspProbe(arguments map[string]any) (string, error) {
 }
 
 // handleRtspInspect 深度解析 RTSP SDP 轨道与隐藏音频流。
+//
+// 门控由两部分组成，缺一不可：
+//   - confirm=true：调用方显式确认「这次探测有授权」；
+//   - 目标范围策略：只允许回环 / 私网 / 链路本地 / .local 等本地目标，
+//     公网目标需要管理员通过环境变量放行。
+//
+// 只靠 confirm 不够：它是客户端可控的布尔值，被提示词诱导的模型可以自己传 true。
 func handleRtspInspect(arguments map[string]any) (string, error) {
 	if !boolArg(arguments, "confirm", false) {
 		return "", errors.New("rtsp_inspect 会向目标发起网络探测，必须显式传 confirm=true（仅限已授权目标）")
@@ -296,25 +303,46 @@ func handleRtspInspect(arguments map[string]any) (string, error) {
 	}
 
 	argv := []string{"inspect"}
+
 	if target != "" {
 		validated, err := functions.ValidateTarget(target)
 		if err != nil {
 			return "", err
 		}
+
+		if err := validateProbeTarget(validated); err != nil {
+			return "", err
+		}
+
 		argv = append(argv, validated)
 	}
+
 	if rawURL != "" {
+		if err := validateProbeURL(rawURL); err != nil {
+			return "", err
+		}
+
 		argv = append(argv, "--url", rawURL)
 	}
 
 	argv = appendPort(argv, "-P", intArg(arguments, "port", 0, 1, 65535))
 	argv = appendCredential(argv, "-u", stringArg(arguments, "username", ""))
 	argv = appendCredential(argv, "-p", stringArg(arguments, "password", ""))
-	if boolArg(arguments, "json", false) {
+
+	jsonOut := boolArg(arguments, "json", false)
+	if jsonOut {
 		argv = append(argv, "--json")
 	}
 
-	return capture(func() error { return functions.Rtsp(argv) })
+	output, callErr := capture(func() error { return functions.Rtsp(argv) })
+
+	// JSON 输出本身已是结构化数据，不再前置安全说明（避免破坏 JSON 解析）；
+	// 文本输出前置一行固定提示，让模型先看到「不可信数据」的边界。
+	if output != "" && !jsonOut {
+		output = rtspInspectSafetyNotice + "\n" + output
+	}
+
+	return output, callErr
 }
 
 // handleRtspBruteforce 执行 RTSP 凭据爆破。

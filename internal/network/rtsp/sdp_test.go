@@ -131,3 +131,21 @@ func TestInspectLiveMockRTSPServer(t *testing.T) {
 		t.Fatalf("SDP 解析结果异常: %+v", info)
 	}
 }
+
+// TestSanitizeSDPFieldStripsUnicodeFormatChars 去掉零宽字符、双向覆盖与控制字符，
+// 避免设备用不可见字符伪装字段内容或藏指令。
+func TestSanitizeSDPFieldStripsUnicodeFormatChars(t *testing.T) {
+	raw := "cam\u202Eevil\u200Bname\x1b[31m"
+
+	got := sanitizeSDPField(raw, 200)
+
+	for _, bad := range []rune{'\u202E', '\u200B', '\x1b'} {
+		if strings.ContainsRune(got, bad) {
+			t.Errorf("输出仍含不可见字符 %U: %q", bad, got)
+		}
+	}
+
+	if !strings.Contains(got, "cam") || !strings.Contains(got, "evil") {
+		t.Errorf("可见文本不应丢失: %q", got)
+	}
+}
