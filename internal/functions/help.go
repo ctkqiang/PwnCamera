@@ -94,6 +94,7 @@ var helpGroups = []helpGroup{
 		Commands: []helpCommand{
 			{Signature: "rtsp banner <target>", Summary: "读取 Server 横幅并反推厂商", Usage: rtspUsage},
 			{Signature: "rtsp probe --url <rtsp://...>", Summary: "探测一条显式 URL", Usage: rtspUsage},
+			{Signature: "rtsp inspect <target>", Summary: "纯 Go 深度解析 SDP 编码与隐藏音频轨（免 ffmpeg）", Usage: rtspUsage},
 			{Signature: "rtsp brute <target>", Summary: "只做凭据爆破，输出可用组合", Usage: rtspUsage},
 			{Signature: "rtsp channels <target>", Summary: "枚举 DVR/NVR 可用通道", Usage: rtspUsage},
 			{Signature: "rtsp record <target> --out auto", Summary: "录像到 mp4（CTRL-C 优雅收尾）", Usage: rtspUsage},

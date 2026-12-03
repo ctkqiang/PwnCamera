@@ -400,3 +400,23 @@ func TestAuditTargetOnlineRequiresConfirm(t *testing.T) {
 		t.Errorf("拒绝信息应明确要求 confirm=true: %s", text)
 	}
 }
+
+// TestRtspInspectRequiresConfirm 验证 MCP 的 rtsp_inspect 在未显式传 confirm=true 时被拒绝。
+func TestRtspInspectRequiresConfirm(t *testing.T) {
+	responses := runSession(t, []string{
+		requestLine(1, "tools/call", map[string]any{
+			"name":      "rtsp_inspect",
+			"arguments": map[string]any{"target": "192.0.2.10"},
+		}),
+	})
+
+	result := resultOf(t, responses[0])
+	if isError, _ := result["isError"].(bool); !isError {
+		t.Fatalf("rtsp_inspect 未传 confirm=true 必须拒绝: %#v", result)
+	}
+
+	text := result["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "confirm=true") {
+		t.Errorf("错误信息应要求 confirm=true: %s", text)
+	}
+}

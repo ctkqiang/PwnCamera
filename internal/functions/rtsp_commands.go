@@ -7,6 +7,7 @@ package functions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -38,7 +39,7 @@ func Rtsp(arguments []string) error {
 		return fmt.Errorf("未知的 RTSP 动作: %s\n\n%s", action, rtspUsage)
 	}
 
-	options, positional, url, output, done, err := parseRtspOptions(arguments[1:])
+	options, positional, url, output, jsonOut, done, err := parseRtspOptions(arguments[1:])
 	if err != nil {
 		return err
 	}
@@ -48,10 +49,10 @@ func Rtsp(arguments []string) error {
 		return nil
 	}
 
-	// probe 的目标可以从 --url 里推出来：让使用者少写一次 IP，
+	// probe / inspect 的目标可以从 --url 里推出来：让使用者少写一次 IP，
 	// 也避免「URL 与位置参数不一致」这种自相矛盾的输入。
 	if len(positional) == 0 {
-		if action != "probe" || url == "" {
+		if (action != "probe" && action != "inspect") || url == "" {
 			return errors.New("缺少目标。\n\n" + rtspUsage)
 		}
 
@@ -81,6 +82,9 @@ func Rtsp(arguments []string) error {
 
 	case "probe":
 		return rtspProbeURL(ctx, url, timeout)
+
+	case "inspect":
+		return rtspInspect(ctx, options, url, timeout, jsonOut)
 
 	case "brute":
 		attempt, bruteError := resolveWorkingAttempt(ctx, options, timeout)
@@ -188,7 +192,7 @@ func Rtsp(arguments []string) error {
 
 // rtspActions 是支持的动作名集合。
 var rtspActions = map[string]bool{
-	"banner": true, "probe": true, "brute": true,
+	"banner": true, "probe": true, "inspect": true, "brute": true,
 	"channels": true, "record": true, "snapshot": true, "play": true,
 }
 
@@ -198,7 +202,7 @@ func isKnownRtspAction(action string) bool {
 }
 
 // parseRtspOptions 解析 rtsp 子命令参数，分离位置参数与专用开关。
-func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string, string, bool, error) {
+func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string, string, bool, bool, error) {
 	options := &model.ScanOptions{
 		Protocol: "tcp",
 		Threads:  1,
@@ -230,9 +234,11 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 
 	url := ""
 	output := ""
+	jsonOut := false
 
 	flagSet.StringVar(&url, "url", "", "待探测的 RTSP URL")
 	flagSet.StringVar(&output, "out", "", "输出文件路径")
+	flagSet.BoolVar(&jsonOut, "json", false, "以 JSON 输出（inspect 动作）")
 
 	flags, positional := SplitArguments(arguments, map[string]bool{
 		"-P": true, "--rtsp-port": true,
@@ -247,15 +253,15 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 
 	done, err := ParseFlagSet(flagSet, flags, rtspUsage)
 	if done {
-		return options, nil, "", "", true, err
+		return options, nil, "", "", false, true, err
 	}
 
 	if err != nil {
-		return options, nil, "", "", true, err
+		return options, nil, "", "", false, true, err
 	}
 
 	if options.Timeout <= 0 {
-		return options, nil, "", "", false, errors.New("--timeout 必须大于 0")
+		return options, nil, "", "", false, false, errors.New("--timeout 必须大于 0")
 	}
 
 	if err := applyRateLimitOptions(options, *rateSpec, *gentle, *lockoutLimit); err != nil {
@@ -264,7 +270,7 @@ func parseRtspOptions(arguments []string) (*model.ScanOptions, []string, string,
 
 	utilities.SetVerbose(*verbose)
 
-	return options, positional, url, output, false, nil
+	return options, positional, url, output, jsonOut, false, nil
 }
 
 // resolveWorkingAttempt 找到一条可用的 RTSP 组合：
@@ -366,6 +372,118 @@ func rtspProbeURL(ctx context.Context, url string, timeout time.Duration) error 
 	}
 
 	return errors.New("该 URL 不可播放")
+}
+
+// rtspInspect 通过纯 Go DESCRIBE 深度解析 SDP 轨道、编码与隐藏音频流（无需 ffmpeg）。
+func rtspInspect(ctx context.Context, options *model.ScanOptions, explicitURL string, timeout time.Duration, jsonOut bool) error {
+	targetURL := strings.TrimSpace(explicitURL)
+	if targetURL == "" {
+		attempt, err := resolveWorkingAttempt(ctx, options, timeout)
+		if err != nil {
+			return err
+		}
+
+		targetURL = attempt.URL
+	}
+
+	probeResult, sdpInfo := rtsp.Inspect(ctx, targetURL, timeout)
+
+	if jsonOut {
+		payload := struct {
+			URL        string       `json:"url"`
+			StatusCode int          `json:"status_code"`
+			AuthScheme string       `json:"auth_scheme,omitempty"`
+			Available  bool         `json:"available"`
+			Error      string       `json:"error,omitempty"`
+			SDP        rtsp.SDPInfo `json:"sdp"`
+		}{
+			URL:        rtsp.SanitizeURLForDisplay(targetURL),
+			StatusCode: probeResult.StatusCode,
+			AuthScheme: probeResult.AuthScheme,
+			Available:  probeResult.StreamAvailable,
+			Error:      probeResult.Error,
+			SDP:        sdpInfo,
+		}
+
+		encoded, err := json.MarshalIndent(payload, "", "  ")
+		if err != nil {
+			return err
+		}
+
+		utilities.Println(string(encoded))
+		if !probeResult.StreamAvailable {
+			return errors.New("无法读取有效的 RTSP SDP 描述")
+		}
+		return nil
+	}
+
+	utilities.Heading("RTSP SDP 深度解析", rtsp.SanitizeURLForDisplay(targetURL))
+
+	pairs := []utilities.KeyValue{
+		{Key: "状态码", Value: fmt.Sprintf("%d %s", probeResult.StatusCode, probeResult.Reason)},
+		{Key: "认证方案", Value: fallbackDash(probeResult.AuthScheme)},
+		{Key: "可播状态", Value: formatBool(probeResult.StreamAvailable)},
+		{Key: "视频轨道", Value: formatBool(sdpInfo.HasVideo)},
+		{Key: "音频轨道", Value: formatBool(sdpInfo.HasAudio)},
+	}
+	if sdpInfo.SessionName != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "会话名称", Value: sdpInfo.SessionName})
+	}
+	if sdpInfo.ContentBase != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "Content-Base", Value: sdpInfo.ContentBase})
+	}
+
+	utilities.Block(pairs, 2)
+
+	if !probeResult.StreamAvailable {
+		if probeResult.Error != "" {
+			return fmt.Errorf("SDP 解析失败: %s", probeResult.Error)
+		}
+		return errors.New("该 RTSP 地址不可播放，未获取到 SDP 轨道信息")
+	}
+
+	if len(sdpInfo.Tracks) > 0 {
+		rows := make([][]string, 0, len(sdpInfo.Tracks))
+		for _, track := range sdpInfo.Tracks {
+			rows = append(rows, []string{
+				sdpMediaLabel(track.Media),
+				rtsp.FormatSDPTrackSummary(track),
+				fallbackDash(track.Control),
+				fallbackDash(track.Direction),
+			})
+		}
+
+		utilities.Table("媒体轨道", []string{"类型", "编码与参数", "控制轨", "方向"}, rows)
+	} else {
+		utilities.Info("应答 200 但未解析到 m= 媒体轨道")
+	}
+
+	if sdpInfo.HasAudio {
+		utilities.Warn("隐私风险：%s", sdpInfo.AudioWarning)
+	}
+
+	return nil
+}
+
+func sdpMediaLabel(media string) string {
+	switch media {
+	case "video":
+		return "视频"
+	case "audio":
+		return "音频"
+	case "application":
+		return "元数据"
+	default:
+		return fallbackDash(media)
+	}
+}
+
+func fallbackDash(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "—"
+	}
+
+	return value
 }
 
 // formatBool 把布尔值渲染成「是/否」，避免英文 true/false

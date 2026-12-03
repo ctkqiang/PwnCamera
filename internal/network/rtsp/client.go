@@ -232,6 +232,10 @@ func readResponse(ctx context.Context, connection net.Conn, deadline time.Time) 
 	contentLength := 0
 	if raw, ok := response.Headers["content-length"]; ok {
 		if parsed, parseError := strconv.Atoi(raw); parseError == nil && parsed > 0 {
+			// 防止恶意或异常固件返回超大 Content-Length 拖垮内存（尤其在 Termux 手机端）。
+			if parsed > 256<<10 {
+				parsed = 256 << 10
+			}
 			contentLength = parsed
 		}
 	}

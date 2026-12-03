@@ -295,6 +295,22 @@ func buildTools() map[string]tool {
 	})
 
 	register(tool{
+		name:        "rtsp_inspect",
+		title:       "RTSP SDP 深度解析与音频检测",
+		description: "纯 Go 解析 RTSP DESCRIBE 返回的 SDP 媒体轨道（编码、分辨率、帧率、控制轨及隐藏麦克风音频轨），无需 ffmpeg。\n发起网络探测必须显式传 confirm=true（仅限已授权目标）。",
+		schema: objectSchema(map[string]any{
+			"target":   stringSchema("目标 IP 或主机名（提供 url 时可省略）。"),
+			"url":      stringSchema("完整 rtsp:// URL（优先使用）。"),
+			"port":     integerSchema("RTSP 端口。", 1, 65535),
+			"username": stringSchema("RTSP 用户名。"),
+			"password": stringSchema("RTSP 口令。"),
+			"json":     boolSchema("以结构化 JSON 输出 SDP 轨道信息。"),
+			"confirm":  boolSchema("必须显式传 true 才会向目标发起网络探测。"),
+		}),
+		handler: handleRtspInspect,
+	})
+
+	register(tool{
 		name:  "rtsp_bruteforce",
 		title: "RTSP 凭据爆破 / RTSP bruteforce",
 		description: bilingual(

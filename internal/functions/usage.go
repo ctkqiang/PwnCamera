@@ -131,6 +131,7 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
 动作
   banner <target>                    读取 Server 横幅并反推厂商
   probe --url <rtsp://...>         探测一条显式 URL（目标可省略）
+  inspect <target>                 纯 Go 解析 SDP 轨道/编码与隐藏音频流（免 ffmpeg）
   brute <target>                     只做凭据爆破，输出可用组合
   channels <target>                  枚举 DVR/NVR 可用通道
   record <target> --out <文件>       录像（auto = 自动命名）
@@ -147,7 +148,8 @@ const rtspUsage = `用法: pwncamera rtsp <action> <target> [选项]
   --threads <N>                    并发数（默认 1）
   --timeout <sec>                   流探测超时（默认 10）
   --multi-channel                  优先尝试通道路径
-  --url <rtsp://...>               probe 动作必填
+  --url <rtsp://...>               probe / inspect 动作可显式指定完整 URL
+  --json                           以 JSON 输出（inspect 动作）
   --out <文件>                     record / snapshot 输出路径
   --no-cache                       不复用也不写入缓存
 

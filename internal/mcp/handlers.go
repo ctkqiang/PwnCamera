@@ -283,6 +283,40 @@ func handleRtspProbe(arguments map[string]any) (string, error) {
 	return capture(func() error { return functions.Rtsp(argv) })
 }
 
+// handleRtspInspect 深度解析 RTSP SDP 轨道与隐藏音频流。
+func handleRtspInspect(arguments map[string]any) (string, error) {
+	if !boolArg(arguments, "confirm", false) {
+		return "", errors.New("rtsp_inspect 会向目标发起网络探测，必须显式传 confirm=true（仅限已授权目标）")
+	}
+
+	rawURL := stringArg(arguments, "url", "")
+	target := stringArg(arguments, "target", "")
+	if rawURL == "" && target == "" {
+		return "", errors.New("缺少 target 或 url 参数")
+	}
+
+	argv := []string{"inspect"}
+	if target != "" {
+		validated, err := functions.ValidateTarget(target)
+		if err != nil {
+			return "", err
+		}
+		argv = append(argv, validated)
+	}
+	if rawURL != "" {
+		argv = append(argv, "--url", rawURL)
+	}
+
+	argv = appendPort(argv, "-P", intArg(arguments, "port", 0, 1, 65535))
+	argv = appendCredential(argv, "-u", stringArg(arguments, "username", ""))
+	argv = appendCredential(argv, "-p", stringArg(arguments, "password", ""))
+	if boolArg(arguments, "json", false) {
+		argv = append(argv, "--json")
+	}
+
+	return capture(func() error { return functions.Rtsp(argv) })
+}
+
 // handleRtspBruteforce 执行 RTSP 凭据爆破。
 func handleRtspBruteforce(arguments map[string]any) (string, error) {
 	target, err := requireTarget(arguments)
