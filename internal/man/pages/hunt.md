@@ -11,6 +11,8 @@ IP 摄像头 App（IP Webcam / DroidCam）。与 `discover` 的分工：discover
 pwncamera hunt en0
 pwncamera hunt 192.168.1.0/24 --deep
 pwncamera hunt 10.0.0.0/16 --wide --inventory
+pwncamera hunt 192.168.1.23 --play
+pwncamera hunt en0 --grab --grab-dir ~/Pictures/pwncamera
 pwncamera hunt --target 192.168.1.0/24 --json
 pwncamera hunt --help
 ```
@@ -53,12 +55,36 @@ pwncamera hunt --help
 | 雄迈 / XMEye DVRIP | TCP 34567 的 0xFF 20 字节二进制头 + JSON 应答帧（提取设备类型与通道数） |
 | 大华 DHIP 私有协议 | TCP 37777 的 32 字节 `"DHIP"` 帧头 + JSON 认证挑战（提取 realm / 加密模式） |
 | mDNS / SSDP 广播 | `_rtsp._tcp`、`_axis-video._tcp`、`_miio._udp` 与 UPnP 安全摄像头发现 |
+| 手机摄像头应用 | IP Webcam（`/sensors.json` + 标题）、DroidCam（4747）、Iriun / EpocCam / Camo / CameraFi 面板特征 |
 | WebRTC 网关 | MediaMTX（`/v3/paths/list` + 8889）、go2rtc（`/api/streams`）、WHEP/WHIP 信令 |
 | HTTP 面板 | 标题 / Server 命中摄像头特征；普通路由器面板默认不报 |
 | 需认证面板 | 根路径返回 401/403 的网页面板（摄像头/NVR Web UI 常要求登录），单独标注、不丢弃 |
 
 设备清单还会用 MAC OUI 标注厂商：Xiaomi、Hikvision、Dahua、Axis、Reolink、Uniview
 等常见摄像头/智能家居厂商。OUI 只作为线索，是否摄像头仍以协议证据为准。
+
+## 手机摄像头：抓帧与实时预览
+
+手机上的 IP Webcam / Iriun / Camo 等应用会在局域网里开 HTTP 服务；hunt 会把它们
+单独汇总成「手机摄像头」表，给出主机、应用与流地址。
+
+```bash
+# 抓取发现的 MJPEG / 抓拍端点首帧（默认 ~/.pwncamera/snapshots）
+pwncamera hunt en0 --grab
+
+# 指定抓帧目录
+pwncamera hunt en0 --grab --grab-dir ~/Pictures/pwncamera
+
+# 用 ffplay 打开第一条手机摄像头 HTTP 媒体流
+pwncamera hunt 192.168.1.23 --play
+```
+
+- `--grab` 每次最多抓 32 个服务；MJPEG 取第一个 JPEG/PNG 分片，单帧上限 8 MiB，
+  抓到的路径写入文本输出的「快照」与 JSON 的 `snapshot` 字段。
+- `--play` 需要安装 ffmpeg 套件（`ffplay`），只打开 HTTP(S) 媒体地址，不能与
+  `--json` 同用。
+- 这两个动作都**不会远程打开手机摄像头**：它们只处理已经在网络上供流的应用；
+  手机关掉摄像头应用或处于锁屏/权限限制时，扫描看不到任何内容。
 
 ## 输出
 
@@ -93,6 +119,7 @@ hunt 在零命中时会打印近邻发现结果、开放端口和设备清单。
 | 0 台有开放端口 | 手机可能走移动数据：`pwncamera hunt wlan0`；或 Wi-Fi 开了 AP 隔离 / 访客网络 |
 | 邻居发现在线数远小于候选 | 目标跨路由 / 开了 AP 隔离；加 `--wide` 扫整个掩码网段，或指定真实 CIDR |
 | 家中小米摄像头扫不到 | 确认手机与摄像头在同一 Wi-Fi；hunt 会发 miIO UDP 54321 单播，米家设备应出现在清单里 |
+| 手机摄像头已列出但没有画面 | 用 `--grab` 确认首帧；部分应用需要先在 App 里点「开始」或允许局域网访问 |
 | 有开放端口但无指纹 | `--all-http -v` 看网页面板；`--deep` 扩大端口；对具体 IP 跑 `pwncamera scan <IP>` |
 | 摄像头需要登录 | 会以「HTTP 面板（需认证）」列出，登录后再确认功能 |
 | 摄像头在别的网段 | `pwncamera hunt <CIDR> --wide` |

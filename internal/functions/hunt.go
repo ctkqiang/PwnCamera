@@ -121,6 +121,11 @@ type huntOptions struct {
 	Wide     bool
 	// Inventory 把发现的全部在线主机（不只摄像头）列成清单。
 	Inventory bool
+	// Grab 对发现的 HTTP(S) MJPEG / 抓拍端点抓取首帧；GrabDir 是落盘目录。
+	Grab    bool
+	GrabDir string
+	// Play 用 ffplay 打开第一条 HTTP 媒体流做实时预览。
+	Play bool
 	// AllHTTP 把普通 HTTP 面板也列出来，而不只报「像摄像头」的服务。
 	AllHTTP bool
 	Deep    bool
@@ -142,6 +147,7 @@ type huntService struct {
 	Kinds    []string `json:"kinds,omitempty"`
 	App      string   `json:"app,omitempty"`
 	Vendor   string   `json:"vendor,omitempty"`
+	Snapshot string   `json:"snapshot,omitempty"`
 	Title    string   `json:"title,omitempty"`
 	Server   string   `json:"server,omitempty"`
 	Auth     string   `json:"auth,omitempty"`
@@ -211,6 +217,9 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	noNeighbor := flagSet.Bool("no-neighbor", false, "跳过 ARP / 邻居表存活发现（直接扫描全部候选主机）")
 	wide := flagSet.Bool("wide", false, "按网卡真实掩码扫描整个网段（上限 /16），而不是只扫 /24")
 	inventory := flagSet.Bool("inventory", false, "列出发现的全部在线主机（MAC / 厂商 / 端口 / 服务）")
+	grab := flagSet.Bool("grab", false, "对发现的 MJPEG / 抓拍端点抓取首帧（JPEG/PNG）")
+	grabDir := flagSet.String("grab-dir", "", "抓帧保存目录（默认 ~/.pwncamera/snapshots）")
+	play := flagSet.Bool("play", false, "对发现的第一条 HTTP 媒体流调用 ffplay 实时预览")
 	allHTTP := flagSet.Bool("all-http", false, "普通 HTTP 面板也列出来")
 	jsonOutput := flagSet.Bool("json", false, "以 JSON 输出（适合脚本）")
 
@@ -219,6 +228,7 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 
 	flags, positional := SplitArguments(arguments, map[string]bool{
 		"--target": true, "--ports": true, "--timeout": true, "--threads": true,
+		"--grab-dir": true,
 	})
 
 	done, err := ParseFlagSet(flagSet, flags, huntUsage)
@@ -256,6 +266,9 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	options.Neighbor = !*noNeighbor
 	options.Wide = *wide
 	options.Inventory = *inventory
+	options.Grab = *grab
+	options.GrabDir = strings.TrimSpace(*grabDir)
+	options.Play = *play
 
 	// 兼容旧开关：显式 --mdns / --ssdp 只可能把已默认开启的能力重新打开。
 	if *useMDNS {
@@ -280,6 +293,14 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	options.Timeout = time.Duration(*timeoutSeconds) * time.Second
 
 	utilities.SetVerbose(*verbose)
+
+	if options.Play && options.JSON {
+		return options, false, errors.New("--play 不能与 --json 同用（播放器会占用终端）")
+	}
+
+	if options.GrabDir != "" && !options.Grab {
+		return options, false, errors.New("--grab-dir 需要与 --grab 一起使用")
+	}
 
 	if options.Threads < 1 || options.Threads > huntMaxThreads {
 		return options, false, fmt.Errorf("--threads 必须在 1 到 %d 之间", huntMaxThreads)
@@ -494,11 +515,17 @@ func runHunt(ctx context.Context, options huntOptions) error {
 	services := probeHuntServices(ctx, openPorts, options)
 	services = mergeHuntServices(services, extra)
 
+	services = grabHuntMedia(ctx, services, options)
+
 	// 清单只收有证据的主机（邻居表完整条目 / 开放端口 / 协议指纹），
 	// 不把「只是被扫过、没回应」的候选地址塞进 JSON。
 	inventory := buildHuntInventory(huntNeighborHostsFromEntries(neighbors), neighbors, openPorts, services)
 
-	return reportHuntServices(huntReportData{
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	reportError := reportHuntServices(huntReportData{
 		Services:       services,
 		Inventory:      inventory,
 		CandidateHosts: candidateCount,
@@ -508,6 +535,15 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		Label:          scope.Label,
 		Neighbor:       neighborLabel,
 	}, options)
+	if reportError != nil {
+		return reportError
+	}
+
+	if options.Play {
+		return playHuntMedia(ctx, services)
+	}
+
+	return nil
 }
 
 // resolveHuntInterfaces 解析网卡参数。

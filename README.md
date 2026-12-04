@@ -22,7 +22,8 @@
 - **不止 ONVIF / RTSP**：`pwncamera hunt` 按网卡真实掩码展开候选主机，先确认哪些主机在线，
   再叠加 WS-Discovery / mDNS / SSDP / 小米 miIO 与 TCP 指纹，覆盖 ONVIF、RTSP、HTTP(S) 面板、
   MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）、手机端 IP 摄像头 App（IP Webcam / DroidCam）
-  与只连云端的米家摄像头；每条结果都带判定证据，`--inventory` 还能列出全部在线设备。
+  与只连云端的米家摄像头；每条结果都带判定证据，`--inventory` 还能列出全部在线设备，
+  手机摄像头可用 `--grab` 存首帧、`--play` 直接预览。
 - **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
   提供 19 个工具（带 ToolAnnotations 与 structuredContent）、只读 Resources 与预设 Prompts，直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
@@ -357,7 +358,12 @@ pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
 - WebRTC 只覆盖 HTTP 信令面（WHEP / WHIP、MediaMTX `9997` API + `8889` WHEP、
   go2rtc `1984`）；纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。
 - 手机端 App 是启发式识别：IP Webcam 用 `/sensors.json` + 标题确认，
-  DroidCam 用 TCP `4747` 默认端口确认；改了端口的 App 可能只能靠面板特征发现。
+  DroidCam 用 TCP `4747` 默认端口确认；另可识别 Iriun / EpocCam / Camo / CameraFi
+  等常见手机摄像头应用的面板特征。改了端口的 App 可能只能靠面板特征发现。
+- 手机摄像头会单独汇总出「主机 / 应用 / 实时流地址」；`--grab` 对发现的 MJPEG
+  或抓拍端点抓取首帧到 `~/.pwncamera/snapshots`（`--grab-dir` 可改目录），
+  `--play` 用 ffplay 打开第一条 HTTP 媒体流做实时预览。两者都只针对已在网络上
+  供流的应用，不会远程打开手机摄像头。
 - 网段选择：自动挑默认路由所在的**物理网卡**（`en0` / `wlan0` / `eth0`），
   不会误选 hotspot 网桥 `bridge0` 或 `docker0`；Termux / 双卡手机优先 Wi-Fi，
   不扫移动数据（`rmnet`/`ccmni`）。
@@ -457,7 +463,8 @@ Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识�
 `confirm=true`）、hunt 参数解析与网段展开、邻居表四种格式解析、小米 miIO 握手与
 单播发现（本地 UDP 假设备）、物理网卡选择（避开 bridge0/docker0）、HTTP(S) 指纹判定
 （httptest 假设备）。
-`tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行与 MCP 会话的端到端行为。
+`tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行与 MCP 会话的端到端行为；
+手机摄像头抓帧另有 MJPEG/JPEG/PNG 抓取端点测试（httptest 假设备）。
 
 CI：GitHub Actions（`.github/workflows/`）与 GitLab CI（`.gitlab-ci.yml`）跑同一套
 gofmt / vet / `go test -race` / 交叉编译 / 文档站构建；GitLab 侧额外把文档站产物

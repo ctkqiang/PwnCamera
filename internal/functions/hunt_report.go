@@ -70,6 +70,10 @@ func printHuntService(service huntService) {
 		pairs = append(pairs, utilities.KeyValue{Key: "WebRTC", Value: strings.Join(service.WebRTC, " · ")})
 	}
 
+	if service.Snapshot != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "快照", Value: service.Snapshot})
+	}
+
 	if len(service.Evidence) > 0 {
 		pairs = append(pairs, utilities.KeyValue{Key: "证据", Value: strings.Join(service.Evidence, "；")})
 	}
@@ -261,6 +265,7 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 
 	utilities.Block(pairs, 2)
 
+	printHuntPhoneServices(data.Services)
 	printHuntVendorCandidates(data.Inventory)
 
 	if options.Inventory {

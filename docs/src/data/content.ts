@@ -237,7 +237,7 @@ export const quickStart = [
   {
     title: '一次扫完网段里的摄像头',
     code: `pwncamera hunt en0`,
-    desc: '按真实掩码展开网段，先用 ARP/邻居表确认哪些主机在线，再叠加 WS-Discovery、mDNS、SSDP、小米 miIO 与 TCP 协议指纹。每条命中带证据；--inventory 还能列出全部在线设备。',
+    desc: '按真实掩码展开网段，先用 ARP/邻居表确认哪些主机在线，再叠加 WS-Discovery、mDNS、SSDP、小米 miIO 与 TCP 协议指纹；手机摄像头可 --grab 存首帧、--play 实时预览。',
   },
   {
     title: '只关心 ONVIF 设备',
@@ -276,6 +276,8 @@ export const commandGroups: CommandGroup[] = [
       { command: '--threads <N> / --timeout <sec>', desc: '并发与单次探测超时' },
       { command: '--wide', desc: '按网卡真实掩码扫描整个网段（上限 /16）' },
       { command: '--inventory', desc: '列出全部在线主机（MAC / 厂商 / 端口 / 服务）' },
+      { command: '--grab / --grab-dir <目录>', desc: '抓取发现到的 MJPEG / 抓拍端点首帧' },
+      { command: '--play', desc: '用 ffplay 打开第一条 HTTP 媒体流实时预览' },
       { command: '--no-broadcast / --no-miio / --no-neighbor', desc: '关闭广播发现 / miIO / 邻居表存活发现' },
       { command: '--json', desc: '结构化输出（适合脚本）' },
     ],
@@ -565,7 +567,7 @@ export const faqs: FaqItem[] = [
   {
     question: 'hunt 在 Termux / 手机 Wi-Fi 上结果全是 0？',
     answer:
-      '先看输出里的「邻居发现」与「开放端口」：候选很多但在线数为 0，通常是 AP 隔离 / 访客网络或目标跨路由；手机走移动数据（rmnet / ccmni）时用 pwncamera hunt wlan0。摄像头在更大网段时加 --wide 或显式 --target <CIDR>（上限 /16）；家中小米/米家摄像头只连云端、不开放 TCP 端口，hunt 会发 miIO UDP 54321 单播并在清单里标注。有开放端口但没命中指纹时：pwncamera hunt <IP> --all-http -v 看网页面板与证据，--deep 扩大端口，或对具体 IP 跑 pwncamera scan。摄像头 / NVR 的 Web UI 要求登录时会以「HTTP 面板（需认证）」列出，不会丢弃。',
+      '先看输出里的「邻居发现」与「开放端口」：候选很多但在线数为 0，通常是 AP 隔离 / 访客网络或目标跨路由；手机走移动数据（rmnet / ccmni）时用 pwncamera hunt wlan0。摄像头在更大网段时加 --wide 或显式 --target <CIDR>（上限 /16）；家中小米/米家摄像头只连云端、不开放 TCP 端口，hunt 会发 miIO UDP 54321 单播并在清单里标注。手机上的 IP Webcam、Iriun、Camo 等应用会单独汇总；用 --grab 抓首帧确认画面、--play 调 ffplay 预览（都需要应用已经在供流，不能远程打开手机摄像头）。有开放端口但没命中指纹时：pwncamera hunt <IP> --all-http -v 看网页面板与证据，--deep 扩大端口，或对具体 IP 跑 pwncamera scan。摄像头 / NVR 的 Web UI 要求登录时会以「HTTP 面板（需认证）」列出，不会丢弃。',
   },
   {
     question: 'rtsp_inspect 为什么拒绝探测公网目标？',
