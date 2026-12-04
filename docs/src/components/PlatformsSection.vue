@@ -12,7 +12,7 @@ import { platforms, securityNotes } from '../data/content'
         desc="只使用标准库，不依赖 cgo，九个目标都能静态构建；同一份代码在 Termux 上也能直接 go install。"
       />
 
-      <div class="table-scroll">
+      <div class="table-scroll table-wide">
         <table>
           <thead>
             <tr>

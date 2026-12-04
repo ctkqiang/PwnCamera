@@ -28,6 +28,8 @@ func TestCameraOUILoadAndLookup(t *testing.T) {
 		{"3C:EF:8C:01:02:03", "Dahua"},
 		{"24:0A:C4:55:66:77", "Espressif"},
 		{"EC:71:DB:99:88:77", "Reolink"},
+		{"34:CE:00:11:22:33", "Xiaomi"},
+		{"78:11:DC:AA:BB:CC", "Xiaomi"},
 	}
 
 	for _, tc := range formats {

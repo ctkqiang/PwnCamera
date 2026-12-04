@@ -562,49 +562,76 @@ func Network24(ip string) string {
 
 // GetLANInterface 返回最适合扫描局域网的网卡。
 //
-// 优先私有 IPv4 的 Wi-Fi / 以太网，跳过蜂窝接口；都找不到时退回
-// 默认路由出口。Termux 双卡（Wi-Fi + 移动数据）场景靠这个方法避免
-// 把「手机所在蜂窝网段」当成摄像头网段。
+// 现场优先级：默认路由所在物理网卡 > 任意物理网卡（en0 / wlan0 / eth0）>
+// 默认路由网卡 > 其它私有 IPv4 网卡。这样即使 macOS 上存在 Internet
+// Sharing 的 bridge0、Linux 上有 docker0，也不会把虚拟机 / 热点网桥
+// 当成摄像头所在局域网——旧实现按网卡名排序，bridge0 会排在 en0 前面，
+// 默认 hunt 直接扫错网段。
 func GetLANInterface() InterfaceSelection {
 	selections, err := ListDiscoveryInterfaces()
-	if err == nil {
-		var fallback InterfaceSelection
-		var ipv6Only InterfaceSelection
+	if err != nil {
+		return GetDefaultInterface()
+	}
 
-		for _, selection := range selections {
-			if IsCellularInterfaceName(selection.Name) {
-				continue
-			}
+	return selectLANInterface(selections, defaultLocalIPv4())
+}
 
-			// 纯 v6 网卡单独记一份兜底：没有 v4 的机器上，
-			// 扫描至少还能拿到 v6 侧网段，而不是直接报「无法确定网卡」。
-			if selection.IPv4 == "" {
-				if ipv6Only.Name == "" && selection.IPv6 != "" {
-					ipv6Only = selection
-				}
-				continue
-			}
+// selectLANInterface 是 GetLANInterface 的纯函数内核，便于单元测试。
+func selectLANInterface(selections []InterfaceSelection, defaultIP string) InterfaceSelection {
+	var (
+		defaultMatch InterfaceSelection
+		anyPhysical  InterfaceSelection
+		anyPrivate   InterfaceSelection
+		ipv6Only     InterfaceSelection
+	)
 
-			if !IsPrivateIPv4(selection.IPv4) {
-				continue
-			}
-
-			if IsLANInterfaceName(selection.Name) {
-				return selection
-			}
-
-			if fallback.IPv4 == "" {
-				fallback = selection
-			}
+	for _, selection := range selections {
+		if IsCellularInterfaceName(selection.Name) {
+			continue
 		}
 
-		if fallback.IPv4 != "" {
-			return fallback
+		if selection.IPv4 == "" {
+			if ipv6Only.Name == "" && selection.IPv6 != "" {
+				ipv6Only = selection
+			}
+
+			continue
 		}
 
-		if ipv6Only.Name != "" {
-			return ipv6Only
+		if selection.IPv4 == defaultIP {
+			defaultMatch = selection
 		}
+
+		if IsPrivateIPv4(selection.IPv4) && anyPrivate.IPv4 == "" {
+			anyPrivate = selection
+		}
+
+		// 物理网卡不要求 RFC1918：商场客人 Wi-Fi 常用 100.64/10（CGNAT），
+		// 一些园区网也直接分配公网段；它们仍然是摄像头所在局域网。
+		if isPhysicalLANInterfaceName(selection.Name) && anyPhysical.IPv4 == "" {
+			anyPhysical = selection
+		}
+	}
+
+	// 默认路由 + 物理网卡是最强信号：这通常就是 Wi-Fi / 有线口。
+	if defaultMatch.IPv4 != "" && isPhysicalLANInterfaceName(defaultMatch.Name) {
+		return defaultMatch
+	}
+
+	if anyPhysical.IPv4 != "" {
+		return anyPhysical
+	}
+
+	if defaultMatch.IPv4 != "" {
+		return defaultMatch
+	}
+
+	if anyPrivate.IPv4 != "" {
+		return anyPrivate
+	}
+
+	if ipv6Only.Name != "" {
+		return ipv6Only
 	}
 
 	if selection := GetDefaultInterface(); selection.IPv4 != "" {
@@ -612,6 +639,21 @@ func GetLANInterface() InterfaceSelection {
 	}
 
 	return InterfaceSelection{}
+}
+
+// isPhysicalLANInterfaceName 判断网卡名是否像真实 Wi-Fi / 以太网口。
+// bridge / ap / veth / docker / tun 等虚拟接口不在此列。
+func isPhysicalLANInterfaceName(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+
+	for _, prefix := range []string{"en", "wlan", "wlp", "wl", "eth"} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+
+	// macOS 的 en0 已被 "en" 覆盖；排除容易误判的 "en" 例外没有必要。
+	return false
 }
 
 // FormatInterfaceAddress 返回 ip/prefix 形式的地址，掩码未知时只给 IP。
@@ -652,4 +694,168 @@ func PortTimeout(seconds int) time.Duration {
 	}
 
 	return time.Duration(seconds) * time.Second
+}
+
+// IPv4SubnetHosts 按真实掩码展开 IPv4 网段，不偷偷收紧到 /24。
+//
+// 这是 hunt 能扫到商场 /22、/20 这类大网段的基础：旧实现把一切大于
+// /24 的网段强行收紧到 /24，用户传 10.0.0.0/16 也只会扫 10.0.0.1-254，
+// 于是 500 台分布在 10.0.x.x 的摄像头一台都出现不了。
+//
+// 返回的地址已排除网络号与广播地址；maxHosts 是安全上限，超过时报错，
+// 由调用方提示用户给更小的 CIDR（而不是悄悄截断）。
+func IPv4SubnetHosts(cidr string, maxHosts int) ([]string, string, error) {
+	trimmed := strings.TrimSpace(cidr)
+	if strings.Contains(trimmed, "%") {
+		return nil, "", fmt.Errorf("IPv4 网段不支持 %%zone 后缀: %s", trimmed)
+	}
+
+	_, network, err := net.ParseCIDR(trimmed)
+	if err != nil {
+		return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 CIDR", cidr)
+	}
+
+	if network.IP.To4() == nil {
+		return nil, "", fmt.Errorf("%q 不是 IPv4 网段", cidr)
+	}
+
+	ones, bits := network.Mask.Size()
+	if bits != 32 {
+		return nil, "", fmt.Errorf("%q 不是 IPv4 网段", cidr)
+	}
+
+	// 用 uint64 算地址数：/1 这类网段在 32 位平台上用 int 会溢出，
+	// 溢出成负数后绕过上限检查。
+	if maxHosts <= 0 {
+		maxHosts = 65534
+	}
+
+	limit := uint64(1) << uint(32-ones)
+	usable := limit
+	if usable > 2 {
+		usable -= 2
+	}
+
+	if usable > uint64(maxHosts) {
+		return nil, "", fmt.Errorf("网段 %q 太大（%d 台可用主机），一次最多 %d 台；请给更小的 CIDR",
+			trimmed, usable, maxHosts)
+	}
+
+	hostCount := int(limit)
+
+	base := network.IP.To4()
+	start := uint32(base[0])<<24 | uint32(base[1])<<16 | uint32(base[2])<<8 | uint32(base[3])
+	label := fmt.Sprintf("%s/%d", network.IP.String(), ones)
+
+	// /32 是单主机；/31 按 RFC 3021 两个地址都可用。
+	if hostCount <= 2 {
+		hosts := make([]string, 0, hostCount)
+		for offset := 0; offset < hostCount; offset++ {
+			hosts = append(hosts, ipv4FromUint32(start+uint32(offset)))
+		}
+
+		return hosts, label, nil
+	}
+
+	hosts := make([]string, 0, hostCount-2)
+	for offset := uint32(1); offset < uint32(hostCount-1); offset++ {
+		hosts = append(hosts, ipv4FromUint32(start+offset))
+	}
+
+	return hosts, label, nil
+}
+
+// ipv4FromUint32 把网络序整数转成点分十进制字符串。
+func ipv4FromUint32(value uint32) string {
+	return fmt.Sprintf("%d.%d.%d.%d",
+		byte(value>>24), byte(value>>16), byte(value>>8), byte(value))
+}
+
+// SubnetBroadcast 返回 IPv4 地址所在子网的定向广播地址；
+// 前缀无效时退化为 /24，与 Network24 的兜底一致。
+func SubnetBroadcast(ip string, prefixLen int) string {
+	parsed := net.ParseIP(strings.TrimSpace(ip)).To4()
+	if parsed == nil {
+		return ""
+	}
+
+	if prefixLen <= 0 || prefixLen > 32 {
+		prefixLen = 24
+	}
+
+	mask := net.CIDRMask(prefixLen, 32)
+	network := parsed.Mask(mask)
+	if network == nil {
+		return ""
+	}
+
+	broadcast := make(net.IP, net.IPv4len)
+	for index := 0; index < net.IPv4len; index++ {
+		broadcast[index] = network[index] | ^mask[index]
+	}
+
+	return broadcast.String()
+}
+
+// SubnetContains 判断 IP 是否落在 CIDR 内；非法输入返回 false。
+func SubnetContains(cidr string, ip string) bool {
+	_, network, err := net.ParseCIDR(strings.TrimSpace(cidr))
+	if err != nil {
+		return false
+	}
+
+	parsed := net.ParseIP(NormalizeHost(ip))
+	if parsed == nil {
+		return false
+	}
+
+	return network.Contains(parsed)
+}
+
+// SubnetWithinInterface 判断目标 IPv4 网段是否完全位于网卡的直连子网内。
+//
+// 只有直连（同一广播域）的网段才适合用 ARP / 邻居表做存活发现：
+// 跨路由的目标不会被 ARP，强行按邻居表裁剪主机只会得到空列表。
+func SubnetWithinInterface(cidr string, selection InterfaceSelection) bool {
+	_, target, err := net.ParseCIDR(strings.TrimSpace(cidr))
+	if err != nil || target.IP.To4() == nil {
+		return false
+	}
+
+	if selection.IPv4 == "" {
+		return false
+	}
+
+	prefixLen := selection.PrefixLen
+	if prefixLen <= 0 || prefixLen > 32 {
+		prefixLen = 24
+	}
+
+	local := &net.IPNet{
+		IP:   net.ParseIP(selection.IPv4).To4().Mask(net.CIDRMask(prefixLen, 32)),
+		Mask: net.CIDRMask(prefixLen, 32),
+	}
+	if local.IP == nil {
+		return false
+	}
+
+	ones, bits := target.Mask.Size()
+	if bits != 32 {
+		return false
+	}
+
+	// 目标前缀必须不宽于直连前缀（目标不能跨出本广播域），
+	// 且目标首尾地址都要在直连网段内。
+	targetOnes := ones
+	if targetOnes < prefixLen {
+		return false
+	}
+
+	first := target.IP.To4()
+	last := make(net.IP, net.IPv4len)
+	for index := 0; index < net.IPv4len; index++ {
+		last[index] = first[index] | ^target.Mask[index]
+	}
+
+	return local.Contains(first) && local.Contains(last)
 }

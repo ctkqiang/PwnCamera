@@ -36,7 +36,7 @@ import { mcpProtocolExample, mcpSteps, mcpTools } from '../data/content'
           </p>
         </header>
 
-        <div class="table-scroll">
+        <div class="table-scroll table-wide">
           <table>
             <thead>
               <tr>
@@ -91,6 +91,8 @@ import { mcpProtocolExample, mcpSteps, mcpTools } from '../data/content'
 
 .step {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 12px;
   align-content: start;
   padding: clamp(16px, 2.4vw, 22px);

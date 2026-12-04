@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.12.0] — 全网段发现：邻居表 · 小米 miIO · 多协议默认开启
+
+### 修复
+
+- **商场 / 大网段只扫一个 /24**：`hunt` 过去把所有大于 `/24` 的网段强行收紧，
+  显式传入 `10.0.0.0/16` 也只扫 `10.0.0.1-254`。现在按真实掩码展开（上限 `/16`），
+  `/8` 等超大网段明确报错而不是静默截断；网卡掩码为 `/22` 时默认就按 `/22` 扫，
+  更大的网段用 `--wide` 显式开启。
+- **默认网卡选错**：macOS 上 `bridge0`（Internet Sharing / 热点）按名称排序会排在
+  `en0` 前面，默认 `hunt` 直接扫错网段。现在优先默认路由所在的物理网卡
+  （`en0` / `wlan0` / `eth0`），跳过 `bridge0`、`docker0`、`veth`、蜂窝网卡。
+- **只连云端的米家摄像头永远扫不到**：新增小米 miIO 发现（UDP `54321`）——
+  同时发广播与**逐台单播**，AP 过滤广播时仍能靠单播找到摄像头/网关；
+  握手只发 32 字节 hello，不携带 token、不解密、不读取设备状态。
+- **组播发现默认关闭导致漏设备**：WS-Discovery / mDNS / SSDP 现在默认与 TCP
+  指纹一起跑，四个协议并行，默认窗口约 3 秒；可用 `--no-broadcast` /
+  `--no-mdns` / `--no-ssdp` / `--no-onvif-discovery` / `--no-miio` 单独关闭，
+  旧的 `--mdns` / `--ssdp` 仍被接受。
+
+### 新增
+
+- **ARP / 邻居表存活发现**：向候选 IP 发最小 UDP 报文触发 ARP，再读系统邻居表
+  （macOS `arp -an`、Linux `ip neigh` 与 `/proc/net/arp`、Windows `arp -a`）。
+  只扫描真实在线主机，`/16` 大网段不必逐台空扫；邻居表不可读时自动退回完整扫描，
+  候选超过 4096 台时要求更小 CIDR 或显式 `--no-neighbor`。
+- **`hunt --inventory`**：输出全部在线设备清单（IP / MAC 厂商 / 开放端口 / 服务）；
+  JSON 增加 `candidate_hosts` / `neighbor_discovery` / `hosts[]` 字段，
+  `hosts[]` 含 `mac` / `vendor` / `ports` / `services`。
+- **小米/米家 OUI**：离线 OUI 表补充 17 条 Xiaomi 前缀，设备清单可标注
+  `Xiaomi（小米 / 米家）`；只有 MAC 厂商命中、没有协议指纹的设备会以
+  「MAC 厂商候选（未验证）」单独列出，miIO 握手被过滤时仍有可见性。
+- **端口级并发扫描**：`--threads` 仍控制主机并发，端口扫描按 4 倍放大并封顶 512，
+  大网段里单台主机 21 个端口超时不再串行放大。
+- **MCP `hunt_lan`**：新增 `wide` / `inventory` / `no_neighbor` 参数；未授权
+  `allow_untrusted_discovery_text` 时默认追加 `--no-broadcast`，设备广播文本
+  仍受「不可信数据」边界保护。
+
+### 测试
+
+- 邻居表四种格式解析（macOS 单数字八位组也补零）、incomplete/FAILED 不判存活；
+- miIO hello 构造/解析、单播发现（本地 UDP 假设备）、广播地址归一化；
+- 显式 `/16` 完整展开与 `/8` 拒绝、`/22` 默认范围、`--wide`；
+- 物理网卡选择（避开 bridge0 / docker0 / 蜂窝）、`--no-broadcast` 等新开关；
+- 设备清单合并（OUI 厂商 + 端口 + 服务）、WS-Discovery 与 miIO 结果转换。
+
 ## [0.11.0] — IPv6 支持与离线凭据破解
 
 ### 新增
