@@ -22,6 +22,7 @@ const (
 	CACHE_DIR_NAME      = "cache"
 	RECORD_DIR_NAME     = "recordings"
 	SNAP_DIR_NAME       = "snapshots"
+	REPORT_DIR_NAME     = "reports"
 	SCOPE_FILE_NAME     = "scope.yaml"
 	AUDIT_LOG_FILE_NAME = "audit.jsonl"
 

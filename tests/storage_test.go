@@ -363,7 +363,7 @@ func TestRuntimePathsAreScoped(t *testing.T) {
 		t.Errorf("Root = %q，期望 %q", runtime.Root, root)
 	}
 
-	for _, path := range []string{runtime.Cache, runtime.Recordings, runtime.Snapshots} {
+	for _, path := range []string{runtime.Cache, runtime.Recordings, runtime.Snapshots, runtime.Reports} {
 		if filepath.Dir(path) != root {
 			t.Errorf("子目录 %q 不在 Root 下", path)
 		}
