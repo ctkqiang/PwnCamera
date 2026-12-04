@@ -19,9 +19,10 @@
 
 - **一个二进制**：Windows / macOS / Linux / FreeBSD / Termux 都可直接运行，无需 Python、无需 root。
 - **零运行时依赖**：ONVIF SOAP、WS-Discovery、RTSP Digest 全部用 Go 标准库实现；466 条厂商知识库编进二进制。
-- **不止 ONVIF / RTSP**：`pwncamera hunt` 一次扫完网段里的 ONVIF、RTSP、HTTP(S) 面板、
-  MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）与手机端 IP 摄像头 App（IP Webcam / DroidCam），
-  每条结果都带判定证据。
+- **不止 ONVIF / RTSP**：`pwncamera hunt` 按网卡真实掩码展开候选主机，先确认哪些主机在线，
+  再叠加 WS-Discovery / mDNS / SSDP / 小米 miIO 与 TCP 指纹，覆盖 ONVIF、RTSP、HTTP(S) 面板、
+  MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）、手机端 IP 摄像头 App（IP Webcam / DroidCam）
+  与只连云端的米家摄像头；每条结果都带判定证据，`--inventory` 还能列出全部在线设备。
 - **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
   18 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
@@ -172,8 +173,9 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 ### 侦察
 
-> 发现不到设备？先跑 `pwncamera hunt en0`：TCP 扫描 + 多协议指纹，不依赖组播，
-> 一次覆盖 ONVIF、RTSP、HTTP(S)、MJPEG 与 WebRTC 网关。只关心 ONVIF 时用
+> 发现不到设备？先跑 `pwncamera hunt en0`：按真实掩码展开网段，先做 ARP/邻居表存活发现，
+> 再叠加 WS-Discovery / mDNS / SSDP / miIO 与 TCP 指纹，不依赖单一协议，
+> 一次覆盖 ONVIF、RTSP、HTTP(S)、MJPEG、WebRTC 网关与米家设备。只关心 ONVIF 时用
 > `pwncamera discover en0 --sweep`。组播常被 VPN、防火墙、macOS 本地网络权限或
 > Termux 限制；`--sweep` 用 TCP 探活 + SOAP 确认，不依赖组播。discover 默认
 > 15 秒结束，交互终端上是原地转圈的 spinner + 进度条，管道里降级为每 5 秒
@@ -338,9 +340,17 @@ pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
 
 ### 局域网狩猎（hunt）
 
-- 先做 TCP 探活（默认 21 个端口：HTTP/HTTPS、RTSP、WebRTC 网关、手机 App 以及雄迈 `34567` / 大华 `37777` 私有端口），
-  再对开放端口做协议确认：ONVIF 发 SOAP、RTSP 发 OPTIONS、雄迈/大华发只读二进制协议探针、HTTP(S) 拉面板与已知端点。
-- 支持通过 `--mdns` / `--ssdp`（或 `discover --all-protocols`）补充 mDNS（`_rtsp._tcp` / `_axis-video._tcp`）与 UPnP SSDP 发现，覆盖默认关闭 ONVIF 的现代摄像头与网关。
+- **先确认网段里有哪些主机**：按网卡真实掩码展开候选地址（`--wide` 上限 `/16`），
+  向候选 IP 发一个最小 UDP 报文触发 ARP，再读系统邻居表（macOS `arp -an`、
+  Linux `ip neigh`/`/proc/net/arp`、Windows `arp -a`）。在线主机才进入端口扫描，
+  商场 `/16` 也不会逐台空扫；邻居表不可用时自动退回完整扫描（超过 4096 台会要求更小 CIDR）。
+- **默认开启协议发现**：WS-Discovery（ONVIF）、mDNS（`_rtsp._tcp` / `_axis-video._tcp` /
+  `_miio._udp`）、SSDP/UPnP 与小米 miIO（UDP `54321`，广播 + 逐台单播）并行跑；
+  传统只开 TCP 端口的扫描会漏掉只连云端、不开放端口的设备（典型：米家摄像头）。
+  可用 `--no-broadcast` / `--no-miio` / `--no-neighbor` 单独关闭。
+- **再做 TCP 探活与指纹**（默认 21 个端口：HTTP/HTTPS、RTSP、WebRTC 网关、手机 App
+  以及雄迈 `34567` / 大华 `37777` 私有端口），对开放端口做协议确认：ONVIF 发 SOAP、
+  RTSP 发 OPTIONS、雄迈/大华发只读二进制协议探针、HTTP(S) 拉面板与已知端点。
 - HTTP 只能靠指纹：面板标题 / `Server` 头、`/video` 等 MJPEG 端点、`/shot.jpg` 抓拍、
   `/sensors.json`（IP Webcam）遥测、`/whep` 与 MediaMTX / go2rtc 的 API。每条命中都带证据；
   普通路由器面板默认不报（`--all-http` 才列出）。
@@ -348,9 +358,16 @@ pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
   go2rtc `1984`）；纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。
 - 手机端 App 是启发式识别：IP Webcam 用 `/sensors.json` + 标题确认，
   DroidCam 用 TCP `4747` 默认端口确认；改了端口的 App 可能只能靠面板特征发现。
-- 默认只扫所选网卡所在 `/24`：Termux / 双卡手机优先 Wi-Fi（`wlan*`），不会误扫移动数据
-  （`rmnet`/`ccmni`）；接口掩码缺失时按 `/24` 兜底。IPv6 侧不收紧前缀（没有「同 /24」
-  的现场经验），接口常见的 `/64` 无法枚举时跳过并提示用 `--target` 给紧凑 CIDR。
+- 网段选择：自动挑默认路由所在的**物理网卡**（`en0` / `wlan0` / `eth0`），
+  不会误选 hotspot 网桥 `bridge0` 或 `docker0`；Termux / 双卡手机优先 Wi-Fi，
+  不扫移动数据（`rmnet`/`ccmni`）。
+- 默认 `/22` 以内按真实掩码扫；更大的网段（例如商场 `/16`）需加 `--wide`，
+  显式 `--target 10.0.0.0/16` 则总是按原样展开（上限 `/16`，`/8` 会明确报错）。
+  IPv6 侧保留 `/118` 上限，接口常见的 `/64` 跳过并提示用 `--target` 给紧凑 CIDR。
+- `--inventory` 输出在线设备清单（IP / MAC 厂商 / 开放端口 / 服务）；
+  只有 MAC 厂商命中、没有协议指纹的设备会以「MAC 厂商候选（未验证）」单独列出，
+  米家摄像头握手被过滤时也不会完全隐身。JSON 新增
+  `candidate_hosts` / `neighbor_discovery` / `hosts[]` 字段。
 - 摄像头 / NVR 的 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出而不是丢弃；
   0 命中时打印开放端口与排查方向（AP 隔离 / VPN / 蜂窝出口 / 跨网段）。
 
@@ -437,7 +454,9 @@ make lint        # vet + test
 测试覆盖：目标/端口校验、字典文件解析、连接串归一化、RTSP URL 与
 Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识库完整性
 （466 厂商）、缓存往返与文件名清洗、MCP 握手与工具表（含危险动作必须
-`confirm=true`）、hunt 参数解析与网段展开、HTTP(S) 指纹判定（httptest 假设备）。
+`confirm=true`）、hunt 参数解析与网段展开、邻居表四种格式解析、小米 miIO 握手与
+单播发现（本地 UDP 假设备）、物理网卡选择（避开 bridge0/docker0）、HTTP(S) 指纹判定
+（httptest 假设备）。
 `tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行与 MCP 会话的端到端行为。
 
 CI：GitHub Actions（`.github/workflows/`）与 GitLab CI（`.gitlab-ci.yml`）跑同一套

@@ -33,6 +33,8 @@ var defaultMDNSServices = []string{
 	"_onvif._tcp.local.",
 	"_http._tcp.local.",
 	"_hap._tcp.local.",
+	// 小米米家设备（含多数小米摄像头）走 miIO，部分固件会广播这个服务。
+	"_miio._udp.local.",
 }
 
 // Service 描述一条通过 mDNS 或 SSDP 发现的局域网摄像头/网关服务。
@@ -373,6 +375,13 @@ func classifyMDNSService(service *Service) bool {
 		service.Evidence = append(service.Evidence, "mDNS 广播 _onvif._tcp")
 		fillMDNSMetadata(service)
 		return true
+
+	case strings.Contains(serviceType, "_miio._udp"):
+		service.Manufacturer = "Xiaomi"
+		service.App = "Xiaomi 米家设备（miIO，可能是摄像头）"
+		service.Evidence = append(service.Evidence, "mDNS 广播 _miio._udp（小米 miIO）")
+		fillMDNSMetadata(service)
+		return true
 	}
 
 	// _http._tcp / _hap._tcp 等通用服务类型必须命中摄像头厂商或明确关键字，避免把打印机/音箱当成摄像头。
@@ -523,6 +532,12 @@ func sanitizeUntrustedText(raw string, maxRunes int) string {
 	return cleaned
 }
 
+// SanitizeUntrustedText 导出同一套清洗逻辑，供 hunt 等展示层处理
+// 设备自报字段（WS-Discovery scopes、XAddr）时复用。
+func SanitizeUntrustedText(raw string, maxRunes int) string {
+	return sanitizeUntrustedText(raw, maxRunes)
+}
+
 func sanitizeUntrustedList(values []string, maxRunes int) []string {
 	if len(values) == 0 {
 		return nil
@@ -642,6 +657,8 @@ func defaultPortForMDNS(serviceType string) int {
 		return 554
 	case strings.Contains(serviceType, "_https"):
 		return 443
+	case strings.Contains(serviceType, "_miio"):
+		return 54321
 	default:
 		return 80
 	}
@@ -653,6 +670,8 @@ func protocolForMDNS(serviceType string) string {
 		return "rtsp"
 	case strings.Contains(serviceType, "_onvif"):
 		return "onvif"
+	case strings.Contains(serviceType, "_miio"):
+		return "miio"
 	default:
 		return "mdns"
 	}
@@ -698,6 +717,11 @@ var cameraHints = []cameraHint{
 	{needle: "foscam", manufacturer: "Foscam", app: "Foscam 摄像头"},
 	{needle: "amcrest", manufacturer: "Amcrest", app: "Amcrest 摄像头"},
 	{needle: "uniview", manufacturer: "Uniview", app: "宇视摄像头/NVR"},
+	{needle: "xiaomi", manufacturer: "Xiaomi", app: "小米米家设备（可能是摄像头）"},
+	{needle: "mijia", manufacturer: "Xiaomi", app: "小米米家设备（可能是摄像头）"},
+	{needle: "miio", manufacturer: "Xiaomi", app: "小米米家设备（可能是摄像头）"},
+	{needle: "chuangmi", manufacturer: "Xiaomi", app: "小米米家设备（可能是摄像头）"},
+	{needle: "immi", manufacturer: "Xiaomi", app: "小米米家设备（可能是摄像头）"},
 	{needle: "xmeye", manufacturer: "Xiongmai", app: "雄迈 / XMEye 摄像头"},
 	{needle: "go2rtc", manufacturer: "", app: "go2rtc（WebRTC/RTSP 网关）"},
 	{needle: "mediamtx", manufacturer: "", app: "MediaMTX（流媒体网关）"},
