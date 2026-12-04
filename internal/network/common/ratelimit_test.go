@@ -37,7 +37,7 @@ func TestParseRateSpec(t *testing.T) {
 }
 
 func TestRateLimiterSpacingAndCancel(t *testing.T) {
-	limiter := NewRateLimiter(20) // 每次间隔 50ms
+	limiter := NewRateLimiter(10) // 每次间隔 100ms（避免 Windows 15.6ms 时钟粒度抖动）
 	started := time.Now()
 
 	for index := 0; index < 3; index++ {
@@ -46,8 +46,8 @@ func TestRateLimiterSpacingAndCancel(t *testing.T) {
 		}
 	}
 
-	if elapsed := time.Since(started); elapsed < 80*time.Millisecond {
-		t.Errorf("3 次 20/s 限速请求耗时过短: %s", elapsed)
+	if elapsed := time.Since(started); elapsed < 150*time.Millisecond {
+		t.Errorf("3 次 10/s 限速请求耗时过短: %s", elapsed)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())

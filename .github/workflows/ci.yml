@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 env:
   # Go 工具链行为在三平台上保持一致：不隐式启用 cgo（Windows 没有 gcc 时
   # go test 曾因此直接失败），需要 cgo 的 race 检测在单独步骤里显式开启。
@@ -36,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -88,9 +92,39 @@ jobs:
           set -o pipefail
           go test -count=1 -timeout 300s ./... 2>&1 | tee test.log
 
+      # 在 Linux 上运行 CLI 与 MCP 端到端冒烟，覆盖真实二进制与 stdio 协议流。
+      - name: CLI & MCP 冒烟测试 (linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -e
+          mkdir -p build
+          go build -trimpath -o build/pwncamera ./cmd/pwncamera
+          go build -trimpath -o build/pwncamera-mcp ./cmd/mcp
+          ./tests/cli_smoke.sh ./build/pwncamera
+          ./tests/mcp_smoke.sh ./build/pwncamera
+          printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"ping"}' | ./build/pwncamera-mcp 2>/dev/null | grep -q '"result":{}'
+
+      # 失败时直接将关键报错写入 Job Summary，无需下载日志产物即可一眼排障。
+      - name: 输出失败摘要
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### 失败日志摘要 (${{ matrix.os }})"
+            echo '```text'
+            for file in test-race.log test.log; do
+              if [ -f "$file" ]; then
+                echo "=== $file ==="
+                tail -n 120 "$file"
+              fi
+            done
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: 上传测试日志（失败时）
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-log-${{ matrix.os }}
           path: |
@@ -131,7 +165,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -157,11 +191,12 @@ jobs:
           done
 
       # Windows 的测试二进制必须能编译：go vet 会做类型检查但不跑测试，
-      # 这里额外编译一次测试包，避免只在 Windows 上出现的编译错误漏网。
+      # 这里额外编译集成测试与 MCP 测试包，避免只在 Windows 上出现的编译错误漏网。
       - name: windows 测试包可编译
         shell: bash
         run: |
           set -e
           CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
-          out="$(mktemp -d)/tests.exe"
-          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o "$out" ./tests
+          tmpdir="$(mktemp -d)"
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o "$tmpdir/tests.exe" ./tests
+          CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o "$tmpdir/mcp.test.exe" ./internal/mcp

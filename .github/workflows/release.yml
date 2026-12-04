@@ -2,7 +2,7 @@ name: Release
 
 # 三种触发方式：
 #   1) 手工推送 tag（v1.2.3）→ 自动发布；
-#   2) Actions 页面 workflow_dispatch，可指定 tag；
+#   2) Actions 页面 workflow_dispatch，可指定 tag（留空时自动取最新 v* tag）；
 #   3) main 上的自动打标工作流（tag.yml）通过 workflow_call 调起。
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "要发布的 tag（如 v0.1.0），留空则用当前 ref"
+        description: "要发布的 tag（如 v0.1.32），留空则自动使用最新 v* tag"
         required: false
         type: string
   workflow_call:
@@ -23,13 +23,61 @@ on:
 permissions:
   contents: write
 
-env:
-  VERSION: ${{ inputs.tag || github.ref_name }}
-
 jobs:
+  # 先用单作业校验并确定版本 tag：避免在 main 上误触 workflow_dispatch 时
+  # 盲目拉起 9 个跨平台构建作业一起失败。
+  validate:
+    name: 校验发布 tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 解析并校验版本 tag
+        id: resolve
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -e
+          git fetch --tags --force
+
+          version="$INPUT_TAG"
+          if [ -z "$version" ]; then
+            if [ "$REF_TYPE" = "tag" ]; then
+              version="$REF_NAME"
+            else
+              version="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+              echo "workflow_dispatch 未指定 tag，自动回退到最新 tag: ${version:-（无）}"
+            fi
+          fi
+
+          # 版本比较只认 vMAJOR.MINOR.PATCH：其它形态（v0.1、nightly、带后缀）
+          # 会让 update 的比较逻辑失真，干脆在发版前拒绝。
+          if ! printf '%s' "$version" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::tag 必须形如 vMAJOR.MINOR.PATCH，当前: ${version:-（空）}"
+            exit 1
+          fi
+
+          if ! git rev-parse -q --verify "refs/tags/${version}" > /dev/null; then
+            echo "::error::仓库中不存在 tag: ${version}（请先打标或填写已有 vMAJOR.MINOR.PATCH tag）"
+            exit 1
+          fi
+
+          echo "版本 tag 合法且存在: $version"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
   build:
     name: build (${{ matrix.goos }}/${{ matrix.goarch }})
+    needs: validate
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
     strategy:
       fail-fast: false
       matrix:
@@ -58,19 +106,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.version }}
 
-      # 版本比较只认 vMAJOR.MINOR.PATCH：其它形态（v0.1、nightly、带后缀）
-      # 会让 update 的比较逻辑失真，干脆在发版前拒绝。
-      - name: 校验版本 tag
-        run: |
-          set -e
-          if ! printf '%s' "$VERSION" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "tag 必须形如 vMAJOR.MINOR.PATCH，当前: $VERSION"
-            exit 1
-          fi
-          echo "版本 tag 合法: $VERSION"
-
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
           cache: true
@@ -120,7 +159,7 @@ jobs:
 
           ls -la
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.meta.outputs.asset }}
           path: dist/${{ steps.meta.outputs.asset }}
@@ -128,11 +167,15 @@ jobs:
 
   release:
     name: publish
-    needs: build
+    needs: [validate, build]
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.version }}
 
       - name: 收集产物
         uses: actions/download-artifact@v8

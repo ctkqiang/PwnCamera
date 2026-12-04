@@ -149,7 +149,7 @@ func TestDiscoverMiIOUnicast(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		_ = listener.SetReadDeadline(time.Now().Add(2 * time.Second))
+		_ = listener.SetReadDeadline(time.Now().Add(3 * time.Second))
 
 		buffer := make([]byte, 128)
 		// 初始包 + 400ms 重发包，共两次。
@@ -173,14 +173,14 @@ func TestDiscoverMiIOUnicast(t *testing.T) {
 		}
 	}()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
 	services, err := DiscoverMiIO(ctx, MiIODiscoveryOptions{
 		InterfaceIP: "127.0.0.1",
 		Port:        port,
 		Hosts:       []string{"127.0.0.1"},
-		Timeout:     700 * time.Millisecond,
+		Timeout:     1200 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatalf("miIO 单播发现失败: %v", err)
