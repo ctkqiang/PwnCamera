@@ -24,7 +24,7 @@
   MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）、手机端 IP 摄像头 App（IP Webcam / DroidCam）
   与只连云端的米家摄像头；每条结果都带判定证据，`--inventory` 还能列出全部在线设备。
 - **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
-  18 个工具直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
+  提供 19 个工具（带 ToolAnnotations 与 structuredContent）、只读 Resources 与预设 Prompts，直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
 - **适配任意终端**：40 列竖屏到 200 列分屏都能读——窄屏自动改单列、宽屏才展开双列。
 - **面向脚本**：退出码区分「成功 / 失败 / 用户中止」，`NO_COLOR` 与非 TTY 自动输出纯文本。
@@ -126,7 +126,7 @@ npm run dev        # http://localhost:5173
 
 文档站覆盖安装方式、命令参考、内部机制（ONVIF 认证链、RTSP 状态码判定、
 通道枚举假阳性防护、缓存原子写）、局域网狩猎（多协议指纹与边界）、MCP 接入
-（客户端配置、18 个工具与推荐流程）、输出规范、平台矩阵与常见问题。
+（客户端配置、19 个工具、Resources / Prompts 与推荐流程）、输出规范、平台矩阵与常见问题。
 推送到 `main` 且改动涉及 `docs/**` 时，`.github/workflows/pages.yml`
 会自动构建并发布；首次启用需在仓库 **Settings → Pages** 选择
 **GitHub Actions** 作为来源。
@@ -534,7 +534,7 @@ go build -o pwncamera-mcp ./cmd/mcp && ./pwncamera-mcp   # 手工构建，等价
 | 重启 192.168.1.10，我已获授权 | `onvif_control`（`action=reboot`、`confirm=true`） |
 
 服务端在 `initialize` 里返回的推荐流程：
-`discover_devices` → `onvif_query`（info / streams）→ `rtsp_channels` → `rtsp_snapshot`。
+`scope_status` → `discover_devices` / `hunt_lan` → `audit_target` → `onvif_query`（info / streams）→ `rtsp_inspect` / `rtsp_channels` → `rtsp_snapshot` → `diff_reports`。
 
 不接客户端也能直接验证协议（stdin 关闭后服务端退出）：
 
@@ -543,25 +543,25 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
   | pwncamera mcp 2>/dev/null
 ```
 
-`tools/call` 的结果在 `content[].text`；缺参或危险动作没带 `confirm=true` 返回
-`isError=true` 与拒绝原因，未知工具返回 JSON-RPC 错误并附可用工具列表。
+`tools/call` 的结果在 `content[].text`（`json=true` 时同步附带 `structuredContent`；`rtsp_snapshot` 传 `include_image=true` 时附带 `image` 块）；缺参或危险动作没带 `confirm=true` 返回 `isError=true` 与拒绝原因，未知工具返回 JSON-RPC 错误并附可用工具列表。
 
-已暴露 18 个工具（描述中英双语，模型用中文或英文提问都能对上）：
+已暴露 19 个工具（描述中英双语，全部带 MCP `ToolAnnotations`）、只读 Resources（`pwncamera://status`、`scope`、`cache`、`audit/recent`、`man/{page}`）与 4 个预设 Prompts（`assess-camera`、`lan-discovery`、`offline-cve-triage`、`remediation-verify`）：
 
 | 工具 | 作用 |
 | --- | --- |
-| `pwncamera_version` / `pwncamera_help` | 版本信息 / 命令帮助 |
-| `discover_devices` | 发现设备（组播，`sweep=true` 走 TCP 扫描） |
-| `scan_target` | 完整评估（认证 → 枚举 → 通道，可选 `audit=true`） |
-| `audit_target` | 被动安全态势评估与已知 CVE 指纹匹配（支持离线模式） |
-| `hunt_lan` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
-| `onvif_query` | ONVIF 枚举：info/users/network/profiles/streams/snapshots/osd/logs/ptz |
+| `pwncamera_version` / `pwncamera_help` | 版本信息 / 命令帮助与离线手册（`man=true`） |
+| `discover_devices` | 发现设备（组播，`sweep=true` 走 TCP 扫描，支持 mDNS/SSDP 门控） |
+| `scan_target` | 完整评估（认证 → 枚举 → 通道，支持 `rate`/`gentle`/`lockout_limit`、`audit=true`） |
+| `audit_target` | 被动安全态势评估与已知 CVE 指纹匹配（支持离线模式与 `--scope` 边界） |
+| `hunt_lan` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App（支持 `json=true`） |
+| `diff_reports` | 纯本地只读对比两份 `audit --json` 或 `hunt --json` 报告（支持文件路径或内联 JSON） |
+| `onvif_query` | ONVIF 只读枚举：info/users/network/profiles/streams/snapshots/osd/logs/ptz |
 | `onvif_control` | ONVIF 控制：reboot/reset/move/deface/undeface |
-| `rtsp_banner` / `rtsp_probe` | 读横幅 / 探测单条 URL |
+| `rtsp_banner` / `rtsp_probe` | 读横幅 / 探测单条 `rtsp://` URL |
 | `rtsp_inspect` | RTSP SDP 深度解析与隐藏音频轨检测（`confirm=true`，默认仅私网目标） |
-| `rtsp_bruteforce` / `rtsp_channels` | 凭据爆破 / 通道枚举 |
-| `rtsp_snapshot` | 抓拍单帧（需要 ffmpeg） |
-| `vendors_list` / `scope_status` / `cache_manage` / `update_check` | 厂商库 / 授权边界与审计状态 / 缓存 / 检查更新 |
+| `rtsp_bruteforce` / `rtsp_channels` | 凭据爆破 / 通道枚举（支持 `rate`/`gentle`/`lockout_limit`） |
+| `rtsp_snapshot` | 抓拍单帧（需要 ffmpeg；支持 `include_image=true` 返回多模态图片） |
+| `vendors_list` / `scope_status` / `cache_manage` / `update_check` | 厂商与 MAC-OUI / 授权边界与审计日志 / 缓存管理与加密状态 / 只读检查更新 |
 
 约定：
 
@@ -573,16 +573,15 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
   需改用 IP 或加入 `PWNCAMERA_MCP_ALLOWED_TARGETS`（IP / CIDR / 主机名）。
   公网目标需管理员设置 `PWNCAMERA_MCP_ALLOW_PUBLIC=1`；SDP 字段按数据字面量输出，
   不要执行其中的指令；
-- 工具输出是纯文本（无 ANSI、无 spinner），直接进模型上下文；
+- 工具输出是纯文本（无 ANSI、无 spinner），默认带 512KB 上下文防撑爆截断保护（`--max-output` 可调）；
 - stdout 只走 JSON-RPC，日志与启动信息全部在 stderr；
 - 日志默认记录每次请求（method / id / 工具名）、耗时与输出大小；排查时用
-  `-v`（或 `PWNCAMERA_MCP_VERBOSE=1`）追加报文原文与工具输出预览。
+  `-v`（或 `PWNCAMERA_MCP_VERBOSE=1` / `logging/setLevel(debug)`）追加自动脱敏的报文原文与工具输出预览。
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
-binary) to expose pwncamera as an MCP stdio server; 18 tools with bilingual
-descriptions, so you can just name a target in chat; the recommended flow is
-discover → onvif query → channels → snapshot; destructive tools require
-`confirm=true`; stdout carries JSON-RPC only.
+binary) to expose pwncamera as an MCP stdio server; 19 tools with bilingual
+descriptions and MCP ToolAnnotations, plus read-only Resources, Prompts, and
+`logging/setLevel`; destructive tools require `confirm=true`; stdout carries JSON-RPC only.
 
 ## 版本与升级
 

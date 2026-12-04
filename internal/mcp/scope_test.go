@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	"github.com/ctkqiang/pwncamera/internal/storage"
 )
 
 // TestProbeTargetScopeAllowsLocal 私网 / 回环 / 链路本地 / 本地域名默认允许。
@@ -16,6 +19,7 @@ func TestProbeTargetScopeAllowsLocal(t *testing.T) {
 		"10.0.0.5",
 		"172.16.3.4",
 		"169.254.10.2",
+		"100.64.0.1",
 		"::1",
 		"fc00::1",
 		"localhost",
@@ -117,7 +121,7 @@ func TestRtspInspectRejectsPublicTarget(t *testing.T) {
 	t.Setenv("PWNCAMERA_MCP_ALLOWED_TARGETS", "")
 	t.Setenv("PWNCAMERA_MCP_ALLOW_PUBLIC", "")
 
-	output, err := handleRtspInspect(map[string]any{
+	res, err := handleRtspInspect(map[string]any{
 		"confirm": true,
 		"target":  "8.8.8.8",
 	})
@@ -130,7 +134,44 @@ func TestRtspInspectRejectsPublicTarget(t *testing.T) {
 		t.Errorf("错误信息应说明目标范围策略: %v", err)
 	}
 
-	if output != "" {
-		t.Errorf("被范围策略拒绝时不应有输出: %q", output)
+	if res.text != "" {
+		t.Errorf("被范围策略拒绝时不应有输出: %q", res.text)
+	}
+}
+
+// TestRtspInspectRespectsAllowlistAndGlobalScope 回归测试：
+// 修复旧实现中 isAllowedProbeTarget 提前拒绝 allowlist 目标的缺陷，
+// 同时确保全局 --scope 也能拦住 url 主机。
+func TestRtspInspectRespectsAllowlistAndGlobalScope(t *testing.T) {
+	t.Setenv("PWNCAMERA_MCP_ALLOWED_TARGETS", "203.0.113.10")
+	t.Setenv("PWNCAMERA_MCP_ALLOW_PUBLIC", "")
+
+	policy, err := storage.ParseScopeSpec("192.168.1.0/24", "测试边界")
+	if err != nil {
+		t.Fatalf("ParseScopeSpec 失败: %v", err)
+	}
+
+	previous := storage.ActiveScope()
+	storage.SetActiveScope(policy)
+	defer storage.SetActiveScope(previous)
+
+	// 1. 目标在 PWNCAMERA_MCP_ALLOWED_TARGETS 里，不再被旧 isAllowedProbeTarget 误拒，
+	//    而是继续走到全局 --scope 校验并被 ErrOutOfScope 拦截。
+	_, callErr := handleRtspInspect(map[string]any{
+		"confirm": true,
+		"url":     "rtsp://203.0.113.10:554/stream",
+	})
+	if !errors.Is(callErr, storage.ErrOutOfScope) {
+		t.Fatalf("allowlist 目标应进入全局 scope 校验并报 ErrOutOfScope，实际: %v", callErr)
+	}
+
+	// 2. target 与 url 主机不一致必须拒绝，防止用合法 target 掩护越界 url。
+	_, mismatchErr := handleRtspInspect(map[string]any{
+		"confirm": true,
+		"target":  "192.168.1.10",
+		"url":     "rtsp://10.0.0.5:554/stream",
+	})
+	if mismatchErr == nil || !strings.Contains(mismatchErr.Error(), "不一致") {
+		t.Fatalf("target 与 url 主机不一致时应拒绝，实际: %v", mismatchErr)
 	}
 }
