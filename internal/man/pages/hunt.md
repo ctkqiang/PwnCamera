@@ -13,6 +13,7 @@ pwncamera hunt 192.168.1.0/24 --deep
 pwncamera hunt 10.0.0.0/16 --wide --inventory
 pwncamera hunt 192.168.1.23 --play
 pwncamera hunt en0 --grab --grab-dir ~/Pictures/pwncamera
+pwncamera hunt 10.0.0.0/16 --wide --report auto
 pwncamera hunt --target 192.168.1.0/24 --json
 pwncamera hunt --help
 ```
@@ -85,6 +86,30 @@ pwncamera hunt 192.168.1.23 --play
   `--json` 同用。
 - 这两个动作都**不会远程打开手机摄像头**：它们只处理已经在网络上供流的应用；
   手机关掉摄像头应用或处于锁屏/权限限制时，扫描看不到任何内容。
+
+## HTML 取证报告
+
+`--report auto|<文件>|<目录>` 把本次结果写成单文件 HTML：
+
+```bash
+# 自动落到 ~/.pwncamera/reports/hunt-<目标>-<时间>.html
+pwncamera hunt en0 --report auto
+
+# 指定文件或目录（目录内自动命名）
+pwncamera hunt 10.0.0.0/16 --wide --report ./reports
+pwncamera hunt en0 --report /tmp/mall-evidence.html
+
+# 与 --json 同时用：JSON 里会多一个 report_path 字段
+pwncamera hunt en0 --report auto --json
+```
+
+报告包含目标、候选/实际扫描规模、邻居发现摘要、在线设备清单、每个服务的
+协议/应用/证据/媒体链接，以及 `--grab` 抓到的首帧（base64 内嵌）。`--report`
+会自动开启抓帧；单张图超过 3 MiB 时只保留文件路径，不内嵌。
+
+安全约束：报告不含 JavaScript、不引用外部静态资源；设备自报的标题、Server、
+证据等全部经 HTML 转义，`javascript:` 等非 HTTP(S) 链接会被丢弃。离线打开即可
+查看，适合授权评估的取证与交付。
 
 ## 输出
 

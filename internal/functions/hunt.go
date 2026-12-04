@@ -126,6 +126,8 @@ type huntOptions struct {
 	GrabDir string
 	// Play 用 ffplay 打开第一条 HTTP 媒体流做实时预览。
 	Play bool
+	// Report 生成自包含 HTML 报告（auto 或文件/目录路径）；隐含抓帧。
+	Report string
 	// AllHTTP 把普通 HTTP 面板也列出来，而不只报「像摄像头」的服务。
 	AllHTTP bool
 	Deep    bool
@@ -220,6 +222,7 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	grab := flagSet.Bool("grab", false, "对发现的 MJPEG / 抓拍端点抓取首帧（JPEG/PNG）")
 	grabDir := flagSet.String("grab-dir", "", "抓帧保存目录（默认 ~/.pwncamera/snapshots）")
 	play := flagSet.Bool("play", false, "对发现的第一条 HTTP 媒体流调用 ffplay 实时预览")
+	report := flagSet.String("report", "", "生成自包含 HTML 报告（auto 或文件/目录路径；隐含抓帧）")
 	allHTTP := flagSet.Bool("all-http", false, "普通 HTTP 面板也列出来")
 	jsonOutput := flagSet.Bool("json", false, "以 JSON 输出（适合脚本）")
 
@@ -228,7 +231,7 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 
 	flags, positional := SplitArguments(arguments, map[string]bool{
 		"--target": true, "--ports": true, "--timeout": true, "--threads": true,
-		"--grab-dir": true,
+		"--grab-dir": true, "--report": true,
 	})
 
 	done, err := ParseFlagSet(flagSet, flags, huntUsage)
@@ -269,6 +272,13 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	options.Grab = *grab
 	options.GrabDir = strings.TrimSpace(*grabDir)
 	options.Play = *play
+	options.Report = strings.TrimSpace(*report)
+
+	// HTML 报告需要截图证据：用户只要 --report 就自动开启抓帧，
+	// 不必再记一个开关。
+	if options.Report != "" {
+		options.Grab = true
+	}
 
 	// 兼容旧开关：显式 --mdns / --ssdp 只可能把已默认开启的能力重新打开。
 	if *useMDNS {
@@ -299,7 +309,7 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 	}
 
 	if options.GrabDir != "" && !options.Grab {
-		return options, false, errors.New("--grab-dir 需要与 --grab 一起使用")
+		return options, false, errors.New("--grab-dir 需要与 --grab 或 --report 一起使用")
 	}
 
 	if options.Threads < 1 || options.Threads > huntMaxThreads {
@@ -525,7 +535,7 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		return nil
 	}
 
-	reportError := reportHuntServices(huntReportData{
+	data := huntReportData{
 		Services:       services,
 		Inventory:      inventory,
 		CandidateHosts: candidateCount,
@@ -534,8 +544,20 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		Elapsed:        time.Since(started),
 		Label:          scope.Label,
 		Neighbor:       neighborLabel,
-	}, options)
-	if reportError != nil {
+	}
+
+	if options.Report != "" {
+		path, reportErr := writeHuntHTMLReport(options.Report, data)
+		if reportErr != nil {
+			if !options.JSON {
+				utilities.Warn("HTML 报告生成失败: %v", reportErr)
+			}
+		} else {
+			data.ReportPath = path
+		}
+	}
+
+	if reportError := reportHuntServices(data, options); reportError != nil {
 		return reportError
 	}
 

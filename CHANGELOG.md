@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.13.0] — 手机摄像头抓帧与实时预览
+## [0.13.0] — 手机摄像头抓帧、实时预览与 HTML 取证报告
 
 ### 新增
 
@@ -16,7 +16,13 @@
   CameraFi、USB Camera；标题特征补充 phone camera / mobile camera。
 - **抓帧安全边界**：只发一次 GET，不提交凭据、不修改设备；单次请求超时、
   读取上限与图片完整性校验（JPEG SOI/EOI、PNG 签名/IEND）都在抓取层完成。
-- 手册页、`hunt --help`、README 与文档站同步手机摄像头抓帧/预览说明。
+- **`hunt --report auto|<文件>|<目录>`**：把本次结果写成一个自包含 HTML 取证报告，
+  包含目标/扫描规模/邻居摘要/设备清单/服务证据/媒体链接与 base64 内嵌首帧；
+  不依赖网络、不含 JavaScript、不引用外部静态资源；设备自报字段全部 HTML 转义，
+  非 HTTP(S) 链接直接丢弃。`auto` 落到 `~/.pwncamera/reports/`，报告路径写入
+  JSON 的 `report_path` 字段；`--report` 自动开启抓帧，单图超过 3 MiB 只存路径。
+- **运行期目录**新增 `reports/`（`PWNCAMERA_HOME` 可整体迁移），首次运行自动创建。
+- 手册页、`hunt --help`、README 与文档站同步手机摄像头抓帧/预览与 HTML 报告说明。
 
 ### 测试
 
@@ -24,7 +30,9 @@
 - 非图片响应、401、非 HTTP URL、截断 JPEG 的拒绝路径；
 - 手机摄像头特征识别、播放 URL 选择（优先手机摄像头）、`--grab` 落盘与
   JSON `snapshot` 字段、`--grab-dir` / `--play --json` 参数校验；
-- `--play` 在缺少 ffplay 时给出安装提示（PATH 隔离测试）。
+- `--play` 在缺少 ffplay 时给出安装提示（PATH 隔离测试）；
+- HTML 报告的自包含（data URI 内嵌、无外部链接）、HTML 转义与
+  `javascript:` 链接过滤、`auto`/目录/文件三种报告路径、`--report` 隐含抓帧。
 
 ## [0.12.0] — 全网段发现：邻居表 · 小米 miIO · 多协议默认开启
 

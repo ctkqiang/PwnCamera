@@ -773,3 +773,125 @@ func TestPlayHuntMediaRequiresFFplay(t *testing.T) {
 		t.Fatalf("缺少 ffplay 时应给出安装提示，实际 %v", err)
 	}
 }
+
+func TestWriteHuntHTMLReportSelfContained(t *testing.T) {
+	directory := t.TempDir()
+	snapshot := filepath.Join(directory, "snapshot.jpg")
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0xFF, 0xD9}
+
+	if err := os.WriteFile(snapshot, jpeg, 0o640); err != nil {
+		t.Fatalf("写入测试快照失败: %v", err)
+	}
+
+	data := huntReportData{
+		Services: []huntService{
+			{
+				Host:     "192.168.1.23",
+				Port:     8080,
+				Protocol: "http",
+				App:      `<script>alert(1)</script>IP Webcam`,
+				Title:    `Front "<Door>"`,
+				Kinds:    []string{"panel", "mjpeg"},
+				Media:    []string{"http://192.168.1.23:8080/video", "javascript:alert(2)"},
+				Evidence: []string{`GET / → 200 <b>not html</b>`},
+				Snapshot: snapshot,
+			},
+		},
+		Inventory: []huntHost{
+			{Host: "192.168.1.23", MAC: "34:ce:00:11:22:33", Vendor: "Xiaomi", Ports: []int{8080}, Services: []string{"IP Webcam"}},
+		},
+		CandidateHosts: 254,
+		ScannedHosts:   12,
+		OpenPorts:      map[string][]int{"192.168.1.23": {8080}},
+		Elapsed:        3 * time.Second,
+		Label:          "en0 192.168.1.0/24",
+		Neighbor:       "12/254 台 IPv4 主机在线",
+	}
+
+	path, err := writeHuntHTMLReport(filepath.Join(directory, "report.html"), data)
+	if err != nil {
+		t.Fatalf("生成 HTML 报告失败: %v", err)
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取 HTML 报告失败: %v", err)
+	}
+
+	text := string(content)
+
+	if !strings.Contains(text, "data:image/jpeg;base64,") {
+		t.Error("报告应内嵌快照 data URI")
+	}
+
+	if !strings.Contains(text, "http://192.168.1.23:8080/video") {
+		t.Error("报告应保留合法媒体链接")
+	}
+
+	if strings.Contains(text, "javascript:alert(2)") {
+		t.Error("报告不应保留 javascript: 链接")
+	}
+
+	if strings.Contains(text, "<script>alert(1)</script>") {
+		t.Error("设备自报文本必须被 HTML 转义")
+	}
+
+	if !strings.Contains(text, "&lt;script&gt;") {
+		t.Error("转义后的设备文本应出现在报告里")
+	}
+
+	if !strings.Contains(text, "en0 192.168.1.0/24") || !strings.Contains(text, "12/254") {
+		t.Error("报告应包含目标与邻居发现摘要")
+	}
+
+	if strings.Contains(text, "http://") == false {
+		t.Error("报告缺少链接")
+	}
+
+	// 单文件报告不能依赖外部静态资源。
+	for _, external := range []string{"<link rel=", "src=\"http", "src='http"} {
+		if strings.Contains(text, external) {
+			t.Errorf("报告不应引用外部资源: %q", external)
+		}
+	}
+}
+
+func TestHuntReportPath(t *testing.T) {
+	t.Setenv("PWNCAMERA_HOME", t.TempDir())
+
+	auto := huntReportPath("auto", "en0 192.168.1.0/24")
+	if !strings.HasSuffix(auto, ".html") || !strings.Contains(auto, "reports") {
+		t.Errorf("auto 报告路径错误: %q", auto)
+	}
+
+	directory := t.TempDir()
+	inside := huntReportPath(directory, "10.0.0.0/16")
+	if filepath.Dir(inside) != directory || !strings.HasSuffix(inside, ".html") {
+		t.Errorf("目录报告路径错误: %q", inside)
+	}
+
+	file := filepath.Join(directory, "custom.html")
+	if got := huntReportPath(file, "x"); got != file {
+		t.Errorf("显式文件路径应被尊重: %q", got)
+	}
+
+	noExt := filepath.Join(directory, "reports")
+	if got := huntReportPath(noExt, "x"); filepath.Dir(got) != noExt {
+		t.Errorf("无扩展名路径应按目录处理: %q", got)
+	}
+}
+
+func TestParseHuntOptionsReportImpliesGrab(t *testing.T) {
+	options, _, err := parseHuntOptions([]string{"--report", "auto"})
+	if err != nil {
+		t.Fatalf("解析 --report 失败: %v", err)
+	}
+
+	if options.Report != "auto" || !options.Grab {
+		t.Errorf("--report 应隐含 --grab: %+v", options)
+	}
+
+	if _, _, err := parseHuntOptions([]string{"--report", "auto", "--json"}); err != nil {
+		t.Errorf("--report 可与 --json 同用: %v", err)
+	}
+}

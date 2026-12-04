@@ -364,6 +364,10 @@ pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
   或抓拍端点抓取首帧到 `~/.pwncamera/snapshots`（`--grab-dir` 可改目录），
   `--play` 用 ffplay 打开第一条 HTTP 媒体流做实时预览。两者都只针对已在网络上
   供流的应用，不会远程打开手机摄像头。
+- `--report auto|<文件>|<目录>` 生成**自包含 HTML 取证报告**：设备清单、协议证据、
+  手机摄像头分组与首帧截图（base64 内嵌）都在一个离线文件里，不依赖网络与外部
+  静态资源；设备自报文本全部 HTML 转义，报告不含 JavaScript。`auto` 落到
+  `~/.pwncamera/reports/hunt-<目标>-<时间>.html`，`--report` 会自动开启抓帧。
 - 网段选择：自动挑默认路由所在的**物理网卡**（`en0` / `wlan0` / `eth0`），
   不会误选 hotspot 网桥 `bridge0` 或 `docker0`；Termux / 双卡手机优先 Wi-Fi，
   不扫移动数据（`rmnet`/`ccmni`）。
@@ -464,7 +468,8 @@ Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识�
 单播发现（本地 UDP 假设备）、物理网卡选择（避开 bridge0/docker0）、HTTP(S) 指纹判定
 （httptest 假设备）。
 `tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行与 MCP 会话的端到端行为；
-手机摄像头抓帧另有 MJPEG/JPEG/PNG 抓取端点测试（httptest 假设备）。
+手机摄像头抓帧另有 MJPEG/JPEG/PNG 抓取端点测试（httptest 假设备），HTML 报告有
+自包含与转义/注入回归测试。
 
 CI：GitHub Actions（`.github/workflows/`）与 GitLab CI（`.gitlab-ci.yml`）跑同一套
 gofmt / vet / `go test -race` / 交叉编译 / 文档站构建；GitLab 侧额外把文档站产物

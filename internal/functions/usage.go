@@ -353,6 +353,10 @@ mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备�
   --grab-dir <目录>                 抓帧保存目录（默认 ~/.pwncamera/snapshots）
   --play                            用 ffplay 打开第一条 HTTP 媒体流做实时预览
 
+报告
+  --report <文件|目录|auto>         生成自包含 HTML 取证报告（内嵌快照，无外部依赖）
+                                    auto → ~/.pwncamera/reports/hunt-<目标>-<时间>.html
+
 输出
   --inventory                       列出全部在线主机（IP / MAC 厂商 / 端口 / 服务）
   --json                            JSON 输出（字段稳定，适合脚本；不能与 --play 同用）
@@ -375,6 +379,7 @@ mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备�
   $ pwncamera hunt en0 --all-http -v
   $ pwncamera hunt en0 --grab --grab-dir ~/Pictures/pwncamera
   $ pwncamera hunt 192.168.1.23 --play
+  $ pwncamera hunt 10.0.0.0/16 --wide --report auto
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
