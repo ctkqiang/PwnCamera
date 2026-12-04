@@ -23,10 +23,14 @@ func withTestLive(t *testing.T, terminal bool, buffer *bytes.Buffer) {
 	originalFrame := liveFrameInterval
 	originalPlain := livePlainInterval
 
+	// 隔离环境变量：避免宿主机设置了 FORCE_COLOR 时在纯文本断言里混入 ANSI 转义。
+	t.Setenv("NO_COLOR", "1")
+
 	liveWriter = buffer
 	liveTerminalCheck = func() bool { return terminal }
-	liveFrameInterval = 5 * time.Millisecond
-	livePlainInterval = 10 * time.Millisecond
+	// Windows 默认系统时钟粒度约 15.6ms，测试间隔略大于一个时钟片以避免抖动。
+	liveFrameInterval = 20 * time.Millisecond
+	livePlainInterval = 25 * time.Millisecond
 
 	t.Cleanup(func() {
 		StopLive("")
@@ -72,7 +76,7 @@ func TestPlainModeEmitsHeartbeatWithoutEscape(t *testing.T) {
 
 	for _, text := range []string{"第 1 轮", "第 2 轮", "第 3 轮"} {
 		UpdateLive(text)
-		time.Sleep(15 * time.Millisecond)
+		time.Sleep(35 * time.Millisecond)
 	}
 
 	StopLive("")
@@ -105,9 +109,9 @@ func TestAnimatedModeRendersAndRestoresCursor(t *testing.T) {
 	withTestLive(t, true, &buffer)
 
 	StartLive("发现中 · 0 台")
-	time.Sleep(30 * time.Millisecond)
+	time.Sleep(60 * time.Millisecond)
 	UpdateLive("发现中 · 1 台")
-	time.Sleep(30 * time.Millisecond)
+	time.Sleep(60 * time.Millisecond)
 	StopLive("")
 
 	output := buffer.String()
@@ -165,7 +169,7 @@ func TestLivePauseSupportsLogging(t *testing.T) {
 	go func() {
 		defer waitGroup.Done()
 
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(35 * time.Millisecond)
 
 		pauseForOutput()
 		buffer.WriteString("LOG-LINE\n")
@@ -173,7 +177,7 @@ func TestLivePauseSupportsLogging(t *testing.T) {
 	}()
 
 	waitGroup.Wait()
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 
 	StopLive("")
 
@@ -207,11 +211,11 @@ func TestBlockOutputInterruptsAnimation(t *testing.T) {
 	withTestLive(t, true, &buffer)
 
 	StartLive("扫描 192.168.1.0/24")
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 
 	Block([]KeyValue{{Key: "主机", Value: "192.168.1.10"}}, 0)
 
-	time.Sleep(20 * time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
 	StopLive("")
 
 	output := buffer.String()

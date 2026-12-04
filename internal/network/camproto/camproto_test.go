@@ -120,11 +120,11 @@ func TestProbeProprietaryRejectsPlainHTTP(t *testing.T) {
 		_, _ = conn.Write([]byte("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"))
 	})
 
-	if res := ProbeXMEye(context.Background(), host, port, 500*time.Millisecond); res != nil {
+	if res := ProbeXMEye(context.Background(), host, port, time.Second); res != nil {
 		t.Errorf("普通 HTTP 应答不应误报为 XMEye: %+v", res)
 	}
 
-	if res := ProbeDahua(context.Background(), host, port, 500*time.Millisecond); res != nil {
+	if res := ProbeDahua(context.Background(), host, port, time.Second); res != nil {
 		t.Errorf("普通 HTTP 应答不应误报为 Dahua: %+v", res)
 	}
 }

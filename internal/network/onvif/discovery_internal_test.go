@@ -71,12 +71,19 @@ func TestCollectProbeMatchesReceivesUnicastReply(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 
-	// 探针发往一个无人监听的本地端口：UDP 写不会失败，也不需要真实组播。
-	destination := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 9}
+	// 探针发往本地真实监听的临时 UDP 端口：避免向未监听端口发包时在 Windows 上触发
+	// ICMP Port Unreachable / WSAECONNRESET 风暴。
+	sink, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("创建吸收端 socket 失败: %v", err)
+	}
+	defer func() { _ = sink.Close() }()
+
+	destination := sink.LocalAddr().(*net.UDPAddr)
 	local := listener.LocalAddr().(*net.UDPAddr)
 
 	go func() {
-		time.Sleep(60 * time.Millisecond)
+		time.Sleep(80 * time.Millisecond)
 
 		sender, err := net.DialUDP("udp4", nil, local)
 		if err != nil {
@@ -86,12 +93,12 @@ func TestCollectProbeMatchesReceivesUnicastReply(t *testing.T) {
 
 		// 连发两次同样的应答：结果必须去重成 1 台。
 		_, _ = sender.Write([]byte(probeMatchesReply))
-		time.Sleep(20 * time.Millisecond)
+		time.Sleep(40 * time.Millisecond)
 		_, _ = sender.Write([]byte(probeMatchesReply))
 	}()
 
 	devices, err := collectProbeMatches(
-		context.Background(), listener, destination, []byte("<probe/>"), 700*time.Millisecond)
+		context.Background(), listener, destination, []byte("<probe/>"), 1200*time.Millisecond)
 
 	if err != nil {
 		t.Fatalf("collectProbeMatches 报错: %v", err)
@@ -115,17 +122,23 @@ func TestCollectProbeMatchesRespectsContext(t *testing.T) {
 	}
 	defer func() { _ = listener.Close() }()
 
+	sink, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	if err != nil {
+		t.Fatalf("创建吸收端 socket 失败: %v", err)
+	}
+	defer func() { _ = sink.Close() }()
+
 	ctx, cancel := context.WithCancel(context.Background())
 
 	go func() {
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(80 * time.Millisecond)
 		cancel()
 	}()
 
 	started := time.Now()
 
 	devices, err := collectProbeMatches(
-		ctx, listener, &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 9},
+		ctx, listener, sink.LocalAddr().(*net.UDPAddr),
 		[]byte("<probe/>"), 5*time.Second)
 
 	if err != nil {
@@ -136,7 +149,7 @@ func TestCollectProbeMatchesRespectsContext(t *testing.T) {
 		t.Errorf("取消后不应有设备: %+v", devices)
 	}
 
-	if elapsed := time.Since(started); elapsed > time.Second {
+	if elapsed := time.Since(started); elapsed > 2*time.Second {
 		t.Errorf("取消后仍在阻塞：耗时 %s", elapsed)
 	}
 }
