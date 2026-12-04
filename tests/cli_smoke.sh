@@ -77,7 +77,7 @@ check "hunt 帮助包含 --all-http" "--all-http" "$BIN" hunt --help
 check "hunt 帮助包含 --no-proprietary" "--no-proprietary" "$BIN" hunt --help
 check "hunt 帮助包含 --mdns" "--mdns" "$BIN" hunt --help
 check "hunt 帮助包含 --json" "--json" "$BIN" hunt --help
-check "hunt 链路不能全关" "不能同时生效" "$BIN" hunt --no-onvif --no-rtsp --no-http
+check "hunt 链路不能全关" "至少保留一种" "$BIN" hunt --no-onvif --no-rtsp --no-http --no-proprietary --no-broadcast --no-miio --no-neighbor
 check "hunt 端口规格校验" "端口规格无效" "$BIN" hunt --ports nope --target 127.0.0.1
 check "hunt 线程校验" "1 到 128" "$BIN" hunt --threads 999
 check "未知子命令" "未知函数" "$BIN" nosuch

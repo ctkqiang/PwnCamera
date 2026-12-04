@@ -97,6 +97,11 @@ build:
         -o dist/pwncamera ./cmd/pwncamera
     - CGO_ENABLED=0 go build -trimpath -o dist/pwncamera-mcp ./cmd/mcp
     - ls -lh dist
+    - ./tests/cli_smoke.sh dist/pwncamera
+    - |
+      if command -v python3 >/dev/null 2>&1; then
+        ./tests/mcp_smoke.sh dist/pwncamera
+      fi
   artifacts:
     expire_in: 1 week
     paths:
@@ -125,6 +130,7 @@ cross-build:
     # Windows 测试包必须能编译：go vet 只做类型检查，不编译测试文件。
     - CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go vet ./...
     - CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/tests.exe ./tests
+    - CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go test -c -o /tmp/mcp.test.exe ./internal/mcp
 
 docs:
   stage: docs

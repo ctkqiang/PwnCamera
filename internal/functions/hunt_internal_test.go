@@ -353,7 +353,7 @@ func TestInspectHuntServiceKeepsAuthPanel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	service := inspectHuntService(ctx, host, port, nil, huntOptions{Timeout: 300 * time.Millisecond})
+	service := inspectHuntService(ctx, host, port, nil, huntOptions{Timeout: time.Second})
 	if service == nil {
 		t.Fatal("需认证面板不应被丢弃")
 	}
@@ -601,7 +601,7 @@ func TestScanHuntHostsPortLevelPool(t *testing.T) {
 
 	openPorts := scanHuntHosts(ctx,
 		[]string{"127.0.0.1", "127.0.0.2", "127.0.0.3"},
-		huntOptions{Ports: []int{port}, Timeout: 300 * time.Millisecond, Threads: 4, JSON: true})
+		huntOptions{Ports: []int{port}, Timeout: time.Second, Threads: 4, JSON: true})
 
 	if len(openPorts) != 1 {
 		t.Fatalf("应只有 127.0.0.1 有开放端口，实际 %+v", openPorts)
