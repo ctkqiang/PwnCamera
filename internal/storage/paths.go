@@ -18,6 +18,7 @@ type RuntimePaths struct {
 	Cache      string
 	Recordings string
 	Snapshots  string
+	Reports    string
 }
 
 // HomeDir 返回当前用户的 HOME。测试里可用 P WNCAMERA_HOME 覆盖，
@@ -44,6 +45,7 @@ func Runtime() RuntimePaths {
 		Cache:      filepath.Join(root, constants.CACHE_DIR_NAME),
 		Recordings: filepath.Join(root, constants.RECORD_DIR_NAME),
 		Snapshots:  filepath.Join(root, constants.SNAP_DIR_NAME),
+		Reports:    filepath.Join(root, constants.REPORT_DIR_NAME),
 	}
 }
 
@@ -51,7 +53,7 @@ func Runtime() RuntimePaths {
 // 返回新建清单而不是布尔值，是为了在首次运行时逐个打印「初始化了什么」。
 func EnsureRuntimeDirs() ([]string, error) {
 	runtime := Runtime()
-	candidates := []string{runtime.Root, runtime.Cache, runtime.Recordings, runtime.Snapshots}
+	candidates := []string{runtime.Root, runtime.Cache, runtime.Recordings, runtime.Snapshots, runtime.Reports}
 
 	created := make([]string, 0, len(candidates))
 

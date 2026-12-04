@@ -314,7 +314,8 @@ const huntUsage = `用法: pwncamera hunt [网卡|CIDR|all] [选项]
 
 在局域网里找「像摄像头」的服务：ONVIF、RTSP、HTTP(S) 面板、MJPEG 流、
 WebRTC 网关（MediaMTX / go2rtc）、小米 miIO 设备（米家摄像头/网关），
-以及手机端 IP 摄像头 App（IP Webcam / DroidCam）。
+以及手机端 IP 摄像头 App（IP Webcam / DroidCam / Iriun / EpocCam /
+Camo / CameraFi）。
 
 发现顺序：按真实掩码展开候选主机 → ARP/邻居表存活发现 → WS-Discovery /
 mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备清单。
@@ -347,15 +348,26 @@ mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备�
   --no-proprietary                  跳过雄迈（34567）/ 大华（37777）私有协议指纹
   --all-http                        普通 HTTP 面板也列出来（默认只报像摄像头的）
 
+手机摄像头
+  --grab                            对发现的 MJPEG / 抓拍端点抓取首帧（JPEG/PNG）
+  --grab-dir <目录>                 抓帧保存目录（默认 ~/.pwncamera/snapshots）
+  --play                            用 ffplay 打开第一条 HTTP 媒体流做实时预览
+
+报告
+  --report <文件|目录|auto>         生成自包含 HTML 取证报告（内嵌快照，无外部依赖）
+                                    auto → ~/.pwncamera/reports/hunt-<目标>-<时间>.html
+
 输出
   --inventory                       列出全部在线主机（IP / MAC 厂商 / 端口 / 服务）
-  --json                            JSON 输出（字段稳定，适合脚本）
+  --json                            JSON 输出（字段稳定，适合脚本；不能与 --play 同用）
   -v, --verbose                     输出判定依据（含每台主机的开放端口）
 
 说明
   自动选择默认路由所在的物理网卡（en0 / wlan0 / eth0），不会误选 hotspot
   网桥或 docker0；Termux 双卡优先 Wi-Fi，不扫移动数据（rmnet/ccmni）。
   摄像头 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出，而不是丢弃。
+  手机端摄像头应用会单独汇总；--grab 保存首帧，--play 调用 ffplay 预览。
+  这些动作只针对已在网络上供流的应用，不会远程打开手机摄像头。
   结果为空时会打印开放端口、在线设备清单与排查方向（AP 隔离 / VPN / 跨网段）。
 
 示例:
@@ -365,6 +377,9 @@ mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备�
   $ pwncamera hunt 192.168.1.0/24 --deep
   $ pwncamera hunt --target 192.168.1.0/24 --json
   $ pwncamera hunt en0 --all-http -v
+  $ pwncamera hunt en0 --grab --grab-dir ~/Pictures/pwncamera
+  $ pwncamera hunt 192.168.1.23 --play
+  $ pwncamera hunt 10.0.0.0/16 --wide --report auto
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
 
