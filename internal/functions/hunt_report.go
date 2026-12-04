@@ -21,6 +21,7 @@ type huntReport struct {
 	OpenHosts         int           `json:"open_hosts"`
 	NeighborDiscovery string        `json:"neighbor_discovery,omitempty"`
 	ElapsedSeconds    float64       `json:"elapsed_seconds"`
+	ReportPath        string        `json:"report_path,omitempty"`
 	Hosts             []huntHost    `json:"hosts,omitempty"`
 	Services          []huntService `json:"services"`
 }
@@ -35,6 +36,7 @@ type huntReportData struct {
 	Elapsed        time.Duration
 	Label          string
 	Neighbor       string
+	ReportPath     string
 }
 
 // printHuntService 输出一条现场可读的命中块。
@@ -68,6 +70,10 @@ func printHuntService(service huntService) {
 
 	if len(service.WebRTC) > 0 {
 		pairs = append(pairs, utilities.KeyValue{Key: "WebRTC", Value: strings.Join(service.WebRTC, " · ")})
+	}
+
+	if service.Snapshot != "" {
+		pairs = append(pairs, utilities.KeyValue{Key: "快照", Value: service.Snapshot})
 	}
 
 	if len(service.Evidence) > 0 {
@@ -169,6 +175,7 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 			OpenHosts:         len(data.OpenPorts),
 			NeighborDiscovery: data.Neighbor,
 			ElapsedSeconds:    mathRound(data.Elapsed.Seconds()),
+			ReportPath:        data.ReportPath,
 			Hosts:             data.Inventory,
 			Services:          data.Services,
 		}
@@ -193,6 +200,10 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 			printHuntInventory(data.Inventory)
 		} else if len(data.Inventory) > 0 {
 			utilities.Info("共发现 %d 台在线主机；加 --inventory 查看完整设备清单", len(data.Inventory))
+		}
+
+		if data.ReportPath != "" {
+			utilities.Success("HTML 报告: %s", data.ReportPath)
 		}
 
 		return nil
@@ -261,6 +272,7 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 
 	utilities.Block(pairs, 2)
 
+	printHuntPhoneServices(data.Services)
 	printHuntVendorCandidates(data.Inventory)
 
 	if options.Inventory {
@@ -268,6 +280,10 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 	}
 
 	printHuntNextSteps(data.Services)
+
+	if data.ReportPath != "" {
+		utilities.Success("HTML 报告: %s", data.ReportPath)
+	}
 
 	return nil
 }

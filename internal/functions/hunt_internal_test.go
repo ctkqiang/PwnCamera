@@ -5,6 +5,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -623,5 +625,273 @@ func TestHuntVendorCandidates(t *testing.T) {
 	candidates := huntVendorCandidates(inventory)
 	if len(candidates) != 1 || candidates[0].Host != "192.168.1.20" {
 		t.Fatalf("只应保留无协议指纹的厂商候选，实际 %+v", candidates)
+	}
+}
+
+func TestParseHuntOptionsGrabAndPlay(t *testing.T) {
+	options, _, err := parseHuntOptions([]string{"--grab", "--grab-dir", "/tmp/pwncamera-grab", "--play"})
+	if err != nil {
+		t.Fatalf("解析抓帧/播放参数失败: %v", err)
+	}
+
+	if !options.Grab || options.GrabDir != "/tmp/pwncamera-grab" || !options.Play {
+		t.Errorf("抓帧/播放开关未生效: %+v", options)
+	}
+
+	if _, _, err := parseHuntOptions([]string{"--grab-dir", "/tmp/x"}); err == nil {
+		t.Error("--grab-dir 单独使用应报错")
+	}
+
+	if _, _, err := parseHuntOptions([]string{"--play", "--json"}); err == nil {
+		t.Error("--play 与 --json 同用应报错")
+	}
+}
+
+func TestIsPhoneCameraService(t *testing.T) {
+	phones := []huntService{
+		{App: "IP Webcam（Android 摄像头应用）"},
+		{App: "DroidCam（Android 摄像头应用）", Kinds: []string{"droidcam"}},
+		{App: "Iriun Webcam（手机摄像头应用）"},
+		{App: "EpocCam（手机摄像头应用）"},
+		{App: "Camo（手机摄像头应用）"},
+		{App: "CameraFi（手机摄像头应用）"},
+		{Title: "手机摄像头"},
+	}
+
+	for _, service := range phones {
+		if !isPhoneCameraService(service) {
+			t.Errorf("应识别为手机摄像头: %+v", service)
+		}
+	}
+
+	nonPhones := []huntService{
+		{App: "ONVIF 设备（WS-Discovery）"},
+		{App: "摄像头面板（通用指纹）", Title: "Network Camera"},
+		{Protocol: "rtsp"},
+	}
+
+	for _, service := range nonPhones {
+		if isPhoneCameraService(service) {
+			t.Errorf("不应识别为手机摄像头: %+v", service)
+		}
+	}
+}
+
+func TestFirstHuntPlayableURLPrefersPhoneCamera(t *testing.T) {
+	services := []huntService{
+		{Host: "192.168.1.10", App: "ONVIF 设备", Media: []string{"http://192.168.1.10/onvif"}},
+		{Host: "192.168.1.20", App: "IP Webcam（Android 摄像头应用）", Media: []string{"http://192.168.1.20:8080/video"}},
+	}
+
+	if got := firstHuntPlayableURL(services); got != "http://192.168.1.20:8080/video" {
+		t.Errorf("应优先手机摄像头媒体，实际 %q", got)
+	}
+
+	if got := firstHuntPlayableURL([]huntService{{Media: []string{"rtsp://192.168.1.10/stream"}}}); got != "" {
+		t.Errorf("非 HTTP 媒体不应返回，实际 %q", got)
+	}
+}
+
+func TestGrabHuntMediaWritesFrame(t *testing.T) {
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0xFF, 0xD9}
+
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "image/jpeg")
+		_, _ = writer.Write(jpeg)
+	}))
+	defer server.Close()
+
+	directory := t.TempDir()
+
+	services := []huntService{
+		{
+			Host:     "127.0.0.1",
+			Port:     18080,
+			Protocol: "http",
+			Kinds:    []string{httpcam.KindMJPEG},
+			Media:    []string{server.URL + "/video"},
+		},
+		{Host: "192.168.1.99", Port: 80, Protocol: "http", Kinds: []string{httpcam.KindPanel}},
+	}
+
+	result := grabHuntMedia(context.Background(), services,
+		huntOptions{Grab: true, GrabDir: directory, JSON: true})
+
+	if len(result) != 2 {
+		t.Fatalf("结果数量不应变化: %+v", result)
+	}
+
+	if result[0].Snapshot == "" {
+		t.Fatal("抓到帧的服务应带 Snapshot 路径")
+	}
+
+	saved, err := os.ReadFile(result[0].Snapshot)
+	if err != nil {
+		t.Fatalf("读取快照失败: %v", err)
+	}
+
+	if !strings.HasPrefix(result[0].Snapshot, directory) {
+		t.Errorf("快照应写入指定目录: %q", result[0].Snapshot)
+	}
+
+	if string(saved) != string(jpeg) {
+		t.Errorf("快照内容不一致: %d 字节", len(saved))
+	}
+
+	if result[1].Snapshot != "" {
+		t.Errorf("没有媒体地址的服务不应生成快照: %+v", result[1])
+	}
+}
+
+func TestHuntGrabPathSanitizesHost(t *testing.T) {
+	path := huntGrabPath("/tmp/grabs", "../../etc/passwd", 8080, "png")
+	if strings.Contains(path, "..") || !strings.HasSuffix(path, ".png") {
+		t.Errorf("路径不安全或扩展名错误: %q", path)
+	}
+
+	if strings.Contains(filepath.Base(path), "/") {
+		t.Errorf("文件名不应包含路径分隔符: %q", path)
+	}
+
+	if got := sanitizeGrabName(""); got != "device" {
+		t.Errorf("空主机名应兜底为 device，实际 %q", got)
+	}
+}
+
+func TestPlayHuntMediaWithoutMedia(t *testing.T) {
+	if err := playHuntMedia(context.Background(), []huntService{{Host: "192.168.1.10"}}); err == nil {
+		t.Fatal("没有 HTTP 媒体时应报错")
+	}
+}
+
+func TestPlayHuntMediaRequiresFFplay(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	services := []huntService{{Host: "127.0.0.1", Media: []string{"http://127.0.0.1:8080/video"}}}
+	err := playHuntMedia(context.Background(), services)
+	if err == nil || !strings.Contains(err.Error(), "ffplay") {
+		t.Fatalf("缺少 ffplay 时应给出安装提示，实际 %v", err)
+	}
+}
+
+func TestWriteHuntHTMLReportSelfContained(t *testing.T) {
+	directory := t.TempDir()
+	snapshot := filepath.Join(directory, "snapshot.jpg")
+	jpeg := []byte{0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0xFF, 0xD9}
+
+	if err := os.WriteFile(snapshot, jpeg, 0o640); err != nil {
+		t.Fatalf("写入测试快照失败: %v", err)
+	}
+
+	data := huntReportData{
+		Services: []huntService{
+			{
+				Host:     "192.168.1.23",
+				Port:     8080,
+				Protocol: "http",
+				App:      `<script>alert(1)</script>IP Webcam`,
+				Title:    `Front "<Door>"`,
+				Kinds:    []string{"panel", "mjpeg"},
+				Media:    []string{"http://192.168.1.23:8080/video", "javascript:alert(2)"},
+				Evidence: []string{`GET / → 200 <b>not html</b>`},
+				Snapshot: snapshot,
+			},
+		},
+		Inventory: []huntHost{
+			{Host: "192.168.1.23", MAC: "34:ce:00:11:22:33", Vendor: "Xiaomi", Ports: []int{8080}, Services: []string{"IP Webcam"}},
+		},
+		CandidateHosts: 254,
+		ScannedHosts:   12,
+		OpenPorts:      map[string][]int{"192.168.1.23": {8080}},
+		Elapsed:        3 * time.Second,
+		Label:          "en0 192.168.1.0/24",
+		Neighbor:       "12/254 台 IPv4 主机在线",
+	}
+
+	path, err := writeHuntHTMLReport(filepath.Join(directory, "report.html"), data)
+	if err != nil {
+		t.Fatalf("生成 HTML 报告失败: %v", err)
+	}
+
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取 HTML 报告失败: %v", err)
+	}
+
+	text := string(content)
+
+	if !strings.Contains(text, "data:image/jpeg;base64,") {
+		t.Error("报告应内嵌快照 data URI")
+	}
+
+	if !strings.Contains(text, "http://192.168.1.23:8080/video") {
+		t.Error("报告应保留合法媒体链接")
+	}
+
+	if strings.Contains(text, "javascript:alert(2)") {
+		t.Error("报告不应保留 javascript: 链接")
+	}
+
+	if strings.Contains(text, "<script>alert(1)</script>") {
+		t.Error("设备自报文本必须被 HTML 转义")
+	}
+
+	if !strings.Contains(text, "&lt;script&gt;") {
+		t.Error("转义后的设备文本应出现在报告里")
+	}
+
+	if !strings.Contains(text, "en0 192.168.1.0/24") || !strings.Contains(text, "12/254") {
+		t.Error("报告应包含目标与邻居发现摘要")
+	}
+
+	if strings.Contains(text, "http://") == false {
+		t.Error("报告缺少链接")
+	}
+
+	// 单文件报告不能依赖外部静态资源。
+	for _, external := range []string{"<link rel=", "src=\"http", "src='http"} {
+		if strings.Contains(text, external) {
+			t.Errorf("报告不应引用外部资源: %q", external)
+		}
+	}
+}
+
+func TestHuntReportPath(t *testing.T) {
+	t.Setenv("PWNCAMERA_HOME", t.TempDir())
+
+	auto := huntReportPath("auto", "en0 192.168.1.0/24")
+	if !strings.HasSuffix(auto, ".html") || !strings.Contains(auto, "reports") {
+		t.Errorf("auto 报告路径错误: %q", auto)
+	}
+
+	directory := t.TempDir()
+	inside := huntReportPath(directory, "10.0.0.0/16")
+	if filepath.Dir(inside) != directory || !strings.HasSuffix(inside, ".html") {
+		t.Errorf("目录报告路径错误: %q", inside)
+	}
+
+	file := filepath.Join(directory, "custom.html")
+	if got := huntReportPath(file, "x"); got != file {
+		t.Errorf("显式文件路径应被尊重: %q", got)
+	}
+
+	noExt := filepath.Join(directory, "reports")
+	if got := huntReportPath(noExt, "x"); filepath.Dir(got) != noExt {
+		t.Errorf("无扩展名路径应按目录处理: %q", got)
+	}
+}
+
+func TestParseHuntOptionsReportImpliesGrab(t *testing.T) {
+	options, _, err := parseHuntOptions([]string{"--report", "auto"})
+	if err != nil {
+		t.Fatalf("解析 --report 失败: %v", err)
+	}
+
+	if options.Report != "auto" || !options.Grab {
+		t.Errorf("--report 应隐含 --grab: %+v", options)
+	}
+
+	if _, _, err := parseHuntOptions([]string{"--report", "auto", "--json"}); err != nil {
+		t.Errorf("--report 可与 --json 同用: %v", err)
 	}
 }
