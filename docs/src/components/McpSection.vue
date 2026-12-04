@@ -9,8 +9,8 @@ import { mcpProtocolExample, mcpSteps, mcpTools } from '../data/content'
     <div class="wrap">
       <SectionHeading
         index="04 / MCP"
-        title="MCP 接入：把 18 个工具交给 LLM"
-        desc="pwncamera 以 MCP（Model Context Protocol）stdio 服务端运行：Claude Desktop / Cursor / 自建 agent 直接把它当工具集调用，模型不必自己拼 shell 命令。"
+        title="MCP 接入：把 19 个工具、资源与工作流交给 LLM"
+        desc="pwncamera 以 MCP（Model Context Protocol）stdio 服务端运行：提供 19 个带 ToolAnnotations 的工具、只读 Resources 与预设 Prompts，Claude Desktop / Cursor / 自建 agent 开箱即用。"
       />
 
       <ol class="steps">
@@ -30,9 +30,9 @@ import { mcpProtocolExample, mcpSteps, mcpTools } from '../data/content'
 
       <div class="tools">
         <header class="tools-head">
-          <h3 class="tools-title">18 个工具</h3>
+          <h3 class="tools-title">19 个工具</h3>
           <p class="tools-note">
-            参数名与 <code>pwncamera man mcp</code> 一致，<code>*</code> 为必填；工具描述中英双语。
+            参数名与 <code>pwncamera man mcp</code> 一致，<code>*</code> 为必填；全部含中英双语描述与 MCP <code>annotations</code>。
           </p>
         </header>
 

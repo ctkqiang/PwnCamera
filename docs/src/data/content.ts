@@ -181,7 +181,7 @@ export const features: Feature[] = [
   {
     icon: '⧉',
     title: 'MCP 接入',
-    body: 'pwncamera mcp 以 stdio MCP 服务端运行：18 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举与控制、RTSP 探测/爆破/通道/抓拍/SDP 解析）带中英双语描述，Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
+    body: 'pwncamera mcp 以 stdio MCP 服务端运行：19 个带 ToolAnnotations 的工具、只读 Resources 与 4 个预设工作流 Prompts（含整改复测对比与多模态抓拍回传），Claude Desktop / Cursor / 自建 agent 直接接入；危险动作必须 confirm=true。',
   },
 ]
 
@@ -403,22 +403,23 @@ make mcp && ./build/pwncamera-mcp`,
 
 export const mcpTools: McpToolRow[] = [
   { tool: 'pwncamera_version', desc: '版本、来源、提交号与数据目录', args: '—' },
-  { tool: 'pwncamera_help', desc: '命令总览或单命令用法', args: 'topic' },
-  { tool: 'discover_devices', desc: '发现局域网 ONVIF 设备', args: 'interface · sweep · sweep_only · sweep_target · duration · no_cache' },
-  { tool: 'audit_target', desc: '被动安全态势与已知 CVE 指纹匹配（支持离线）', args: 'target（在线）· offline · vendor · model · firmware · banner · json · confirm' },
-  { tool: 'hunt_lan', desc: '局域网狩猎：ONVIF/RTSP/HTTP/MJPEG/WebRTC/miIO/手机 App', args: 'target*（CIDR/IP/网卡/all）· ports · deep · all_http · wide · inventory · mdns · ssdp · allow_untrusted_discovery_text · threads · timeout' },
-  { tool: 'scan_target', desc: '完整评估：ONVIF 认证 → 枚举 → RTSP → 通道', args: 'target* · onvif_username/password · username/password · threads · timeout · no_video · skip_onvif · skip_rtsp' },
-  { tool: 'onvif_query', desc: 'ONVIF 单项枚举', args: 'target* · action*（info/users/network/profiles/streams/snapshots/osd/logs/ptz）· onvif_port · username · password' },
-  { tool: 'onvif_control', desc: 'ONVIF 控制，危险动作需确认', args: 'target* · action*（reboot/reset/move/deface/undeface）· confirm · direction · seconds · message' },
+  { tool: 'pwncamera_help', desc: '命令总览、单命令用法或离线手册页', args: 'topic · man' },
+  { tool: 'discover_devices', desc: '发现局域网 ONVIF 设备（支持 mDNS/SSDP 门控）', args: 'interface · sweep · sweep_only · sweep_target · duration · round · mdns · ssdp · allow_untrusted_discovery_text · no_cache' },
+  { tool: 'audit_target', desc: '被动安全态势与已知 CVE 指纹匹配（支持离线与 --scope）', args: 'target（在线）· offline · vendor · model · firmware · banner · http_ports · json · confirm' },
+  { tool: 'hunt_lan', desc: '局域网狩猎：ONVIF/RTSP/HTTP/MJPEG/WebRTC/miIO/手机 App', args: 'target*（CIDR/IP/网卡/all）· ports · deep · all_http · wide · inventory · json · mdns · ssdp · allow_untrusted_discovery_text · threads · timeout' },
+  { tool: 'diff_reports', desc: '纯本地只读对比两份 audit / hunt JSON 报告', args: 'baseline_file + current_file 或 baseline_json + current_json · json' },
+  { tool: 'scan_target', desc: '完整评估：ONVIF 认证 → 枚举 → RTSP → 通道', args: 'target* · onvif_username/password · username/password · rate · gentle · lockout_limit · threads · timeout · no_video · audit' },
+  { tool: 'onvif_query', desc: 'ONVIF 只读单项枚举', args: 'target* · action*（info/users/network/profiles/streams/snapshots/osd/logs/ptz）· onvif_port · username · password · rate · gentle' },
+  { tool: 'onvif_control', desc: 'ONVIF 控制，危险动作需确认', args: 'target* · action*（reboot/reset/move/deface/undeface）· confirm · direction · seconds · message · rate · gentle' },
   { tool: 'rtsp_banner', desc: '读 Server 横幅并反推厂商', args: 'target* · port' },
-  { tool: 'rtsp_probe', desc: '探测一条完整 RTSP URL', args: 'url*' },
+  { tool: 'rtsp_probe', desc: '探测一条完整 rtsp:// 或 rtsps:// URL', args: 'url*' },
   { tool: 'rtsp_inspect', desc: 'SDP 深度解析与隐藏音频轨检测（confirm=true，默认仅私网）', args: 'target 或 url* · confirm* · port · username · password · json' },
-  { tool: 'rtsp_bruteforce', desc: '凭据 / 路径爆破，命中即停', args: 'target* · port · username · password · connection_string · threads · timeout' },
-  { tool: 'rtsp_channels', desc: '枚举 DVR/NVR 通道，含假阳性防护', args: 'target* · port · username · password · multi_channel' },
-  { tool: 'rtsp_snapshot', desc: '抓取单帧 JPEG（需要 ffmpeg）', args: 'target* · port · username · password · out' },
-  { tool: 'vendors_list', desc: '内建厂商知识库（可按关键词过滤）', args: 'keyword' },
-  { tool: 'scope_status', desc: '查看授权边界 / 审计状态，或预检目标', args: 'target（预检；留空显示当前边界）' },
-  { tool: 'cache_manage', desc: '查看 / 清理本机缓存，clear 需确认', args: 'action*（list/show/clear/path）· target · confirm' },
+  { tool: 'rtsp_bruteforce', desc: '凭据 / 路径爆破，命中即停', args: 'target* · port · username · password · connection_string · rate · gentle · lockout_limit · threads · timeout' },
+  { tool: 'rtsp_channels', desc: '枚举 DVR/NVR 通道，含假阳性防护', args: 'target* · port · username · password · multi_channel · rate · gentle' },
+  { tool: 'rtsp_snapshot', desc: '抓取单帧 JPEG（需要 ffmpeg，支持多模态图片回传）', args: 'target* · port · username · password · out · include_image' },
+  { tool: 'vendors_list', desc: '内建厂商知识库或 MAC/OUI 离线反推厂商', args: 'keyword · mac' },
+  { tool: 'scope_status', desc: '查看授权边界、预检目标或查看最近审计日志', args: 'action（show/check/log）· target · limit' },
+  { tool: 'cache_manage', desc: '查看 / 清理本机缓存与加密状态，clear 需确认', args: 'action*（list/show/status/clear/path）· target · confirm' },
   { tool: 'update_check', desc: '只读检查新版本，不下载', args: '—' },
 ]
 
@@ -574,7 +575,7 @@ export const faqs: FaqItem[] = [
   {
     question: 'LLM 客户端怎么接入 pwncamera？',
     answer:
-      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 18 个工具（发现、局域网狩猎、评估/态势、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍/SDP 解析、厂商、缓存、更新检查）。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1。接好后在对话里直接说目标就行，例如「评估 192.168.1.10，ONVIF 试 admin/admin」；服务端还会在 initialize 里给出推荐流程 discover_devices → onvif_query → rtsp_channels → rtsp_snapshot。工具结果放在 content[].text；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
+      'pwncamera mcp 会启动一个 MCP（Model Context Protocol）stdio 服务端，Claude Desktop / Cursor 等客户端把 command 配成 pwncamera、args 配成 ["mcp"] 即可，共 19 个带 ToolAnnotations 的工具（发现、局域网狩猎、评估/态势、整改复测对比、ONVIF 枚举/控制、RTSP 探测/爆破/通道/抓拍/SDP 解析、厂商、边界与审计、缓存、更新检查），同时暴露只读 Resources（status/scope/cache/audit/man）、4 个预设 Prompts 与 logging/setLevel。日志只写 stderr：默认记录每次请求与工具名、耗时与输出大小，排查时把 args 改成 ["mcp","-v"] 或设 PWNCAMERA_MCP_VERBOSE=1（口令字段自动脱敏）。工具结果放在 content[].text（json=true 附带 structuredContent，rtsp_snapshot 可选回传 image 块）；工具描述中英双语；危险动作必须显式 confirm=true，否则返回 isError=true 并拒绝执行。stdout 只走 JSON-RPC，日志在 stderr。',
   },
   {
     question: '能否对公网摄像头直接跑？',

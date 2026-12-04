@@ -2,41 +2,72 @@
 //
 // 目标：让 Claude Desktop / Cursor / 自建 agent 之类的 LLM 客户端
 // 通过标准 MCP stdio 通道调用 pwncamera 的能力（发现设备、ONVIF 枚举、
-// RTSP 探测、抓拍等），而不需要模型自己去拼 shell 命令。
+// RTSP 探测、抓拍、态势评估与整改复测对比等），而不需要模型自己去拼 shell 命令。
 //
 // 协议要点（MCP stdio transport）：
 //   - 每条 JSON-RPC 2.0 报文一行，行内不允许有裸换行；
 //   - 只允许 stdout 写协议报文，日志一律走 stderr；
-//   - 工具返回 content[].text，模型直接读文本。
+//   - 支持 tools（含 ToolAnnotations / structuredContent / image）、resources、prompts 与 logging/setLevel。
 package mcp
 
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ctkqiang/pwncamera/internal/model"
+	"github.com/ctkqiang/pwncamera/internal/network/common"
 	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
 
-// JSON-RPC 2.0 错误码。
+// JSON-RPC 2.0 & MCP 错误码。
 const (
-	codeParseError     = -32700
-	codeInvalidRequest = -32600
-	codeMethodNotFound = -32601
-	codeInvalidParams  = -32602
-	codeInternalError  = -32603
+	codeParseError       = -32700
+	codeInvalidRequest   = -32600
+	codeMethodNotFound   = -32601
+	codeInvalidParams    = -32602
+	codeInternalError    = -32603
+	codeResourceNotFound = -32002
 )
 
+// defaultMaxOutputBytes 限制单次工具返回给 LLM 的最大文本字节数，防止巨型扫描输出撑爆上下文窗口。
+const defaultMaxOutputBytes = 512 << 10
+
 // 支持的协议版本（新到旧）。客户端请求哪个就回哪个，未知版本回最新的。
-var supportedProtocolVersions = []string{"2025-06-18", "2025-03-26", "2024-11-05"}
+var supportedProtocolVersions = []string{"2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"}
+
+// validLogLevels 是 MCP 规范沿用的 RFC 5424 日志级别集合。
+var validLogLevels = map[string]bool{
+	"debug":     true,
+	"info":      true,
+	"notice":    true,
+	"warning":   true,
+	"error":     true,
+	"critical":  true,
+	"alert":     true,
+	"emergency": true,
+}
+
+// sensitiveLogKeys 是在 -v 报文日志里需要脱敏的字段名（小写）。
+var sensitiveLogKeys = map[string]bool{
+	"password":       true,
+	"onvif_password": true,
+	"rtsp_password":  true,
+	"pass":           true,
+	"authorization":  true,
+	"token":          true,
+	"secret":         true,
+}
 
 // request 是入站报文。通知（notification）没有 id。
 type request struct {
@@ -47,7 +78,8 @@ type request struct {
 }
 
 func (r request) isNotification() bool {
-	return len(r.ID) == 0 || string(r.ID) == "null"
+	trimmed := bytes.TrimSpace(r.ID)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
 // response 是出站报文。
@@ -72,6 +104,8 @@ type Options struct {
 	Scope string
 	// AuditLog 可选覆盖 JSONL 审计日志路径。
 	AuditLog string
+	// MaxOutputBytes 限制单次工具文本输出的最大字节数；<= 0 使用默认值（512KB）。
+	MaxOutputBytes int
 }
 
 // requestMeta 记录当前报文，供响应日志复用（服务端顺序处理，用字段足够）。
@@ -90,11 +124,14 @@ type server struct {
 
 	writeMu sync.Mutex
 
-	verbose  bool
-	messages int
-	current  requestMeta
+	verbose        bool
+	logLevel       string
+	maxOutputBytes int
+	messages       int
+	current        requestMeta
 
 	tools       map[string]tool
+	prompts     map[string]promptDefinition
 	initialized bool
 	clientInfo  string
 }
@@ -106,18 +143,30 @@ func Serve(input io.Reader, output io.Writer, logger io.Writer) error {
 	return ServeWithOptions(input, output, logger, Options{})
 }
 
-// ServeWithOptions 与 Serve 相同，但可以打开详细日志。
+// ServeWithOptions 与 Serve 相同，但可以打开详细日志与护栏选项。
 //
 // 日志只写 stderr：stdout 是 JSON-RPC 通道，客户端会按行解析，
 // 多一个字节都会破坏握手（这一点在 MCP 日志改造时最容易踩到）。
 func ServeWithOptions(input io.Reader, output io.Writer, logger io.Writer, options Options) error {
+	return ServeContext(context.Background(), input, output, logger, options)
+}
+
+// ServeContext 与 ServeWithOptions 相同，额外支持通过 ctx 优雅停止循环。
+func ServeContext(ctx context.Context, input io.Reader, output io.Writer, logger io.Writer, options Options) error {
 	if logger == nil {
 		logger = io.Discard
 	}
 
-	// MCP 没有终端：禁止读 stdin 的交互提示，也禁止任何「自动确认」残留。
+	// MCP 没有终端：禁止读 stdin 的交互提示，也禁止任何「自动确认」残留；
+	// 退出时恢复原有交互状态，避免污染同进程测试。
+	previousInteractive := utilities.Interactive()
 	utilities.SetInteractive(false)
 	utilities.SetAutoConfirm(false)
+	defer func() {
+		utilities.SetAutoConfirm(false)
+		utilities.SetInteractive(previousInteractive)
+		common.SetGlobalRateLimit(0)
+	}()
 
 	previousSource := storage.AuditSource()
 	storage.SetAuditSource("mcp")
@@ -140,27 +189,49 @@ func ServeWithOptions(input io.Reader, output io.Writer, logger io.Writer, optio
 		defer storage.SetActiveAuditLogPath(previousAudit)
 	}
 
+	maxOutputBytes := options.MaxOutputBytes
+	if maxOutputBytes <= 0 {
+		maxOutputBytes = defaultMaxOutputBytes
+	}
+
+	logLevel := "info"
+	if options.Verbose {
+		logLevel = "debug"
+	}
+
 	instance := &server{
-		input:   bufio.NewReaderSize(input, 1<<20),
-		output:  bufio.NewWriterSize(output, 1<<20),
-		logger:  logger,
-		verbose: options.Verbose,
-		tools:   buildTools(),
+		input:          bufio.NewReaderSize(input, 1<<20),
+		output:         bufio.NewWriterSize(output, 1<<20),
+		logger:         logger,
+		verbose:        options.Verbose,
+		logLevel:       logLevel,
+		maxOutputBytes: maxOutputBytes,
+		tools:          buildTools(),
+		prompts:        buildPrompts(),
 	}
 
-	if instance.verbose {
-		instance.logVerbose("工具清单: %s", strings.Join(registeredToolNames(), ", "))
+	if instance.isVerbose() {
+		instance.logVerbose("工具清单: %s", strings.Join(instance.toolNames(), ", "))
 	}
 
-	return instance.loop()
+	return instance.loop(ctx)
+}
+
+func (s *server) isVerbose() bool {
+	return s.verbose || s.logLevel == "debug"
 }
 
 // loop 逐行读报文、逐条应答。
 //
 // 顺序处理而不是并发：工具调用里可能有扫描、探测等长任务，并发会让
 // 输出顺序与模型预期不符；MCP 客户端本身也是「一次调用等一个结果」。
-func (s *server) loop() error {
+func (s *server) loop(ctx context.Context) error {
 	for {
+		if ctx != nil && ctx.Err() != nil {
+			s.logf("上下文已取消，服务退出（共处理 %d 条报文）", s.messages)
+			return nil
+		}
+
 		line, err := s.input.ReadBytes('\n')
 		if len(line) > 0 {
 			trimmed := bytes.TrimSpace(line)
@@ -186,11 +257,19 @@ func (s *server) loop() error {
 // handleLine 处理一条报文。
 func (s *server) handleLine(line []byte) error {
 	started := time.Now()
+	// 每次先清空上一条报文的元数据，避免解析失败时错误日志串用前一次请求的 method/id。
+	s.current = requestMeta{started: started}
 
 	// 超长行直接拒绝：避免被畸形输入拖死内存。
 	if len(line) > 8<<20 {
 		s.logf("!! 拒绝超长报文: %d 字节（上限 8MB）", len(line))
 		return s.writeError(nil, codeInvalidRequest, "报文超过 8MB 上限", nil)
+	}
+
+	// MCP 2025-06-18 起移除 JSON-RPC 批处理数组；遇到数组给出明确错误而非 Go 类型解析报错。
+	if len(line) > 0 && line[0] == '[' {
+		s.logf("!! 拒绝批量 JSON-RPC 数组报文")
+		return s.writeError(nil, codeInvalidRequest, "MCP stdio 传输不支持 JSON-RPC 批处理数组，请逐行发送单条报文", nil)
 	}
 
 	var incoming request
@@ -202,6 +281,11 @@ func (s *server) handleLine(line []byte) error {
 	if incoming.JSONRPC != "2.0" {
 		s.logf("!! 拒绝非 JSON-RPC 2.0 报文: %s", truncateLog(string(line), 160))
 		return s.writeError(incoming.ID, codeInvalidRequest, "只支持 JSON-RPC 2.0", nil)
+	}
+
+	if strings.TrimSpace(incoming.Method) == "" {
+		s.logf("!! 拒绝缺少 method 的报文")
+		return s.writeError(incoming.ID, codeInvalidRequest, "请求缺少 method 字段", nil)
 	}
 
 	s.messages++
@@ -217,7 +301,7 @@ func (s *server) handleLine(line []byte) error {
 	return s.dispatch(incoming)
 }
 
-// logIncoming 输出入站报文摘要；详细模式下再附原文。
+// logIncoming 输出入站报文摘要；详细模式下再附脱敏后的报文原文。
 func (s *server) logIncoming(incoming request, line []byte) {
 	suffix := ""
 	if s.current.tool != "" {
@@ -230,8 +314,8 @@ func (s *server) logIncoming(incoming request, line []byte) {
 		s.logf("-> %s id=%s%s", incoming.Method, s.current.id, suffix)
 	}
 
-	if s.verbose {
-		s.logVerbose("   请求原文: %s", truncateLog(string(bytes.TrimSpace(line)), 1500))
+	if s.isVerbose() {
+		s.logVerbose("   请求原文: %s", truncateLog(redactSensitiveLine(line), 1500))
 	}
 }
 
@@ -243,12 +327,17 @@ func (s *server) dispatch(incoming request) error {
 	case "notifications/initialized", "initialized":
 		s.initialized = true
 		return nil
+	case "notifications/cancelled":
+		s.handleCancelledNotification(incoming)
+		return nil
 	case "ping":
 		if incoming.isNotification() {
 			return nil
 		}
 
 		return s.writeResult(incoming.ID, map[string]any{})
+	case "logging/setLevel":
+		return s.handleLoggingSetLevel(incoming)
 	case "tools/list":
 		if incoming.isNotification() {
 			return nil
@@ -258,18 +347,27 @@ func (s *server) dispatch(incoming request) error {
 	case "tools/call":
 		return s.handleToolCall(incoming)
 	case "resources/list":
-		// 本服务不暴露 resources，但部分客户端会先探测，回空列表更友好。
 		if incoming.isNotification() {
 			return nil
 		}
 
-		return s.writeResult(incoming.ID, map[string]any{"resources": []any{}})
+		return s.writeResult(incoming.ID, map[string]any{"resources": s.resourceList()})
+	case "resources/templates/list":
+		if incoming.isNotification() {
+			return nil
+		}
+
+		return s.writeResult(incoming.ID, map[string]any{"resourceTemplates": s.resourceTemplateList()})
+	case "resources/read":
+		return s.handleResourceRead(incoming)
 	case "prompts/list":
 		if incoming.isNotification() {
 			return nil
 		}
 
-		return s.writeResult(incoming.ID, map[string]any{"prompts": []any{}})
+		return s.writeResult(incoming.ID, map[string]any{"prompts": s.promptList()})
+	case "prompts/get":
+		return s.handlePromptGet(incoming)
 	default:
 		if incoming.isNotification() {
 			return nil
@@ -279,8 +377,64 @@ func (s *server) dispatch(incoming request) error {
 	}
 }
 
+// handleCancelledNotification 记录客户端取消通知。
+func (s *server) handleCancelledNotification(incoming request) {
+	var params struct {
+		RequestID json.RawMessage `json:"requestId"`
+		Reason    string          `json:"reason"`
+	}
+
+	if len(incoming.Params) > 0 {
+		_ = json.Unmarshal(incoming.Params, &params)
+	}
+
+	reqID := formatRequestID(params.RequestID)
+	if reason := strings.TrimSpace(params.Reason); reason != "" {
+		s.logf(".. 客户端取消请求 id=%s（原因：%s）", reqID, truncateLog(reason, 160))
+	} else {
+		s.logf(".. 客户端取消请求 id=%s", reqID)
+	}
+}
+
+// handleLoggingSetLevel 实现 MCP logging/setLevel 方法。
+func (s *server) handleLoggingSetLevel(incoming request) error {
+	if incoming.isNotification() {
+		return nil
+	}
+
+	if len(incoming.Params) == 0 {
+		return s.writeError(incoming.ID, codeInvalidParams, "logging/setLevel 缺少参数", nil)
+	}
+
+	var params struct {
+		Level string `json:"level"`
+	}
+
+	if err := json.Unmarshal(incoming.Params, &params); err != nil {
+		return s.writeError(incoming.ID, codeInvalidParams, "参数解析失败: "+err.Error(), nil)
+	}
+
+	level := strings.ToLower(strings.TrimSpace(params.Level))
+	if !validLogLevels[level] {
+		return s.writeError(incoming.ID, codeInvalidParams, "无效的日志级别: "+params.Level, map[string]any{
+			"allowed": []string{"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"},
+		})
+	}
+
+	s.logLevel = level
+	if level == "debug" {
+		s.verbose = true
+	}
+
+	return s.writeResult(incoming.ID, map[string]any{"level": level})
+}
+
 // handleInitialize 完成协议握手。
 func (s *server) handleInitialize(incoming request) error {
+	if incoming.isNotification() {
+		return nil
+	}
+
 	var params struct {
 		ProtocolVersion string `json:"protocolVersion"`
 		ClientInfo      struct {
@@ -304,6 +458,12 @@ func (s *server) handleInitialize(incoming request) error {
 		"protocolVersion": version,
 		"capabilities": map[string]any{
 			"tools": map[string]any{"listChanged": false},
+			"resources": map[string]any{
+				"subscribe":   false,
+				"listChanged": false,
+			},
+			"prompts": map[string]any{"listChanged": false},
+			"logging": map[string]any{},
 		},
 		"serverInfo": map[string]any{
 			"name":    "pwncamera",
@@ -346,21 +506,29 @@ func (s *server) handleToolCall(incoming request) error {
 		return s.writeError(incoming.ID, codeInvalidParams, "参数解析失败: "+err.Error(), nil)
 	}
 
-	definition, exists := s.tools[params.Name]
-	if !exists {
-		return s.writeError(incoming.ID, codeInvalidParams, "未知工具: "+params.Name, map[string]any{
+	toolName := strings.TrimSpace(params.Name)
+	if toolName == "" {
+		return s.writeError(incoming.ID, codeInvalidParams, "tools/call 缺少 name 参数", map[string]any{
 			"available": s.toolNames(),
 		})
 	}
 
-	s.current.tool = params.Name
+	definition, exists := s.tools[toolName]
+	if !exists {
+		return s.writeError(incoming.ID, codeInvalidParams, "未知工具: "+toolName, map[string]any{
+			"available": s.toolNames(),
+		})
+	}
+
+	s.current.tool = toolName
 
 	toolStarted := time.Now()
-	text, callErr := definition.handler(params.Arguments)
+	toolRes, callErr := invokeToolSafely(definition, params.Arguments)
 	isError := callErr != nil
 
-	s.recordToolAudit(params.Name, params.Arguments, toolStarted, callErr)
+	s.recordToolAudit(toolName, params.Arguments, toolStarted, callErr)
 
+	text := toolRes.text
 	if callErr != nil {
 		if text != "" {
 			text += "\n"
@@ -369,8 +537,15 @@ func (s *server) handleToolCall(incoming request) error {
 		text += "错误: " + callErr.Error()
 	}
 
-	if text == "" {
+	if text == "" && len(toolRes.extraContent) == 0 {
 		text = "（无输出）"
+	}
+
+	truncated := false
+	if s.maxOutputBytes > 0 && len(text) > s.maxOutputBytes {
+		text = truncateOutputBytes(text, s.maxOutputBytes)
+		truncated = true
+		toolRes.structuredContent = nil
 	}
 
 	// 工具行单独记录：客户端排障时最想看的就是「调了哪个工具、跑了多久、多大输出」。
@@ -378,24 +553,69 @@ func (s *server) handleToolCall(incoming request) error {
 
 	if callErr != nil {
 		s.logf("<- tools/call id=%s %s name=%s 失败: %s",
-			s.current.id, elapsed, params.Name, truncateLog(callErr.Error(), 200))
+			s.current.id, elapsed, toolName, truncateLog(callErr.Error(), 200))
 	} else {
-		s.logf("<- tools/call id=%s %s name=%s %d 字节",
-			s.current.id, elapsed, params.Name, len(text))
+		extra := ""
+		if len(toolRes.extraContent) > 0 {
+			extra = fmt.Sprintf(" +%d 附件", len(toolRes.extraContent))
+		}
+		if truncated {
+			extra += "（已截断）"
+		}
+		s.logf("<- tools/call id=%s %s name=%s %d 字节%s",
+			s.current.id, elapsed, toolName, len(text), extra)
 	}
 
-	if s.verbose {
+	if s.isVerbose() {
 		s.logVerbose("   工具输出预览: %s", truncateLog(strings.ReplaceAll(text, "\n", " | "), 600))
 	}
 
+	content := make([]any, 0, 1+len(toolRes.extraContent))
+	if text != "" {
+		content = append(content, map[string]any{"type": "text", "text": text})
+	}
+	for _, block := range toolRes.extraContent {
+		content = append(content, block)
+	}
+
 	result := map[string]any{
-		"content": []any{
-			map[string]any{"type": "text", "text": text},
-		},
+		"content": content,
 		"isError": isError,
 	}
 
+	if !isError && len(toolRes.structuredContent) > 0 {
+		result["structuredContent"] = toolRes.structuredContent
+	}
+
 	return s.writeResult(incoming.ID, result)
+}
+
+// invokeToolSafely 带 panic 恢复与全局状态清理地执行工具，防止单次工具异常拖垮整个 MCP 进程。
+func invokeToolSafely(definition tool, arguments map[string]any) (res toolResult, err error) {
+	defer func() {
+		common.SetGlobalRateLimit(0)
+		utilities.SetVerbose(false)
+		if recovered := recover(); recovered != nil {
+			err = fmt.Errorf("工具 %s 发生内部错误: %v", definition.name, recovered)
+		}
+	}()
+
+	return definition.handler(arguments)
+}
+
+// truncateOutputBytes 按 UTF-8 字符边界安全截断超长文本，避免截断多字节中文产生乱码。
+func truncateOutputBytes(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+
+	notice := fmt.Sprintf("\n\n...[输出已截断：原始 %d 字节，保留前 %d 字节，可缩小范围或关闭 inventory/deep 后重试]", len(text), cut)
+	return text[:cut] + notice
 }
 
 // writeResult 写一条成功应答。
@@ -411,7 +631,7 @@ func (s *server) writeResult(id json.RawMessage, result any) error {
 
 // writeError 写一条错误应答；id 为空时按规范用 null。
 func (s *server) writeError(id json.RawMessage, code int, message string, data any) error {
-	if len(id) == 0 {
+	if len(bytes.TrimSpace(id)) == 0 {
 		id = json.RawMessage("null")
 	}
 
@@ -441,7 +661,7 @@ func (s *server) writeError(id json.RawMessage, code int, message string, data a
 	s.logf("!! %s id=%s %s 错误 %d: %s",
 		method, requestID, elapsed, code, truncateLog(message, 300))
 
-	if s.verbose {
+	if s.isVerbose() {
 		s.logVerbose("   错误数据: %s", truncateLog(toJSON(data), 600))
 	}
 
@@ -502,7 +722,7 @@ func (s *server) logResult(result any) {
 		method, s.current.id, utilities.FormatDuration(s.elapsed()),
 		summarizeResult(method, result))
 
-	if s.verbose {
+	if s.isVerbose() {
 		s.logVerbose("   应答原文: %s", truncateLog(toJSON(result), 1500))
 	}
 }
@@ -524,11 +744,37 @@ func summarizeResult(method string, result any) string {
 			return fmt.Sprintf("%d 个工具", len(tools))
 		}
 
+	case "resources/list":
+		if resources, ok := document["resources"].([]any); ok {
+			return fmt.Sprintf("%d 个资源", len(resources))
+		}
+
+	case "resources/templates/list":
+		if templates, ok := document["resourceTemplates"].([]any); ok {
+			return fmt.Sprintf("%d 个资源模板", len(templates))
+		}
+
+	case "resources/read":
+		if contents, ok := document["contents"].([]any); ok {
+			return fmt.Sprintf("%d 段内容", len(contents))
+		}
+
+	case "prompts/list":
+		if prompts, ok := document["prompts"].([]any); ok {
+			return fmt.Sprintf("%d 个提示词模板", len(prompts))
+		}
+
+	case "prompts/get":
+		return "已生成提示词"
+
+	case "logging/setLevel":
+		if level, ok := document["level"].(string); ok {
+			return "日志级别=" + level
+		}
+		return "已更新日志级别"
+
 	case "ping":
 		return "pong"
-
-	case "resources/list", "prompts/list":
-		return "空列表"
 	}
 
 	return fmt.Sprintf("%d 字节", len(toJSON(result)))
@@ -536,7 +782,7 @@ func summarizeResult(method string, result any) string {
 
 // logVerbose 只在详细模式输出：报文原文、输出预览这类可能很长的内容。
 func (s *server) logVerbose(format string, args ...any) {
-	if !s.verbose {
+	if !s.isVerbose() {
 		return
 	}
 
@@ -570,9 +816,76 @@ func requestToolName(incoming request) string {
 	return params.Name
 }
 
+// redactSensitiveLine 在 -v 详细日志里对口令与 URL 凭据脱敏，避免客户端日志文件落盘明文密码。
+func redactSensitiveLine(line []byte) string {
+	trimmed := bytes.TrimSpace(line)
+	var decoded any
+	if err := json.Unmarshal(trimmed, &decoded); err != nil {
+		return string(trimmed)
+	}
+
+	redacted := redactValue("", decoded)
+	encoded, err := json.Marshal(redacted)
+	if err != nil {
+		return string(trimmed)
+	}
+
+	return string(encoded)
+}
+
+func redactValue(key string, value any) any {
+	lowerKey := strings.ToLower(strings.TrimSpace(key))
+
+	switch typed := value.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(typed))
+		for k, v := range typed {
+			out[k] = redactValue(k, v)
+		}
+		return out
+
+	case []any:
+		out := make([]any, len(typed))
+		for i, item := range typed {
+			out[i] = redactValue(key, item)
+		}
+		return out
+
+	case string:
+		if typed == "" {
+			return typed
+		}
+		if sensitiveLogKeys[lowerKey] {
+			return "[REDACTED]"
+		}
+		if (lowerKey == "url" || lowerKey == "uri") && strings.Contains(typed, "://") && strings.Contains(typed, "@") {
+			return redactURLCredentials(typed)
+		}
+		return typed
+
+	default:
+		return value
+	}
+}
+
+func redactURLCredentials(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.User == nil {
+		return raw
+	}
+
+	username := parsed.User.Username()
+	if _, hasPassword := parsed.User.Password(); hasPassword {
+		parsed.User = url.UserPassword(username, "REDACTED")
+	}
+
+	return parsed.String()
+}
+
 // truncateLog 按字符截断日志正文，并去掉换行，保证一条日志只占一行。
 func truncateLog(value string, limit int) string {
 	value = strings.ReplaceAll(value, "\r", "")
+	value = strings.ReplaceAll(value, "\n", " ")
 
 	runes := []rune(value)
 	if len(runes) > limit {
@@ -609,6 +922,15 @@ func (s *server) recordToolAudit(toolName string, arguments map[string]any, star
 	}
 	if target == "" {
 		target = stringArg(arguments, "url", "")
+	}
+	if target == "" {
+		target = stringArg(arguments, "interface", "")
+	}
+	if target == "" {
+		target = stringArg(arguments, "baseline_file", "")
+	}
+	if target == "" && toolName == "audit_target" && boolArg(arguments, "offline", false) {
+		target = "offline"
 	}
 
 	destructive := false
