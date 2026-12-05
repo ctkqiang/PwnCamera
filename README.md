@@ -24,6 +24,10 @@
   MJPEG 流、WebRTC 网关（MediaMTX / go2rtc）、手机端 IP 摄像头 App（IP Webcam / DroidCam）
   与只连云端的米家摄像头；每条结果都带判定证据，`--inventory` 还能列出全部在线设备，
   手机摄像头可用 `--grab` 存首帧、`--play` 直接预览。
+- **手机 App**：[`mobile/`](mobile/) 是 Fyne 写成的 Android / iOS 应用，Bundle ID
+  `xin.ctkqiang.pwncamera`；一键扫描当前 Wi-Fi、复用同一套发现协议，支持主题/中英双语
+  与开发者信息，发现手机摄像头后可直接保存首帧。
+
 - **可被 LLM 调用**：`pwncamera mcp` 起一个 MCP（Model Context Protocol）stdio 服务端，
   提供 19 个工具（带 ToolAnnotations 与 structuredContent）、只读 Resources 与预设 Prompts，直接接进 Claude Desktop / Cursor / 自建 agent，详见下文 MCP 章节。
 - **看得懂的过程**：每一步都有编号、耗时与结果，`-v` 展开「为什么这么做」的判定依据。
@@ -109,6 +113,37 @@ make termux           # 交叉编译 Termux 产物
 | `ffprobe` | RTSP 兼容性兜底探测 | 随 ffmpeg 套件 |
 
 缺依赖时命令会明确报错并给出安装方式，不会静默降级。
+
+### 移动端 App（Fyne / Android / iOS）
+
+仓库的 [`mobile/`](mobile/) 是一个独立 Go module 的 Fyne 移动应用，Bundle ID 为
+`xin.ctkqiang.pwncamera`。它复用主仓库的 ONVIF / RTSP / HTTP / mDNS / SSDP /
+miIO 发现逻辑，在手机上扫描当前 Wi-Fi 的 `/24` 网段：
+
+- 一键扫描 → 设备卡片 → 详情（协议、厂商、媒体地址、证据）；
+- 手机摄像头应用（IP Webcam / DroidCam / Iriun / EpocCam / Camo / CameraFi）单独标记；
+- 保存 HTTP 摄像头首帧；
+- 偏好设置里可选主题（跟随系统 / 浅色 / 深色）、语言（跟随系统 / English / 简体中文），
+  并展示开发者信息；
+- 应用图标复用 `assets/logo.png`。
+
+| 发现 | 偏好设置 |
+| --- | --- |
+| <img src="mobile/screenshots/scan-en.png" alt="PwnCamera 移动端发现页" width="300"> | <img src="mobile/screenshots/prefs-zh.png" alt="PwnCamera 移动端偏好设置" width="300"> |
+
+构建：
+
+```bash
+make mobile               # 桌面调试产物：build/pwncamera-mobile
+make mobile-test          # 移动端单元测试
+make mobile-android       # Android APK（需要 Android SDK + NDK + fyne CLI）
+```
+
+详细前置依赖、iOS 构建、截图与网络边界见 [`mobile/README.md`](mobile/README.md)。
+Android debug APK 已在模拟器上验证：可发现宿主上的 fake IP Webcam、展示详情并保存首帧。
+
+> 移动端只扫描当前 Wi-Fi 的 `/24`；商场 `/16` 或跨 VLAN 目标请用桌面版
+> `pwncamera hunt --wide`。AP 隔离、纯云端设备以及「远程打开摄像头」都不在能力范围内。
 
 ---
 

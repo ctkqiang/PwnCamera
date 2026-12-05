@@ -17,3 +17,12 @@ build/
 .pwncamera/
 *.mp4
 *.jpg
+
+# 移动端打包产物（不提交 APK / IPA）
+mobile/*.apk
+mobile/*.aab
+mobile/*.ipa
+mobile/build/
+mobile/fyne-cross/
+
+/mobile/mobile
