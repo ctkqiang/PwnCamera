@@ -143,6 +143,8 @@ make mobile-install       # 安装已有 APK
 
 `make mobile-android` 会自动读取 Android Studio 的 SDK / NDK / JBR，
 **不需要手动 export**；多设备时用 `ADB_SERIAL=<序列号>` 指定目标。
+APK 统一输出到 `build/android/PwnCamera.apk`；GitHub Actions 与 GitLab CI
+都会构建并上传 Android APK artifact（CI 用 arm64 以控制体积）。
 
 详细前置依赖、iOS 构建、截图与网络边界见 [`mobile/README.md`](mobile/README.md)。
 Android debug APK 已在模拟器上验证：可发现宿主上的 fake IP Webcam、展示详情并保存首帧。
@@ -512,8 +514,11 @@ Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识�
 自包含与转义/注入回归测试。
 
 CI：GitHub Actions（`.github/workflows/`）与 GitLab CI（`.gitlab-ci.yml`）跑同一套
-gofmt / vet / `go test -race` / 交叉编译 / 文档站构建；GitLab 侧额外把文档站产物
-发布到 Pages。发版仍只走 GitHub Releases（`pwncamera update` 的数据源）。
+gofmt / vet / `go test -race` / 交叉编译 / 文档站构建；两边都新增 Android APK
+构建作业（自动安装 Android SDK/NDK，arm64 artifact 上传到 `build/android/`）。
+GitLab 侧额外把文档站产物发布到 Pages；GitHub Release 也会构建并附带 APK。
+发版仍只走 GitHub Releases（`pwncamera update` 的数据源）。
+所有 CLI / MCP / APK 产物统一落在 `build/`，仓库根目录不再产生松散二进制。
 
 ### 目录结构
 
@@ -537,9 +542,12 @@ PwnCamera/
 │   ├── storage/                # 知识库解析、缓存、运行期路径、deface 档案
 │   ├── data/                   # 内嵌 YAML（厂商库、ONVIF 弱口令、MOTD）
 │   └── man/                    # 内嵌 Markdown 手册页
+├── mobile/                     # Fyne Android/iOS App（独立 Go module + scripts/android.sh）
+├── internal/lanscan/           # 移动端结构化扫描编排（复用 CLI 协议层）
 ├── tests/                      # 单元/端到端测试 + CLI 冒烟脚本
-├── .gitlab-ci.yml              # GitLab CI（与 GitHub Actions 对齐）
-├── .github/workflows/          # CI、Release、main 自动打标
+├── build/                      # 所有二进制 / APK / 报告产物（gitignore）
+├── .gitlab-ci.yml              # GitLab CI（含 Android APK job）
+├── .github/workflows/          # CI（含 Android APK job）、Release、main 自动打标
 └── makefile
 ```
 

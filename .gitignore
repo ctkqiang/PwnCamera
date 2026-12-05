@@ -26,3 +26,6 @@ mobile/build/
 mobile/fyne-cross/
 
 /mobile/mobile
+
+# 旧发布目录（统一改用 build/）
+/dist/

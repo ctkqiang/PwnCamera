@@ -25,6 +25,9 @@
   SDK / NDK / JBR 与 fyne / adb，不再要求用户 export 一堆变量；打包后
   若只有一台授权设备，自动 `adb install -r` 并启动应用。多设备时用
   `ADB_SERIAL` 指定；`make mobile-install` 可单独安装已有 APK。
+- **构建产物统一**：APK 输出到 `build/android/PwnCamera.apk`；GitHub Actions
+  与 GitLab CI 都新增 Android APK 构建作业（默认 arm64，上传 artifact）；
+  Release 与 GitLab 的二进制产物也统一落到 `build/`，不再使用 `dist/`。
 
 ### 限制
 

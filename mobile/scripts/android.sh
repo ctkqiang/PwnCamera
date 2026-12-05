@@ -17,7 +17,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MOBILE_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 REPO_DIR="$(cd "$MOBILE_DIR/.." && pwd)"
-APK_PATH="$MOBILE_DIR/PwnCamera.apk"
+APK_PATH="$REPO_DIR/build/android/PwnCamera.apk"
 APP_ID="xin.ctkqiang.pwncamera"
 ACTIVITY="$APP_ID/org.golang.app.GoNativeActivity"
 FYNE_TOOL_VERSION="v1.7.5"
@@ -208,39 +208,50 @@ print_env() {
 	fi
 }
 
+# restore_metadata 在打包结束后恢复 FyneApp.toml。函数用全局备份路径，
+# 保证 EXIT trap 在 function scope 结束后仍能读取。
+restore_metadata() {
+	if [[ -n "${METADATA_BACKUP:-}" && -f "${METADATA_BACKUP}" ]]; then
+		cp "$METADATA_BACKUP" "$MOBILE_DIR/FyneApp.toml"
+		rm -f "$METADATA_BACKUP"
+	fi
+}
+
 package_apk() {
 	local fyne_bin
 	fyne_bin="$(find_fyne)" || die "无法安装或定位 fyne CLI"
 
-	local metadata_backup
-	metadata_backup="$(mktemp)"
-	cp "$MOBILE_DIR/FyneApp.toml" "$metadata_backup"
+	METADATA_BACKUP="$(mktemp)"
+	cp "$MOBILE_DIR/FyneApp.toml" "$METADATA_BACKUP"
 
 	# Fyne 打包会改写 FyneApp.toml 的 Build 序号；构建结束恢复，
 	# 避免每次 make 都留下一个脏文件。
-	restore_metadata() {
-		cp "$metadata_backup" "$MOBILE_DIR/FyneApp.toml"
-		rm -f "$metadata_backup"
-	}
 	trap restore_metadata EXIT
 
+	local target_os="${ANDROID_ARCH:-android}"
+	local app_version="${APP_VERSION:-1.0.0}"
+	local app_build="${APP_BUILD:-1}"
 	log "使用 fyne CLI: $fyne_bin"
-	log "打包 Android APK …"
+	log "打包 Android APK（${target_os}，v${app_version}+${app_build}）…"
 	(
 		cd "$MOBILE_DIR"
 		"$fyne_bin" package \
-			-os android \
+			-os "$target_os" \
 			-app-id "$APP_ID" \
 			-name PwnCamera \
-			-app-version 1.0.0 \
-			-app-build 1 \
+			-app-version "$app_version" \
+			-app-build "$app_build" \
 			-icon Icon.png
 	)
 
 	trap - EXIT
 	restore_metadata
 
-	[[ -f "$APK_PATH" ]] || die "打包结束但未找到 $APK_PATH"
+	generated="$MOBILE_DIR/PwnCamera.apk"
+	[[ -f "$generated" ]] || die "打包结束但未找到 $generated"
+
+	mkdir -p "$(dirname "$APK_PATH")"
+	mv "$generated" "$APK_PATH"
 	log "APK: $APK_PATH"
 }
 

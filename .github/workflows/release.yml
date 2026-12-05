@@ -138,17 +138,17 @@ jobs:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
-          mkdir -p dist
+          mkdir -p build
           CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
             go build -trimpath \
               -ldflags "-s -w -X github.com/ctkqiang/pwncamera/internal/constants.BuildVersion=${VERSION}" \
-              -o "dist/${{ steps.meta.outputs.binary }}" ./cmd/pwncamera
+              -o "build/${{ steps.meta.outputs.binary }}" ./cmd/pwncamera
 
       - name: 打包
         run: |
           set -e
-          cp README.md LICENSE dist/
-          cd dist
+          cp README.md LICENSE build/
+          cd build
 
           if [ "${{ matrix.goos }}" = "windows" ]; then
             zip -9 "${{ steps.meta.outputs.asset }}" pwncamera.exe README.md LICENSE
@@ -162,12 +162,90 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.meta.outputs.asset }}
-          path: dist/${{ steps.meta.outputs.asset }}
+          path: build/${{ steps.meta.outputs.asset }}
+          if-no-files-found: error
+
+  android:
+    name: android apk
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.validate.outputs.version }}
+      APP_BUILD: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.version }}
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mobile/go.mod
+          cache: true
+          cache-dependency-path: mobile/go.sum
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 准备 Android NDK
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            echo "::error::GitHub runner 上没有 Android SDK"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$SDKMGR" ]; then
+            echo "::error::找不到 sdkmanager"
+            exit 1
+          fi
+
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --sdk_root="$SDK" "platform-tools" "build-tools;34.0.0" >/dev/null
+
+          NDK_DIR="$(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$NDK_DIR" ]; then
+            "$SDKMGR" --sdk_root="$SDK" "ndk;27.0.12077973" >/dev/null
+            NDK_DIR="$SDK/ndk/27.0.12077973"
+          fi
+
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+
+      - name: 安装 Fyne CLI
+        run: go install fyne.io/tools/cmd/fyne@v1.7.5
+
+      - name: 构建 Android APK
+        env:
+          APP_VERSION: ${{ needs.validate.outputs.version }}
+        run: |
+          set -e
+          APP_VERSION="${APP_VERSION#v}" ./mobile/scripts/android.sh package
+          mkdir -p build/release
+          mv build/android/PwnCamera.apk "build/release/pwncamera_${VERSION#v}_android.apk"
+          ls -lh build/release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pwncamera-android-release
+          path: build/release/*.apk
           if-no-files-found: error
 
   release:
     name: publish
-    needs: [validate, build]
+    needs: [validate, build, android]
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.validate.outputs.version }}
@@ -180,7 +258,7 @@ jobs:
       - name: 收集产物
         uses: actions/download-artifact@v8
         with:
-          path: artifacts
+          path: build/release-artifacts
           merge-multiple: true
 
       # 校验文件让 `pwncamera update` 能在替换前验证完整性。
@@ -188,7 +266,7 @@ jobs:
         run: |
           set -e
           version="${VERSION#v}"
-          cd artifacts
+          cd build/release-artifacts
           ls -la
           sha256sum * > "pwncamera_${version}_checksums.txt"
           cat "pwncamera_${version}_checksums.txt"
@@ -200,7 +278,7 @@ jobs:
           name: ${{ env.VERSION }}
           generate_release_notes: true
           files: |
-            artifacts/*
+            build/release-artifacts/*
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

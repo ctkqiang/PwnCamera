@@ -58,8 +58,8 @@ SDK / NDK / JBR，并在打包完成后自动 `adb install -r` + 启动应用。
 ```bash
 cd /path/to/PwnCamera
 make mobile-android-env     # 只查看检测结果（SDK / NDK / JDK / adb / fyne）
-make mobile-android         # 打包；检测到唯一设备时自动安装并启动
-make mobile-install         # 安装已有 APK（不重新打包）
+make mobile-android         # 打包到 build/android/；唯一设备时自动安装并启动
+make mobile-install         # 安装已有 build/android/PwnCamera.apk
 ```
 
 检测顺序：
@@ -77,15 +77,16 @@ make mobile-install         # 安装已有 APK（不重新打包）
 ADB_SERIAL=emulator-5554 make mobile-android
 ```
 
-产物是 `mobile/PwnCamera.apk`（debug 签名，适合侧载测试）。
-手动调用 Fyne CLI 仍然可用，但不推荐日常使用：
+产物统一落在 `build/android/PwnCamera.apk`（debug 签名，适合侧载测试），
+不会污染 `mobile/` 目录。CI 默认构建 arm64 版本以控制 artifact 体积：
 
 ```bash
-cd mobile
-fyne package -os android \
-  -app-id xin.ctkqiang.pwncamera \
-  -name PwnCamera -app-version 1.0.0 -app-build 1 -icon Icon.png
+ANDROID_ARCH=android/arm64 make mobile-android   # 仅 arm64（CI 使用）
+ANDROID_ARCH=android make mobile-android         # 通用 APK（本机默认）
 ```
+所有构建都走 `mobile/scripts/android.sh`；它会在打包完成后把 APK 移到
+`build/android/`，并恢复 Fyne 自动改写的 `FyneApp.toml`。不要直接原地运行
+`fyne package`，否则会在 `mobile/` 留下松散 APK。
 
 ### iOS
 
