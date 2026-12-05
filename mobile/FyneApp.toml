@@ -1,0 +1,19 @@
+Website = "https://github.com/ctkqiang/PwnCamera"
+Languages = ["en", "zh"]
+
+[Details]
+Icon = "Icon.png"
+Name = "PwnCamera"
+ID = "xin.ctkqiang.pwncamera"
+Version = "1.0.0"
+Build = 1
+
+[Source]
+Repo = "https://github.com/ctkqiang/PwnCamera"
+Dir = "mobile"
+
+[LinuxAndBSD]
+GenericName = "LAN Camera Scanner"
+Categories = ["Network", "Security", "Utility"]
+Comment = "Discover ONVIF / RTSP / HTTP / mobile cameras on an authorized LAN"
+Keywords = ["camera", "onvif", "rtsp", "security", "network"]

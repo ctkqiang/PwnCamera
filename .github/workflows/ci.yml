@@ -133,6 +133,81 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  android:
+    name: Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANDROID_ARCH: "android/arm64"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: mobile/go.mod
+          cache: true
+          cache-dependency-path: mobile/go.sum
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: 准备 Android NDK
+        shell: bash
+        run: |
+          set -e
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$SDK" ] || [ ! -d "$SDK" ]; then
+            echo "::error::GitHub runner 上没有 Android SDK"
+            exit 1
+          fi
+
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+          SDKMGR="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMGR" ]; then
+            SDKMGR="$(command -v sdkmanager || true)"
+          fi
+          if [ -z "$SDKMGR" ]; then
+            echo "::error::找不到 sdkmanager"
+            exit 1
+          fi
+
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --sdk_root="$SDK" "platform-tools" "build-tools;34.0.0" >/dev/null
+
+          NDK_DIR="$(find "$SDK/ndk" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | sort -V | tail -1 || true)"
+          if [ -z "$NDK_DIR" ]; then
+            "$SDKMGR" --sdk_root="$SDK" "ndk;27.0.12077973" >/dev/null
+            NDK_DIR="$SDK/ndk/27.0.12077973"
+          fi
+
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "使用 NDK: $NDK_DIR"
+
+      - name: 安装 Fyne CLI
+        run: go install fyne.io/tools/cmd/fyne@v1.7.5
+
+      - name: 构建 Android APK
+        run: ./mobile/scripts/android.sh package
+
+      - name: 校验 APK
+        run: |
+          test -f build/android/PwnCamera.apk
+          ls -lh build/android/
+
+      - name: 上传 Android APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: pwncamera-android-apk
+          path: build/android/PwnCamera.apk
+          if-no-files-found: error
+          retention-days: 7
+
   docs:
     name: docs build
     runs-on: ubuntu-latest

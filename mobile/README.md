@@ -1,0 +1,146 @@
+# PwnCamera Mobile（Fyne）
+
+PwnCamera 的移动端伴侣应用：在已授权的 Wi-Fi 网段里发现摄像头服务，
+展示 ONVIF / RTSP / HTTP / 手机摄像头应用，并支持保存 HTTP 摄像头首帧。
+
+- **Bundle ID**：`xin.ctkqiang.pwncamera`
+- **技术栈**：Go + [Fyne v2](https://fyne.io/)（Material 风格、Android / iOS / 桌面）
+- **语言**：English / 简体中文 / 跟随系统
+- **主题**：System / Light / Dark
+- **作者**：钟智强（ctkqiang）/ 哪吒网络安全
+
+## 截图
+
+| 发现设备 | 偏好设置 |
+| --- | --- |
+| ![发现页](screenshots/scan-en.png) | ![偏好设置](screenshots/prefs-zh.png) |
+
+## 功能
+
+- **一键扫描当前 Wi-Fi 网段**：限制在本机 `/24`，避免手机上误扫 /16 造成几分钟等待。
+- **复用仓库协议逻辑**：`internal/lanscan` 调用的就是 CLI 的
+  `internal/network/onvif`、`rtsp`、`httpcam`、`discovery`、`storage` 等实现，
+  不是移动端另写一套。
+- **多协议结果卡片**：ONVIF、RTSP、HTTP(S) 面板、MJPEG、手机端 IP Webcam /
+  DroidCam / Iriun / EpocCam / Camo / CameraFi、雄迈 / 大华私有端口、mDNS / SSDP / miIO。
+- **设备详情**：查看协议、应用、厂商、面板标题、Server、证据列表与媒体地址；
+  可复制地址、复制流地址、浏览器打开、保存 HTTP 流首帧。
+- **偏好设置**：
+  - 主题：跟随系统 / 浅色 / 深色，立即生效并持久化；
+  - 语言：跟随系统 / English / 简体中文，切换后界面即时重建；
+  - 开发者信息、版本、包名、项目主页与授权提示。
+- **手机摄像头识别**：结果卡片带「手机摄像头」标记；详情里可直接保存首帧。
+- **不做的事**：不远程打开手机摄像头，不绕过 Android / iOS 权限，也不处理纯云端设备。
+
+## 运行 / 构建
+
+### 桌面调试
+
+```bash
+cd mobile
+go run .
+```
+
+桌面窗口只是为了开发调试；真正的目标是移动端。
+
+### Android
+
+前置：
+
+- Go 1.22+
+- Android Studio（已装 Android SDK + NDK）
+- `make`；Fyne CLI 若缺失会由脚本自动安装
+
+不需要 `export ANDROID_HOME` / `ANDROID_NDK_HOME`：仓库根目录的
+`make mobile-android` 会自动从 Android Studio 的默认安装路径读取
+SDK / NDK / JBR，并在打包完成后自动 `adb install -r` + 启动应用。
+
+```bash
+cd /path/to/PwnCamera
+make mobile-android-env     # 只查看检测结果（SDK / NDK / JDK / adb / fyne）
+make mobile-android         # 打包到 build/android/；唯一设备时自动安装并启动
+make mobile-install         # 安装已有 build/android/PwnCamera.apk
+```
+
+检测顺序：
+
+1. 环境变量（`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`ANDROID_NDK_HOME`、
+   `ANDROID_NDK_ROOT`、`JAVA_HOME`、`FYNE_BIN`、`ADB_SERIAL`）
+2. Android Studio 默认路径（macOS：`~/Library/Android/sdk`、
+   `/Applications/Android Studio.app/Contents/jbr/...`；Linux：`~/Android/Sdk`、
+   `/opt/android-studio/jbr`）
+3. SDK 下最新的 NDK
+
+多设备（手机 + 模拟器）时脚本不会猜目标，避免装错；指定序列号即可：
+
+```bash
+ADB_SERIAL=emulator-5554 make mobile-android
+```
+
+产物统一落在 `build/android/PwnCamera.apk`（debug 签名，适合侧载测试），
+不会污染 `mobile/` 目录。CI 默认构建 arm64 版本以控制 artifact 体积：
+
+```bash
+ANDROID_ARCH=android/arm64 make mobile-android   # 仅 arm64（CI 使用）
+ANDROID_ARCH=android make mobile-android         # 通用 APK（本机默认）
+```
+所有构建都走 `mobile/scripts/android.sh`；它会在打包完成后把 APK 移到
+`build/android/`，并恢复 Fyne 自动改写的 `FyneApp.toml`。不要直接原地运行
+`fyne package`，否则会在 `mobile/` 留下松散 APK。
+
+### iOS
+
+```bash
+cd mobile
+fyne package -os ios -app-id xin.ctkqiang.pwncamera \
+  -certificate "Apple Development: ..." -profile "你的 Provisioning Profile"
+```
+
+需要 macOS + Xcode + 有效开发者证书。
+
+> iOS 14+ 访问局域网需要 Info.plist 的 `NSLocalNetworkUsageDescription`，
+> 当前 Fyne CLI 生成的 Info.plist 不包含该键；在正式 iOS 发布前需要补上
+> （Android 已验证可用）。这也是本项目优先验证 Android 的原因。
+
+## 复用关系
+
+```text
+mobile/ (Fyne UI)
+   │
+   ├── internal/lanscan   ← 移动端结构化扫描编排（/24、进度、并发）
+   │      ├── internal/network/discovery  (WS-Discovery / mDNS / SSDP / miIO / ARP)
+   │      ├── internal/network/httpcam    (HTTP 摄像头指纹 / 抓帧)
+   │      ├── internal/network/onvif
+   │      ├── internal/network/rtsp
+   │      └── internal/storage            (OUI 厂商库)
+   │
+   └── Fyne v2.8.x（Material 主题、底部导航、持久化偏好）
+```
+
+`mobile` 是一个**独立 Go module**，通过 `replace github.com/ctkqiang/pwncamera => ../`
+引用主仓库；构建移动端时不需要把 Fyne 依赖塞进 CLI 的 `go.mod`。
+
+## 网络与授权
+
+- 只扫描本机 Wi-Fi 的当前 `/24`，不扫移动数据网段。
+- 需要 Wi-Fi 未开启 AP / 客户端隔离；隔离网络里手机无法访问摄像头。
+- 只发现**已经暴露在网络上**的服务；不远程开启摄像头。
+- 仅在已授权网段使用。应用内「偏好设置 → 仅限授权使用」有对应提示。
+
+## 测试
+
+```bash
+cd mobile
+go test ./...        # i18n key 完整性 / 语言解析 / 偏好映射
+go vet ./...
+
+cd ..
+go test ./internal/lanscan   # 网段上限、合并、抓帧指纹、端口扫描
+```
+
+Android 端到端验证（模拟器 + 宿主 fake IP Webcam）：
+
+1. 宿主上在 `8081` 起一个 MJPEG/IP Webcam 假服务；
+2. 模拟器扫描 `10.0.2.0/24`；
+3. 应用命中 `10.0.2.2:8081` 并显示「手机摄像头」；
+4. 点开详情可保存首帧。

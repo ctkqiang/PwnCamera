@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.14.0] — Fyne 移动端应用（Android / iOS）
+
+### 新增
+
+- 新增 [`mobile/`](mobile/) 独立 Go module 的 Fyne 移动应用，Bundle ID
+  `xin.ctkqiang.pwncamera`，复用主仓库的 ONVIF / RTSP / HTTP / mDNS / SSDP /
+  miIO 发现逻辑。
+- **发现页**：一键扫描当前 Wi-Fi `/24`，卡片展示服务、手机摄像头标记、
+  协议/厂商/认证状态；扫描进度、停止、设备统计（已扫描 / 服务 / 设备）。
+- **设备详情**：协议、应用、面板、厂商、Server、证据、媒体地址；复制地址、
+  复制流地址、浏览器打开、保存 HTTP 流首帧到 Fyne 应用存储。
+- **偏好设置**：主题（跟随系统 / 浅色 / 深色）、语言（跟随系统 / English /
+  简体中文）即时生效并持久化；展示开发者（钟智强 / ctkqiang、哪吒网络安全、
+  邮箱、GitHub）、版本、包名、项目主页与授权提示。
+- **手机摄像头**：IP Webcam / DroidCam / Iriun / EpocCam / Camo / CameraFi
+  识别；详情可直接保存首帧（复用 `httpcam.GrabFrame`）。
+- 应用图标复用 `assets/logo.png`；FyneApp.toml 配置应用名、版本、bundle ID。
+- Makefile 新增 `mobile` / `mobile-test` / `mobile-android` / `mobile-ios`，
+  `.gitignore` 忽略 APK / IPA 打包产物。
+- Android debug APK 在 Android 模拟器上完成端到端验证：发现宿主上的
+  fake IP Webcam（10.0.2.2:8081）、展示手机摄像头卡片、详情与首帧保存入口。
+- **构建体验**：`make mobile-android` 自动探测 Android Studio 的
+  SDK / NDK / JBR 与 fyne / adb，不再要求用户 export 一堆变量；打包后
+  若只有一台授权设备，自动 `adb install -r` 并启动应用。多设备时用
+  `ADB_SERIAL` 指定；`make mobile-install` 可单独安装已有 APK。
+- **构建产物统一**：APK 输出到 `build/android/PwnCamera.apk`；GitHub Actions
+  与 GitLab CI 都新增 Android APK 构建作业（默认 arm64，上传 artifact）；
+  Release 与 GitLab 的二进制产物也统一落到 `build/`，不再使用 `dist/`。
+
+### 限制
+
+- 移动端只扫当前 Wi-Fi 的 `/24`；`/16` 或跨 VLAN 目标请用桌面版
+  `pwncamera hunt --wide`。
+- 只发现已暴露的网络服务，不远程打开摄像头；AP 隔离 / 纯云端设备不可见。
+- iOS 14+ 的局域网权限需要 Info.plist 的 `NSLocalNetworkUsageDescription`，
+  当前 Fyne CLI 模板未包含；Android 已验证。
+
+### 测试
+
+- `internal/lanscan`：/24 上限、服务合并、HTTP 手机摄像头指纹、端口扫描、设备清单；
+- `mobile`：i18n 中英 key 对齐、语言解析、偏好标签映射；`go test` / `go vet`；
+- Android APK：`aapt2 dump badging` 确认包名 `xin.ctkqiang.pwncamera`、版本
+  1.0.0、INTERNET 权限；模拟器实测发现 fake IP Webcam。
+
 ## [0.13.0] — 手机摄像头抓帧、实时预览与 HTML 取证报告
 
 ### 新增
