@@ -561,6 +561,11 @@ export const faqs: FaqItem[] = [
       'update 先下载匹配平台的发布包，校验 sha256 通过后才替换；替换用同目录临时文件 + rename，是原子操作。Windows 无法覆盖运行中的 exe，会写出 pwncamera.exe.new 并提示手动改名。版本比较只取 major.minor.patch，go install 的伪版本与本地 dirty 构建都能正确判断。',
   },
   {
+    question: '有移动端 App 吗？',
+    answer:
+      '有。仓库 mobile/ 是独立的 Fyne 移动应用模块（Bundle ID xin.ctkqiang.pwncamera），复用 CLI 的 ONVIF / RTSP / HTTP / mDNS / SSDP / miIO 发现逻辑，一键扫描当前 Wi-Fi 的 /24 网段；设备详情可复制地址、打开流、保存 HTTP 首帧。偏好设置支持跟随系统 / 浅色 / 深色主题，以及跟随系统 / English / 简体中文，并展示开发者信息。Android APK 用 make mobile-android 构建（需要 Android SDK + NDK + fyne CLI）；iOS 需要 Xcode 与有效证书。移动端只扫当前 /24，商场 /16 或跨 VLAN 请用桌面版 hunt --wide；AP 隔离与纯云端设备不可见，也不提供远程开启摄像头。'
+  },
+  {
     question: 'hunt 和 discover 有什么区别？',
     answer:
       'discover 只找 ONVIF 设备，默认依赖 WS-Discovery 组播（--sweep 才走 TCP 扫描）；hunt 先按网卡真实掩码展开候选主机，用 ARP/邻居表确认在线设备，再叠加 WS-Discovery / mDNS / SSDP / 小米 miIO 与 TCP 协议指纹。只想找 ONVIF 用 discover；想「网段里凡是像摄像头的都看一眼、连米家摄像头也不漏」用 hunt。hunt 默认只报像摄像头的服务，普通路由器面板要加 --all-http 才列出；--inventory 可列出全部在线设备。WebRTC 只覆盖 HTTP 信令面（WHEP / WHIP、MediaMTX / go2rtc API），纯 UDP 的 ICE / DTLS 端点无法通过主动扫描发现。',

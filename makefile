@@ -2,15 +2,18 @@
 	test test-cover bench vet lint govulncheck run \
 	help version env discover scan onvif rtsp vendors cache man update \
 	termux install-termux cross-build release compile mcp \
+	mobile mobile-test mobile-android mobile-android-env mobile-install mobile-ios \
 	docs docs-build docs-clean
 
 # 裸跑 `make` 不再沉默地只 build，而是先看到所有可用命令。
 .DEFAULT_GOAL := help
 
-MAIN_PATH  := ./cmd/pwncamera
-MCP_PATH   := ./cmd/mcp
-BUILD_PATH := build
-APP_NAME   := pwncamera
+MAIN_PATH   := ./cmd/pwncamera
+MCP_PATH    := ./cmd/mcp
+BUILD_PATH  := build
+APP_NAME    := pwncamera
+MOBILE_PATH := mobile
+FYNE        ?= fyne
 
 # GO 可被外部覆盖（如 CI 里用 pinned 工具链：make test GO=go1.22.5）。
 GO      ?= go
@@ -241,6 +244,38 @@ mcp:
 	mkdir -p $(BUILD_PATH); \
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(BUILD_PATH)/$(APP_NAME)-mcp $(MCP_PATH)
 	@printf "  $(C_GREEN)✓$(C_RESET) %s  $(C_GRAY)%s$(C_RESET)\n" "$(BUILD_PATH)/$(APP_NAME)-mcp" "$(VERSION)"
+
+# ---------------------------------------------------------------- 移动端（Fyne）
+#
+# mobile/ 是独立 Go module，桌面调试与 Android 打包都在这里完成；
+# Android 打包需要 fyne CLI + Android SDK/NDK。
+
+mobile:
+	@mkdir -p $(BUILD_PATH)
+	@cd $(MOBILE_PATH) && $(GO) build -trimpath -o ../$(BUILD_PATH)/$(APP_NAME)-mobile .
+	@printf "  $(C_GREEN)✓$(C_RESET) %s/pwncamera-mobile  $(C_GRAY)桌面调试产物$(C_RESET)\n" "$(BUILD_PATH)"
+
+mobile-test:
+	@cd $(MOBILE_PATH) && $(GO) test ./...
+	@printf "  $(C_GREEN)✓$(C_RESET) mobile 测试通过\n"
+
+mobile-android:
+	@$(MOBILE_PATH)/scripts/android.sh package
+
+mobile-android-env:
+	@$(MOBILE_PATH)/scripts/android.sh env
+
+mobile-install:
+	@$(MOBILE_PATH)/scripts/android.sh install
+
+mobile-ios:
+	@if ! command -v "$(FYNE)" >/dev/null 2>&1; then \
+		printf "  $(C_RED)✗$(C_RESET) 未找到 fyne CLI：go install fyne.io/tools/cmd/fyne@v1.7.5\n"; \
+		exit 1; \
+	fi
+	@cd $(MOBILE_PATH) && $(FYNE) package -os ios -app-id xin.ctkqiang.pwncamera -name PwnCamera \
+		-app-version 1.0.0 -app-build 1 -icon Icon.png $(ARGS)
+	@printf "  $(C_GREEN)✓$(C_RESET) iOS 打包完成（需要有效证书 / profile）\n"
 
 # ---------------------------------------------------------------- 文档站
 
