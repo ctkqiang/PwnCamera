@@ -48,32 +48,43 @@ go run .
 前置：
 
 - Go 1.22+
-- Fyne CLI：`go install fyne.io/tools/cmd/fyne@v1.7.5`
-- Android SDK + NDK（`ANDROID_HOME` / `ANDROID_NDK_HOME`）
-- JDK（Android Gradle 插件的要求）
+- Android Studio（已装 Android SDK + NDK）
+- `make`；Fyne CLI 若缺失会由脚本自动安装
+
+不需要 `export ANDROID_HOME` / `ANDROID_NDK_HOME`：仓库根目录的
+`make mobile-android` 会自动从 Android Studio 的默认安装路径读取
+SDK / NDK / JBR，并在打包完成后自动 `adb install -r` + 启动应用。
+
+```bash
+cd /path/to/PwnCamera
+make mobile-android-env     # 只查看检测结果（SDK / NDK / JDK / adb / fyne）
+make mobile-android         # 打包；检测到唯一设备时自动安装并启动
+make mobile-install         # 安装已有 APK（不重新打包）
+```
+
+检测顺序：
+
+1. 环境变量（`ANDROID_HOME`、`ANDROID_SDK_ROOT`、`ANDROID_NDK_HOME`、
+   `ANDROID_NDK_ROOT`、`JAVA_HOME`、`FYNE_BIN`、`ADB_SERIAL`）
+2. Android Studio 默认路径（macOS：`~/Library/Android/sdk`、
+   `/Applications/Android Studio.app/Contents/jbr/...`；Linux：`~/Android/Sdk`、
+   `/opt/android-studio/jbr`）
+3. SDK 下最新的 NDK
+
+多设备（手机 + 模拟器）时脚本不会猜目标，避免装错；指定序列号即可：
+
+```bash
+ADB_SERIAL=emulator-5554 make mobile-android
+```
+
+产物是 `mobile/PwnCamera.apk`（debug 签名，适合侧载测试）。
+手动调用 Fyne CLI 仍然可用，但不推荐日常使用：
 
 ```bash
 cd mobile
-
-export ANDROID_HOME="$HOME/Library/Android/sdk"
-export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"   # 换成你安装的版本
-
 fyne package -os android \
   -app-id xin.ctkqiang.pwncamera \
-  -name PwnCamera \
-  -app-version 1.0.0 \
-  -app-build 1 \
-  -icon Icon.png
-```
-
-产物是当前目录下的 `PwnCamera.apk`（debug 签名，适合侧载测试）。
-仓库根目录也提供了 `make mobile-android`（自动寻找最新 NDK）。
-
-安装到已连接设备 / 模拟器：
-
-```bash
-adb install -r PwnCamera.apk
-adb shell am start -n xin.ctkqiang.pwncamera/org.golang.app.GoNativeActivity
+  -name PwnCamera -app-version 1.0.0 -app-build 1 -icon Icon.png
 ```
 
 ### iOS

@@ -2,7 +2,7 @@
 	test test-cover bench vet lint govulncheck run \
 	help version env discover scan onvif rtsp vendors cache man update \
 	termux install-termux cross-build release compile mcp \
-	mobile mobile-test mobile-android mobile-ios \
+	mobile mobile-test mobile-android mobile-android-env mobile-install mobile-ios \
 	docs docs-build docs-clean
 
 # 裸跑 `make` 不再沉默地只 build，而是先看到所有可用命令。
@@ -14,8 +14,6 @@ BUILD_PATH  := build
 APP_NAME    := pwncamera
 MOBILE_PATH := mobile
 FYNE        ?= fyne
-# 优先使用环境变量；macOS 默认 NDK 路径作为兜底。
-ANDROID_NDK_HOME ?= $(lastword $(wildcard $(HOME)/Library/Android/sdk/ndk/*))
 
 # GO 可被外部覆盖（如 CI 里用 pinned 工具链：make test GO=go1.22.5）。
 GO      ?= go
@@ -262,18 +260,13 @@ mobile-test:
 	@printf "  $(C_GREEN)✓$(C_RESET) mobile 测试通过\n"
 
 mobile-android:
-	@if ! command -v "$(FYNE)" >/dev/null 2>&1; then \
-		printf "  $(C_RED)✗$(C_RESET) 未找到 fyne CLI：go install fyne.io/tools/cmd/fyne@v1.7.5\n"; \
-		exit 1; \
-	fi
-	@if [ -z "$(ANDROID_NDK_HOME)" ]; then \
-		printf "  $(C_RED)✗$(C_RESET) 未找到 Android NDK：请设置 ANDROID_NDK_HOME\n"; \
-		exit 1; \
-	fi
-	@cd $(MOBILE_PATH) && ANDROID_NDK_HOME="$(ANDROID_NDK_HOME)" $(FYNE) package \
-		-os android -app-id xin.ctkqiang.pwncamera -name PwnCamera \
-		-app-version 1.0.0 -app-build 1 -icon Icon.png
-	@printf "  $(C_GREEN)✓$(C_RESET) %s/PwnCamera.apk\n" "$(MOBILE_PATH)"
+	@$(MOBILE_PATH)/scripts/android.sh package
+
+mobile-android-env:
+	@$(MOBILE_PATH)/scripts/android.sh env
+
+mobile-install:
+	@$(MOBILE_PATH)/scripts/android.sh install
 
 mobile-ios:
 	@if ! command -v "$(FYNE)" >/dev/null 2>&1; then \

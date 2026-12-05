@@ -136,8 +136,13 @@ miIO 发现逻辑，在手机上扫描当前 Wi-Fi 的 `/24` 网段：
 ```bash
 make mobile               # 桌面调试产物：build/pwncamera-mobile
 make mobile-test          # 移动端单元测试
-make mobile-android       # Android APK（需要 Android SDK + NDK + fyne CLI）
+make mobile-android-env   # 查看自动检测到的 Android SDK / NDK / JDK / adb
+make mobile-android       # 打包 APK；检测到唯一设备时自动 adb install + 启动
+make mobile-install       # 安装已有 APK
 ```
+
+`make mobile-android` 会自动读取 Android Studio 的 SDK / NDK / JBR，
+**不需要手动 export**；多设备时用 `ADB_SERIAL=<序列号>` 指定目标。
 
 详细前置依赖、iOS 构建、截图与网络边界见 [`mobile/README.md`](mobile/README.md)。
 Android debug APK 已在模拟器上验证：可发现宿主上的 fake IP Webcam、展示详情并保存首帧。

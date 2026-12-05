@@ -21,6 +21,10 @@
   `.gitignore` 忽略 APK / IPA 打包产物。
 - Android debug APK 在 Android 模拟器上完成端到端验证：发现宿主上的
   fake IP Webcam（10.0.2.2:8081）、展示手机摄像头卡片、详情与首帧保存入口。
+- **构建体验**：`make mobile-android` 自动探测 Android Studio 的
+  SDK / NDK / JBR 与 fyne / adb，不再要求用户 export 一堆变量；打包后
+  若只有一台授权设备，自动 `adb install -r` 并启动应用。多设备时用
+  `ADB_SERIAL` 指定；`make mobile-install` 可单独安装已有 APK。
 
 ### 限制
 
