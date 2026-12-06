@@ -33,7 +33,8 @@ type scanView struct {
 	empty         *fyne.Container
 	emptyLabel    *widget.Label
 
-	services []lanscan.Service
+	services  []lanscan.Service
+	lastStage string
 }
 
 // buildScanPage 构建发现页。
@@ -204,8 +205,15 @@ func (view *scanView) toggleScan() {
 	ctx, cancel := context.WithCancel(context.Background())
 	view.state.cancel = cancel
 	view.state.scanning = true
+	view.lastStage = ""
 	view.setScanningUI(true)
 	view.statusLabel.SetText(view.state.tr("discover.scanning"))
+
+	if ifaceName, subnet, localIP, netErr := lanscan.LocalNetwork(); netErr == nil {
+		view.state.logTerminal(lineInfo, "[*] [discover] scanning %s (%s · %s)", subnet, ifaceName, localIP)
+	} else {
+		view.state.logTerminal(lineInfo, "[*] [discover] scan started")
+	}
 
 	go func() {
 		result, err := lanscan.Scan(ctx, lanscan.Options{
@@ -244,6 +252,15 @@ func (view *scanView) setScanningUI(scanning bool) {
 
 // updateProgress 更新扫描阶段与进度。
 func (view *scanView) updateProgress(progress lanscan.Progress) {
+	if progress.Stage != "" && progress.Stage != view.lastStage {
+		view.lastStage = progress.Stage
+		if progress.Total > 0 {
+			view.state.logTerminal(lineDebug, "[>] [discover] stage=%s total=%d", progress.Stage, progress.Total)
+		} else {
+			view.state.logTerminal(lineDebug, "[>] [discover] stage=%s", progress.Stage)
+		}
+	}
+
 	stage := view.state.tr("discover.stage." + progress.Stage)
 	if progress.Total <= 0 {
 		view.progressText.SetText(stage)
@@ -263,16 +280,52 @@ func (view *scanView) finish(result *lanscan.Result, err error) {
 	if result != nil {
 		view.state.result = result
 		view.applyResult(result)
+		view.logResultToTerminal(result)
 	}
 
 	switch {
 	case errors.Is(err, context.Canceled):
 		view.statusLabel.SetText(view.state.tr("discover.cancelled"))
+		view.state.logTerminal(lineWarn, "[!] [discover] scan stopped by user")
 	case err != nil:
 		view.statusLabel.SetText(view.state.tr("discover.failed"))
+		view.state.logTerminal(lineError, "[-] [discover] scan failed: %v", err)
 		view.state.showError(view.state.tr("discover.failed"), err)
 	case result == nil:
 		view.statusLabel.SetText(view.state.tr("discover.done"))
+	}
+}
+
+// logResultToTerminal 将发现页扫描结果同步写入技术终端，方便进一步排查。
+func (view *scanView) logResultToTerminal(result *lanscan.Result) {
+	view.state.logTerminal(
+		lineSuccess,
+		"[+] [discover] done in %dms: subnet=%s candidates=%d live=%d scanned=%d services=%d hosts=%d",
+		result.ElapsedMillis,
+		result.Subnet,
+		result.Candidates,
+		result.Live,
+		result.Scanned,
+		len(result.Services),
+		len(result.Hosts),
+	)
+
+	for _, bErr := range result.BroadcastErr {
+		view.state.logTerminal(lineWarn, "[!] [discover] broadcast: %s", bErr)
+	}
+
+	for _, svc := range result.Services {
+		entry := fmt.Sprintf("[+] [service] %s:%d [%s]", svc.Host, svc.Port, svc.Protocol)
+		if svc.App != "" {
+			entry += " app=" + svc.App
+		}
+		if svc.Vendor != "" {
+			entry += " vendor=" + svc.Vendor
+		}
+		if svc.Auth != "" {
+			entry += " auth=" + svc.Auth
+		}
+		view.state.logTerminal(lineSuccess, "%s", entry)
 	}
 }
 

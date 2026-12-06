@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -18,12 +19,19 @@ import (
 const (
 	preferenceLanguage = "pref.language"
 	preferenceTheme    = "pref.theme"
+
+	tabIndexDiscover    = 0
+	tabIndexTerminal    = 1
+	tabIndexPreferences = 2
+
+	maxTerminalHistory = 100
 )
 
 // appState 是移动应用共享状态。
 type appState struct {
 	app    fyne.App
 	window fyne.Window
+	tabs   *container.AppTabs
 
 	langPref  string
 	language  string
@@ -35,23 +43,55 @@ type appState struct {
 	scanView *scanView
 	tabIndex int
 
+	terminalBuffer  *terminalBuffer
+	terminalView    *terminalView
+	terminalHistory []string
+	terminalRunning bool
+	terminalCancel  context.CancelFunc
+	terminalCommand string
+	terminalVerbose bool
+	terminalInput   string
+	activeTarget    string
+
 	// suspendPreferences 防止 SetSelected 在初始化时触发 OnChanged 回写。
 	suspendPreferences bool
 }
 
-// newAppState 从 Fyne 偏好读取语言与主题。
+// newAppState 从 Fyne 偏好读取语言与主题，并初始化移动端存储根目录与终端缓冲。
 func newAppState(fyneApp fyne.App) *appState {
+	ensureMobileHomeEnv(fyneApp)
+
 	preferences := fyneApp.Preferences()
 
 	state := &appState{
-		app:       fyneApp,
-		langPref:  preferences.StringWithFallback(preferenceLanguage, langSystem),
-		themePref: preferences.StringWithFallback(preferenceTheme, themeSystem),
+		app:            fyneApp,
+		langPref:       preferences.StringWithFallback(preferenceLanguage, langSystem),
+		themePref:      preferences.StringWithFallback(preferenceTheme, themeSystem),
+		terminalBuffer: newTerminalBuffer(defaultMaxTerminalLines),
 	}
 
 	state.language = resolveLanguage(state.langPref, systemLanguage())
+	state.initTerminalBanner()
 
 	return state
+}
+
+// ensureMobileHomeEnv 在 Android / iOS 沙盒里把 PWNCAMERA_HOME 指向应用可写存储目录，
+// 确保缓存、scope 与审计日志命令在移动端不会因 HOME 只读而失败。
+func ensureMobileHomeEnv(fyneApp fyne.App) {
+	if fyneApp == nil || os.Getenv("PWNCAMERA_HOME") != "" {
+		return
+	}
+
+	storage := fyneApp.Storage()
+	if storage == nil || storage.RootURI() == nil {
+		return
+	}
+
+	rootPath := strings.TrimSpace(storage.RootURI().Path())
+	if rootPath != "" {
+		_ = os.Setenv("PWNCAMERA_HOME", rootPath)
+	}
 }
 
 // tr 返回当前语言下 key 的文案。
@@ -63,8 +103,10 @@ func (state *appState) tr(key string) string {
 func (state *appState) buildContent() fyne.CanvasObject {
 	tabs := container.NewAppTabs(
 		container.NewTabItemWithIcon(state.tr("tab.discover"), theme.SearchIcon(), state.buildScanPage()),
+		container.NewTabItemWithIcon(state.tr("tab.terminal"), theme.ComputerIcon(), state.buildTerminalPage()),
 		container.NewTabItemWithIcon(state.tr("tab.preferences"), theme.SettingsIcon(), state.buildPreferencesPage()),
 	)
+	state.tabs = tabs
 
 	// 这是移动端应用：标准 Material 底部导航。
 	tabs.SetTabLocation(container.TabLocationBottom)
@@ -72,6 +114,9 @@ func (state *appState) buildContent() fyne.CanvasObject {
 		for index, item := range tabs.Items {
 			if item == selected {
 				state.tabIndex = index
+				if index == tabIndexTerminal && state.terminalView != nil {
+					state.terminalView.renderNow()
+				}
 				break
 			}
 		}
@@ -199,5 +244,102 @@ func (state *appState) openURL(raw string) {
 
 	if err := state.app.OpenURL(parsed); err != nil {
 		state.showError(state.tr("detail.openURLError"), err)
+	}
+}
+
+// logTerminal 向终端缓冲追加一行实时日志并在必要时刷新终端界面。
+func (state *appState) logTerminal(kind terminalLineKind, format string, args ...any) {
+	if state == nil || state.terminalBuffer == nil {
+		return
+	}
+
+	state.terminalBuffer.appendLine(kind, fmt.Sprintf(format, args...))
+	if view := state.terminalView; view != nil {
+		view.scheduleRender()
+	}
+}
+
+// recordTerminalHistory 记录一条命令历史（去重相邻重复项并限制条数）。
+func (state *appState) recordTerminalHistory(command string) {
+	trimmed := strings.TrimSpace(command)
+	if trimmed == "" {
+		return
+	}
+
+	if n := len(state.terminalHistory); n > 0 && state.terminalHistory[n-1] == trimmed {
+		return
+	}
+
+	state.terminalHistory = append(state.terminalHistory, trimmed)
+	if len(state.terminalHistory) > maxTerminalHistory {
+		state.terminalHistory = state.terminalHistory[len(state.terminalHistory)-maxTerminalHistory:]
+	}
+}
+
+// setTerminalVerbose 切换终端详细日志模式，并同步界面复选框。
+func (state *appState) setTerminalVerbose(enabled bool) {
+	state.terminalVerbose = enabled
+
+	if state.window == nil {
+		return
+	}
+
+	fyne.Do(func() {
+		if view := state.terminalView; view != nil && view.verboseCheck != nil {
+			if view.verboseCheck.Checked != enabled {
+				view.verboseCheck.SetChecked(enabled)
+			}
+		}
+	})
+}
+
+// preferredTargetHost 返回当前最可能要排查的目标主机：显式 target → 最近扫描服务 → 最近扫描主机。
+func (state *appState) preferredTargetHost() string {
+	if state == nil {
+		return ""
+	}
+
+	if target := strings.TrimSpace(state.activeTarget); target != "" {
+		return target
+	}
+
+	if state.result != nil {
+		if len(state.result.Services) > 0 && state.result.Services[0].Host != "" {
+			return state.result.Services[0].Host
+		}
+		if len(state.result.Hosts) > 0 && state.result.Hosts[0].Host != "" {
+			return state.result.Hosts[0].Host
+		}
+	}
+
+	return ""
+}
+
+// targetOrPlaceholder 返回首选目标或示例 IP，供快捷命令预填。
+func (state *appState) targetOrPlaceholder() string {
+	if target := state.preferredTargetHost(); target != "" {
+		return target
+	}
+
+	return "192.168.1.10"
+}
+
+// openTerminalWithCommand 切换到终端页并预填面向指定目标的排查命令。
+func (state *appState) openTerminalWithCommand(target string, command string) {
+	if target != "" {
+		state.activeTarget = target
+	}
+
+	state.terminalInput = command
+	state.tabIndex = tabIndexTerminal
+	state.logTerminal(lineInfo, "[*] [target] selected %s -> %s", target, command)
+
+	if state.tabs != nil && tabIndexTerminal < len(state.tabs.Items) {
+		state.tabs.SelectIndex(tabIndexTerminal)
+	}
+
+	if view := state.terminalView; view != nil {
+		view.setInputCommand(command)
+		view.renderNow()
 	}
 }

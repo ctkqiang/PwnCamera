@@ -13,10 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
-	"os/signal"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ctkqiang/pwncamera/internal/constants"
@@ -61,18 +58,8 @@ func Discover(arguments []string) error {
 		return nil
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := interruptContext()
 	defer cancel()
-
-	interrupts := make(chan os.Signal, 1)
-	signal.Notify(interrupts, syscall.SIGINT, syscall.SIGTERM)
-	defer signal.Stop(interrupts)
-
-	go func() {
-		<-interrupts
-		utilities.StopProgress()
-		cancel()
-	}()
 
 	started := time.Now()
 	targetLabel := options.SweepTarget

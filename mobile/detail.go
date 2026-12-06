@@ -117,16 +117,27 @@ func (state *appState) showServiceDetails(service lanscan.Service) {
 		saveSnapshot.Disable()
 	}
 
+	var detailDialog dialog.Dialog
+
+	inspectInTerminal := widget.NewButtonWithIcon(state.tr("detail.openTerminal"), theme.ComputerIcon(), func() {
+		if detailDialog != nil {
+			detailDialog.Hide()
+		}
+		state.openTerminalWithCommand(service.Host, suggestedTerminalCommand(service))
+	})
+	inspectInTerminal.Importance = widget.MediumImportance
+
 	actions := container.NewVBox(
 		container.NewGridWithColumns(2, copyAddress, copyStream),
 		container.NewGridWithColumns(2, openStream, saveSnapshot),
+		inspectInTerminal,
 	)
 
 	scroll := container.NewVScroll(content)
 	scroll.SetMinSize(fyne.NewSize(340, 380))
 	layout := container.NewBorder(nil, container.NewPadded(actions), nil, nil, scroll)
 
-	detailDialog := dialog.NewCustom(title, state.tr("detail.close"), layout, state.window)
+	detailDialog = dialog.NewCustom(title, state.tr("detail.close"), layout, state.window)
 	detailDialog.Show()
 }
 
@@ -139,6 +150,7 @@ func (state *appState) saveSnapshot(service lanscan.Service, mediaURL string, bu
 
 	button.Disable()
 	button.SetText(state.tr("detail.saving"))
+	state.logTerminal(lineInfo, "[*] [snapshot] grabbing %s", mediaURL)
 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
@@ -149,6 +161,7 @@ func (state *appState) saveSnapshot(service lanscan.Service, mediaURL string, bu
 			fyne.Do(func() {
 				button.Enable()
 				button.SetText(state.tr("detail.saveSnapshot"))
+				state.logTerminal(lineError, "[-] [snapshot] grab failed: %v", err)
 				state.showError(state.tr("detail.saveFailed"), err)
 			})
 
@@ -161,6 +174,7 @@ func (state *appState) saveSnapshot(service lanscan.Service, mediaURL string, bu
 			fyne.Do(func() {
 				button.Enable()
 				button.SetText(state.tr("detail.saveSnapshot"))
+				state.logTerminal(lineError, "[-] [snapshot] file create failed: %v", err)
 				state.showError(state.tr("error.file"), err)
 			})
 
@@ -175,15 +189,18 @@ func (state *appState) saveSnapshot(service lanscan.Service, mediaURL string, bu
 			button.SetText(state.tr("detail.saveSnapshot"))
 
 			if writeErr != nil {
+				state.logTerminal(lineError, "[-] [snapshot] write failed: %v", writeErr)
 				state.showError(state.tr("detail.saveFailed"), writeErr)
 				return
 			}
 
 			if closeErr != nil {
+				state.logTerminal(lineError, "[-] [snapshot] close failed: %v", closeErr)
 				state.showError(state.tr("detail.saveFailed"), closeErr)
 				return
 			}
 
+			state.logTerminal(lineSuccess, "[+] [snapshot] saved %s (%d bytes)", writer.URI().String(), len(frame.Data))
 			state.showInfo(state.tr("detail.saved"), writer.URI().String())
 		})
 	}()

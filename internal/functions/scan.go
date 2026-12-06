@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -1074,25 +1075,64 @@ func rtspFailureHint(options *model.ScanOptions) string {
 	return strings.Join(hints, "\n")
 }
 
-// interruptContext 返回在 CTRL-C 时取消的 context。
+var (
+	executionCtxMu sync.RWMutex
+	executionCtx   context.Context
+)
+
+// WithExecutionContext 在 fn 运行期间绑定父级 context，使移动端终端等调用方
+// 可以通过 context 取消正在执行的 CLI 子命令，而不依赖 OS 信号。
+func WithExecutionContext(ctx context.Context, fn func() error) error {
+	executionCtxMu.Lock()
+	previous := executionCtx
+	executionCtx = ctx
+	executionCtxMu.Unlock()
+
+	defer func() {
+		executionCtxMu.Lock()
+		executionCtx = previous
+		executionCtxMu.Unlock()
+	}()
+
+	return fn()
+}
+
+// interruptContext 返回在 CTRL-C 或外部父 context 取消时中止的 context。
 //
 // 用 context 而非 signal.Notify 直接退出：爆破与拉流都需要先清理
 // （停 ffmpeg、关连接），硬退出会留下写了一半的 mp4。
 func interruptContext() (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
+	executionCtxMu.RLock()
+	parent := executionCtx
+	executionCtxMu.RUnlock()
+
+	if parent == nil {
+		parent = context.Background()
+	}
+
+	ctx, cancel := context.WithCancel(parent)
 
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 
+	done := make(chan struct{})
+	var stopOnce sync.Once
+
 	go func() {
-		<-signals
-		utilities.StopProgress()
-		utilities.Warn("CTRL-C 已捕获，正在清理...")
-		cancel()
+		select {
+		case <-signals:
+			utilities.StopProgress()
+			utilities.Warn("CTRL-C 已捕获，正在清理...")
+			cancel()
+		case <-done:
+		}
 	}()
 
 	return ctx, func() {
-		signal.Stop(signals)
-		cancel()
+		stopOnce.Do(func() {
+			signal.Stop(signals)
+			cancel()
+			close(done)
+		})
 	}
 }

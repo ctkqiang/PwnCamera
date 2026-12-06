@@ -24,7 +24,12 @@ PwnCamera 的移动端伴侣应用：在已授权的 Wi-Fi 网段里发现摄像
 - **多协议结果卡片**：ONVIF、RTSP、HTTP(S) 面板、MJPEG、手机端 IP Webcam /
   DroidCam / Iriun / EpocCam / Camo / CameraFi、雄迈 / 大华私有端口、mDNS / SSDP / miIO。
 - **设备详情**：查看协议、应用、厂商、面板标题、Server、证据列表与媒体地址；
-  可复制地址、复制流地址、浏览器打开、保存 HTTP 流首帧。
+  可复制地址、复制流地址、浏览器打开、保存 HTTP 流首帧，或一键跳到「终端」页继续排查。
+- **技术终端（Terminal）**：面向技术用户的深色等宽控制台：
+  - 实时同步「发现」页的扫描阶段、命中服务、广播告警与抓拍日志；
+  - 进程内直接执行 PwnCamera CLI 命令（`help`、`audit`、`onvif`、`rtsp`、`hunt`、`discover`、`crack`、`vendors`、`scope`、`cache`、`man`、`version` 等）并实时流式输出；
+  - 内建诊断命令（`net`、`last [--json]`、`target`、`verbose`、`history`、`clear`）与单手快捷命令栏；
+  - 支持 `-v` 详细日志开关、历史翻阅（↑ / ↓）、复制输出、清空与随时中止正在运行的命令。
 - **偏好设置**：
   - 主题：跟随系统 / 浅色 / 深色，立即生效并持久化；
   - 语言：跟随系统 / English / 简体中文，切换后界面即时重建；
