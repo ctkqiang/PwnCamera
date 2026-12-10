@@ -31,10 +31,10 @@ func init() {
 //
 // fn 返回错误时，已捕获的输出仍然返回（调用方通常把两者一起给模型看）。
 func CaptureOutput(fn func() error) (string, error) {
-	var buffer bytes.Buffer
-	err := StreamOutput(&buffer, fn)
+	var Buffer bytes.Buffer
+	Err := StreamOutput(&Buffer, fn)
 
-	return buffer.String(), err
+	return Buffer.String(), Err
 }
 
 // StreamOutput 执行 fn 并把输出实时写入 writer。
@@ -50,33 +50,33 @@ func StreamOutput(writer io.Writer, fn func() error) error {
 	StopLive("")
 
 	outputMu.Lock()
-	previousWriter := liveWriter
+	previousWriter := LiveWriter
 	previousCaptured := capturedOutput.Swap(true)
-	liveWriter = writer
+	LiveWriter = writer
 	outputMu.Unlock()
 
 	defer func() {
 		StopLive("")
 
 		outputMu.Lock()
-		liveWriter = previousWriter
+		LiveWriter = previousWriter
 		capturedOutput.Store(previousCaptured)
 		outputMu.Unlock()
 	}()
 
-	var err error
+	var Err error
 
 	func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				err = fmt.Errorf("内部错误: %v", recovered)
+				Err = fmt.Errorf("内部错误: %v", recovered)
 			}
 		}()
 
-		err = fn()
+		Err = fn()
 	}()
 
-	return err
+	return Err
 }
 
 // OutputCaptured 报告当前是否处于捕获模式。

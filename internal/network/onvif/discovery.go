@@ -107,7 +107,7 @@ func Discover(ctx context.Context, interfaceIP string, timeout time.Duration) ([
 	messageID := newUUID()
 	probe := []byte(fmt.Sprintf(discoveryProbeTemplate, messageID))
 
-	return collectProbeMatches(ctx, connection, multicastAddress, probe, timeout)
+	return CollectProbeMatches(ctx, connection, multicastAddress, probe, timeout)
 }
 
 // probeSchedule 是探针重发时刻：部分固件会丢掉第一包，
@@ -115,7 +115,7 @@ func Discover(ctx context.Context, interfaceIP string, timeout time.Duration) ([
 var probeSchedule = []time.Duration{0, 350 * time.Millisecond, 800 * time.Millisecond}
 
 // collectProbeMatches 负责「按时重发探针 + 接收单播应答」，直到超时或取消。
-func collectProbeMatches(
+func CollectProbeMatches(
 	ctx context.Context,
 	connection *net.UDPConn,
 	destination *net.UDPAddr,
@@ -179,7 +179,7 @@ func collectProbeMatches(
 			continue
 		}
 
-		device, parsed := parseProbeMatch(buffer[:read])
+		device, parsed := ParseProbeMatch(buffer[:read])
 		if !parsed {
 			continue
 		}
@@ -206,7 +206,7 @@ func collectProbeMatches(
 //
 // 设备可能返回多个 ProbeMatch，这里逐个展开；XAddr 优先取第一个
 // 可解析出主机与端口的地址作为 Host/Port。
-func parseProbeMatch(payload []byte) (model.DiscoveryDevice, bool) {
+func ParseProbeMatch(payload []byte) (model.DiscoveryDevice, bool) {
 	device := model.DiscoveryDevice{}
 
 	var envelope probeMatchEnvelope

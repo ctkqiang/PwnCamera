@@ -33,7 +33,7 @@ const (
 )
 
 // huntScope 是候选主机与网段元数据。
-type huntScope struct {
+type HuntScope struct {
 	// Hosts 是按地址排序后的候选主机。
 	Hosts []string
 	// Label 是展示用目标（如 en0 192.168.1.0/24）。
@@ -49,7 +49,7 @@ type huntScope struct {
 }
 
 // contains 判断主机是否属于本次扫描范围。
-func (scope huntScope) contains(host string) bool {
+func (scope HuntScope) Contains(host string) bool {
 	if len(scope.Subnets) == 0 {
 		for _, candidate := range scope.Hosts {
 			if candidate == host {
@@ -78,21 +78,21 @@ func (scope huntScope) contains(host string) bool {
 }
 
 // huntScopeFor 把 huntOptions 解析成扫描范围。
-func huntScopeFor(options huntOptions) (huntScope, error) {
-	target := strings.TrimSpace(options.Target)
-	normalized := common.NormalizeHost(target)
+func huntScopeFor(options HuntOptions) (HuntScope, error) {
+	Target := strings.TrimSpace(options.Target)
+	normalized := common.NormalizeHost(Target)
 
 	// 显式 IP / CIDR：用户已经明确授权这个范围，按原样展开（上限 /16）。
-	if target != "" && (strings.Contains(target, "/") || net.ParseIP(normalized) != nil) {
-		return huntScopeForExplicit(target, normalized)
+	if Target != "" && (strings.Contains(Target, "/") || net.ParseIP(normalized) != nil) {
+		return huntScopeForExplicit(Target, normalized)
 	}
 
-	selections, err := resolveHuntInterfaces(target)
+	selections, err := resolveHuntInterfaces(Target)
 	if err != nil {
-		return huntScope{}, err
+		return HuntScope{}, err
 	}
 
-	scope := huntScope{}
+	scope := HuntScope{}
 	seenHosts := make(map[string]bool, 256)
 	seenSubnets := make(map[string]bool, 4)
 	labels := make([]string, 0, len(selections))
@@ -116,14 +116,14 @@ func huntScopeFor(options huntOptions) (huntScope, error) {
 				subnet = common.Network24(selection.IPv4)
 			}
 
-			scannedSubnet, hint, subnetErr := huntSubnetForInterface(selection, subnet, options.Wide)
+			scannedSubnet, hint, subnetErr := HuntSubnetForInterface(selection, subnet, options.Wide)
 			if subnetErr != nil {
-				return huntScope{}, subnetErr
+				return HuntScope{}, subnetErr
 			}
 
 			hosts, label, expandErr := common.IPv4SubnetHosts(scannedSubnet, huntMaxHosts)
 			if expandErr != nil {
-				return huntScope{}, expandErr
+				return HuntScope{}, expandErr
 			}
 
 			addHosts(hosts)
@@ -154,9 +154,9 @@ func huntScopeFor(options huntOptions) (huntScope, error) {
 				continue
 			}
 
-			subnetHosts, _, sweepError := sweepHosts(ipv6Subnet, selection.IPv6)
+			subnetHosts, _, sweepError := SweepHosts(ipv6Subnet, selection.IPv6)
 			if sweepError != nil {
-				return huntScope{}, sweepError
+				return HuntScope{}, sweepError
 			}
 
 			seenSubnets[ipv6Subnet] = true
@@ -170,32 +170,32 @@ func huntScopeFor(options huntOptions) (huntScope, error) {
 	}
 
 	if len(scope.Hosts) == 0 {
-		return huntScope{}, errors.New("没有可用的网段，请用 --target 指定 CIDR 或 IP")
+		return HuntScope{}, errors.New("没有可用的网段，请用 --target 指定 CIDR 或 IP")
 	}
 
-	sortHosts(scope.Hosts)
+	SortHosts(scope.Hosts)
 	scope.Label = strings.Join(labels, " · ")
 
 	return scope, nil
 }
 
 // huntScopeForExplicit 处理用户显式给出的 IP / CIDR。
-func huntScopeForExplicit(target string, normalized string) (huntScope, error) {
+func huntScopeForExplicit(Target string, normalized string) (HuntScope, error) {
 	selection := common.GetLANInterface()
-	scope := huntScope{Label: normalized}
+	scope := HuntScope{Label: normalized}
 
 	isIPv6 := strings.Contains(normalized, ":")
 
-	if strings.Contains(target, "/") {
+	if strings.Contains(Target, "/") {
 		if isIPv6 {
 			localIP := ""
 			if selection.IPv6 != "" {
 				localIP = selection.IPv6
 			}
 
-			hosts, label, err := sweepHosts(target, localIP)
+			hosts, label, err := SweepHosts(Target, localIP)
 			if err != nil {
-				return huntScope{}, err
+				return HuntScope{}, err
 			}
 
 			scope.Hosts = hosts
@@ -205,9 +205,9 @@ func huntScopeForExplicit(target string, normalized string) (huntScope, error) {
 			return scope, nil
 		}
 
-		hosts, label, err := common.IPv4SubnetHosts(target, huntMaxHosts)
+		hosts, label, err := common.IPv4SubnetHosts(Target, huntMaxHosts)
 		if err != nil {
-			return huntScope{}, err
+			return HuntScope{}, err
 		}
 
 		scope.Hosts = hosts
@@ -264,7 +264,7 @@ func interfaceForSubnet(subnet string) (common.InterfaceSelection, bool) {
 // /22 以内按真实掩码扫；更大的网段默认退回本 /24 并给出 --wide 提示，
 // 只有显式 --wide 才展开到 /16。这样默认命令不会因为运营商 /16 掩码
 // 突然扫描 6 万台主机。
-func huntSubnetForInterface(selection common.InterfaceSelection, subnet string, wide bool) (string, string, error) {
+func HuntSubnetForInterface(selection common.InterfaceSelection, subnet string, wide bool) (string, string, error) {
 	prefix := common.SubnetPrefixLen(subnet)
 	if prefix < 0 {
 		subnet = common.Network24(selection.IPv4)
@@ -312,7 +312,7 @@ func huntScannedLabel(selection common.InterfaceSelection, subnet string) string
 }
 
 // huntHosts 是 huntScopeFor 的简化包装，保留给单元测试使用。
-func huntHosts(options huntOptions) ([]string, string, error) {
+func HuntHosts(options HuntOptions) ([]string, string, error) {
 	scope, err := huntScopeFor(options)
 	if err != nil {
 		return nil, "", err
@@ -367,7 +367,7 @@ func huntNeighborHostsFromEntries(entries []discovery.Neighbor) []string {
 }
 
 // mergeHuntHosts 合并两组主机并去重。
-func mergeHuntHosts(primary []string, extra []string) []string {
+func MergeHuntHosts(primary []string, extra []string) []string {
 	seen := make(map[string]bool, len(primary)+len(extra))
 	merged := make([]string, 0, len(primary)+len(extra))
 
@@ -389,13 +389,13 @@ func mergeHuntHosts(primary []string, extra []string) []string {
 		merged = append(merged, host)
 	}
 
-	sortHosts(merged)
+	SortHosts(merged)
 
 	return merged
 }
 
 // discoverHuntNeighbors 对候选网段做邻居发现，返回存活 IPv4 主机与邻居条目。
-func discoverHuntNeighbors(ctx context.Context, scope huntScope, hosts []string) ([]string, []discovery.Neighbor, error) {
+func discoverHuntNeighbors(ctx context.Context, scope HuntScope, hosts []string) ([]string, []discovery.Neighbor, error) {
 	ipv4Hosts := huntNeighborHosts(hosts)
 	if len(ipv4Hosts) == 0 {
 		return nil, nil, nil

@@ -346,14 +346,14 @@ func printServiceDiffSection(title string, items []DiffServiceItem) {
 }
 
 func readBoundedJSONFile(path string) ([]byte, error) {
-	info, err := os.Stat(path)
+	Info, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
-	if info.IsDir() {
+	if Info.IsDir() {
 		return nil, errors.New("目标是目录而非 JSON 文件")
 	}
-	if info.Size() > maxDiffFileSize {
+	if Info.Size() > maxDiffFileSize {
 		return nil, fmt.Errorf("文件过大（超过 %dMB 上限）", maxDiffFileSize/(1<<20))
 	}
 
@@ -380,7 +380,7 @@ func sortFindings(items []DiffFindingItem) {
 func sortServices(items []DiffServiceItem) {
 	sort.Slice(items, func(i, j int) bool {
 		if items[i].Host != items[j].Host {
-			return hostLess(items[i].Host, items[j].Host)
+			return HostLess(items[i].Host, items[j].Host)
 		}
 		if items[i].Port != items[j].Port {
 			return items[i].Port < items[j].Port

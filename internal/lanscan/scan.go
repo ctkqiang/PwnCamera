@@ -121,7 +121,7 @@ func LocalNetwork() (interfaceName, subnet, localIP string, err error) {
 		return "", "", "", errors.New("未找到可用的 Wi-Fi / 局域网地址，请先连接 Wi-Fi")
 	}
 
-	subnet = scanSubnet(selection)
+	subnet = ScanSubnet(selection)
 	if subnet == "" {
 		return "", "", "", errors.New("无法确定局域网网段")
 	}
@@ -133,7 +133,7 @@ func LocalNetwork() (interfaceName, subnet, localIP string, err error) {
 //
 // 手机端只扫本机 /24：即使 Wi-Fi 掩码是 /16 或 /22，逐台 × 21 端口的
 // TCP 扫描在手机上也会变成几分钟。需要更大范围时用桌面版 hunt --wide。
-func scanSubnet(selection common.InterfaceSelection) string {
+func ScanSubnet(selection common.InterfaceSelection) string {
 	subnet := common.FormatInterfaceSubnet(selection)
 	if subnet == "" {
 		return common.Network24(selection.IPv4)
@@ -167,7 +167,7 @@ func Scan(ctx context.Context, options Options) (*Result, error) {
 		return nil, errors.New("未找到 Wi-Fi 局域网地址")
 	}
 
-	subnet := scanSubnet(selection)
+	subnet := ScanSubnet(selection)
 	hosts, label, err := common.IPv4SubnetHosts(subnet, 1024)
 	if err != nil {
 		return nil, err
@@ -289,7 +289,7 @@ func Scan(ctx context.Context, options Options) (*Result, error) {
 
 	notify(options, Progress{Stage: StageScan, Done: 0, Total: len(scanHosts)})
 
-	openPorts := scanPorts(ctx, scanHosts, ports, options, func(done int) {
+	openPorts := ScanPorts(ctx, scanHosts, ports, options, func(done int) {
 		notify(options, Progress{Stage: StageScan, Done: done, Total: len(scanHosts)})
 	})
 
@@ -318,10 +318,10 @@ func Scan(ctx context.Context, options Options) (*Result, error) {
 		services = append(services, broadcast.services...)
 	}
 
-	services = mergeServices(services)
+	services = MergeServices(services)
 	result.Services = services
 	result.Scanned = len(scanHosts)
-	result.Hosts = buildHosts(neighbors, openPorts, services)
+	result.Hosts = BuildHosts(neighbors, openPorts, services)
 	result.finish()
 
 	notify(options, Progress{Stage: StageDone, Done: 1, Total: 1})
@@ -340,7 +340,7 @@ type broadcastResult struct {
 }
 
 // scanPorts 以固定并发扫描 host × port，返回有开放端口的主机。
-func scanPorts(
+func ScanPorts(
 	ctx context.Context,
 	hosts []string,
 	ports []int,
@@ -482,7 +482,7 @@ func fingerprintPorts(
 					return
 				}
 
-				if service := fingerprintPort(ctx, task.host, task.port, timeout); service != nil {
+				if service := FingerprintPort(ctx, task.host, task.port, timeout); service != nil {
 					results <- service
 				}
 			}
@@ -519,7 +519,7 @@ func fingerprintPorts(
 }
 
 // fingerprintPort 复用 CLI 的协议探针识别一个 host:port。
-func fingerprintPort(ctx context.Context, host string, port int, timeout time.Duration) *Service {
+func FingerprintPort(ctx context.Context, host string, port int, timeout time.Duration) *Service {
 	service := &Service{Host: host, Port: port}
 
 	// DroidCam 的端口本身就是特征，自定义协议不尝试 HTTP。
@@ -638,7 +638,7 @@ func discoveryServices(found []discovery.Service) []Service {
 }
 
 // mergeServices 按 host|port 合并重复结果并排序。
-func mergeServices(services []Service) []Service {
+func MergeServices(services []Service) []Service {
 	index := make(map[string]int, len(services))
 	merged := make([]Service, 0, len(services))
 
@@ -691,7 +691,7 @@ func mergeServices(services []Service) []Service {
 }
 
 // buildHosts 合并邻居表、开放端口与服务，生成设备清单。
-func buildHosts(neighbors []discovery.Neighbor, openPorts map[string][]int, services []Service) []Host {
+func BuildHosts(neighbors []discovery.Neighbor, openPorts map[string][]int, services []Service) []Host {
 	index := make(map[string]*Host, len(neighbors)+len(openPorts))
 
 	ensure := func(host string) *Host {

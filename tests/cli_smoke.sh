@@ -80,6 +80,13 @@ check "hunt 帮助包含 --json" "--json" "$BIN" hunt --help
 check "hunt 链路不能全关" "至少保留一种" "$BIN" hunt --no-onvif --no-rtsp --no-http --no-proprietary --no-broadcast --no-miio --no-neighbor
 check "hunt 端口规格校验" "端口规格无效" "$BIN" hunt --ports nope --target 127.0.0.1
 check "hunt 线程校验" "1 到 128" "$BIN" hunt --threads 999
+check "locate 帮助包含 --ssid" "--ssid" "$BIN" locate --help
+check "locate 帮助包含平台限制" "system_profiler" "$BIN" locate --help
+check "locate 非法间隔" "--interval 必须在" "$BIN" locate --interval 99
+check "locate 负间隔" "--interval 必须在" "$BIN" locate --interval -1
+check "locate 拒绝位置参数" "不接受位置参数" "$BIN" locate some-network
+check "help locate 输出用法" "冷热表" "$BIN" help locate
+check "man locate 输出手册" "峰值信号" "$BIN" man locate
 check "未知子命令" "未知函数" "$BIN" nosuch
 check "help 未知主题" "没有" "$BIN" help nosuch
 

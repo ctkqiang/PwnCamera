@@ -2,7 +2,10 @@
 	test test-cover bench vet lint govulncheck run \
 	help version env discover scan onvif rtsp vendors cache man update \
 	termux install-termux cross-build release compile mcp \
-	mobile mobile-test mobile-android mobile-android-env mobile-install mobile-ios \
+	mobile mobile-build mobile-run mobile-test mobile-fmt mobile-fmt-check \
+	mobile-vet mobile-check mobile-lint mobile-clean \
+	mobile-android mobile-android-env mobile-install mobile-ios \
+	check-all \
 	docs docs-build docs-clean
 
 # 裸跑 `make` 不再沉默地只 build，而是先看到所有可用命令。
@@ -255,9 +258,51 @@ mobile:
 	@cd $(MOBILE_PATH) && $(GO) build -trimpath -o ../$(BUILD_PATH)/$(APP_NAME)-mobile .
 	@printf "  $(C_GREEN)✓$(C_RESET) %s/pwncamera-mobile  $(C_GRAY)桌面调试产物$(C_RESET)\n" "$(BUILD_PATH)"
 
+# 显式别名：与 mobile-test / mobile-check 保持同一套命名。
+mobile-build: mobile
+
+# 桌面直接起移动端界面（需要本地图形环境；Android / iOS 用下面的打包目标）。
+mobile-run:
+	@cd $(MOBILE_PATH) && $(GO) run .
+
 mobile-test:
-	@cd $(MOBILE_PATH) && $(GO) test ./...
+	@cd $(MOBILE_PATH) && $(GO) test -count=1 ./...
 	@printf "  $(C_GREEN)✓$(C_RESET) mobile 测试通过\n"
+
+# 移动端 module 自己的格式化检查：根目录 fmt-check 虽然也覆盖 mobile/，
+# 但单模块开发时不该被整仓检查拖慢。
+mobile-fmt-check:
+	@files=$$(cd $(MOBILE_PATH) && gofmt -l .); \
+	if [ -n "$$files" ]; then \
+		printf "  $(C_RED)✗$(C_RESET) mobile/ 下以下文件未 gofmt：\n$$files\n"; \
+		exit 1; \
+	fi; \
+	printf "  $(C_GREEN)✓$(C_RESET) mobile gofmt 通过\n"
+
+mobile-fmt:
+	@cd $(MOBILE_PATH) && $(GO) fmt ./...
+	@printf "  $(C_GREEN)✓$(C_RESET) mobile go fmt ./...\n"
+
+mobile-vet:
+	@cd $(MOBILE_PATH) && $(GO) vet ./...
+	@printf "  $(C_GREEN)✓$(C_RESET) mobile go vet ./...\n"
+
+# 提交前跑这一条：移动端格式 → vet → 单测（含 i18n 中英对照与定位页用例）。
+mobile-check: mobile-fmt-check mobile-vet mobile-test
+	@printf "  $(C_GREEN)✓$(C_RESET) mobile checks passed\n"
+
+mobile-lint: mobile-check
+	@printf "  $(C_GREEN)✓$(C_RESET) mobile lint passed\n"
+
+# 清掉移动端产物（桌面调试二进制 + APK/IPA 目录）。
+mobile-clean:
+	@rm -f $(BUILD_PATH)/$(APP_NAME)-mobile
+	@rm -rf $(BUILD_PATH)/android $(BUILD_PATH)/ios
+	@printf "  $(C_GREEN)✓$(C_RESET) mobile 产物已清理\n"
+
+# 一条命令跑完「桌面 CLI + 移动端」两套检查，CI 与发版前自检用。
+check-all: check mobile-check
+	@printf "  $(C_GREEN)✓$(C_RESET) 桌面 CLI 与移动端全部检查通过\n"
 
 mobile-android:
 	@$(MOBILE_PATH)/scripts/android.sh package

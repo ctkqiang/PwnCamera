@@ -28,9 +28,9 @@ const (
 	// MiIODefaultPort 是 miIO 设备的 UDP 监听端口。
 	MiIODefaultPort = 54321
 	// miioHelloSize 是握手包固定长度（magic 2 + len 2 + 12 header + 16 checksum）。
-	miioHelloSize = 32
+	MiioHelloSize = 32
 	// miioMagic 是 miIO 包头魔数 0x2131。
-	miioMagic = 0x2131
+	MiioMagic = 0x2131
 	// miioResendDelay 是 hello 的重发间隔：UDP 无重传，掉一个包就少一台设备。
 	miioResendDelay = 400 * time.Millisecond
 )
@@ -41,11 +41,11 @@ const (
 // 未初始化设备的 did/stamp/checksum 用 0xFF 填充，设备会用自己的
 // device id 与 stamp 回一个同结构应答。
 func BuildMiIOHello() []byte {
-	packet := make([]byte, miioHelloSize)
-	binary.BigEndian.PutUint16(packet[0:2], miioMagic)
-	binary.BigEndian.PutUint16(packet[2:4], miioHelloSize)
+	packet := make([]byte, MiioHelloSize)
+	binary.BigEndian.PutUint16(packet[0:2], MiioMagic)
+	binary.BigEndian.PutUint16(packet[2:4], MiioHelloSize)
 
-	for index := 4; index < miioHelloSize; index++ {
+	for index := 4; index < MiioHelloSize; index++ {
 		packet[index] = 0xFF
 	}
 
@@ -56,17 +56,17 @@ func BuildMiIOHello() []byte {
 //
 // 只接受「魔数正确、长度字段合理、device id 非 0 / 非全 FF」的包：
 // 广播出去的 hello 包可能被本机回环收到，它的 did 就是全 FF，必须排除。
-func parseMiIOHello(packet []byte) (uint32, uint32, bool) {
-	if len(packet) < miioHelloSize {
+func ParseMiIOHello(packet []byte) (uint32, uint32, bool) {
+	if len(packet) < MiioHelloSize {
 		return 0, 0, false
 	}
 
-	if binary.BigEndian.Uint16(packet[0:2]) != miioMagic {
+	if binary.BigEndian.Uint16(packet[0:2]) != MiioMagic {
 		return 0, 0, false
 	}
 
 	declared := int(binary.BigEndian.Uint16(packet[2:4]))
-	if declared < miioHelloSize || declared > 512 {
+	if declared < MiioHelloSize || declared > 512 {
 		return 0, 0, false
 	}
 
@@ -141,7 +141,7 @@ func DiscoverMiIO(ctx context.Context, options MiIODiscoveryOptions) ([]Service,
 	seenDestination := make(map[string]bool, len(options.Broadcasts)+len(options.Hosts))
 
 	addDestination := func(raw string) {
-		raw = normalizeMiIOTarget(raw, options.Port)
+		raw = NormalizeMiIOTarget(raw, options.Port)
 		if raw == "" || seenDestination[raw] {
 			return
 		}
@@ -228,7 +228,7 @@ func DiscoverMiIO(ctx context.Context, options MiIODiscoveryOptions) ([]Service,
 			continue
 		}
 
-		deviceID, _, ok := parseMiIOHello(buffer[:read])
+		deviceID, _, ok := ParseMiIOHello(buffer[:read])
 		if !ok {
 			continue
 		}
@@ -254,7 +254,7 @@ func DiscoverMiIO(ctx context.Context, options MiIODiscoveryOptions) ([]Service,
 }
 
 // normalizeMiIOTarget 补上端口：广播地址可能只给了 IP，Hosts 走 JoinHostPort。
-func normalizeMiIOTarget(raw string, port int) string {
+func NormalizeMiIOTarget(raw string, port int) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return ""
@@ -276,7 +276,7 @@ func normalizeMiIOTarget(raw string, port int) string {
 }
 
 // probeMiIODestination 向单个目标发送 hello 并等待应答（点对点探测，供测试使用）。
-func probeMiIODestination(ctx context.Context, destination string, timeout time.Duration) (Service, bool) {
+func ProbeMiIODestination(ctx context.Context, destination string, timeout time.Duration) (Service, bool) {
 	host, portText, err := net.SplitHostPort(destination)
 	if err != nil {
 		return Service{}, false

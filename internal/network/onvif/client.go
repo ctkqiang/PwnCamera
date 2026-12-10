@@ -52,7 +52,7 @@ func ProbeService(ctx context.Context, host string, port int, timeout time.Durat
 			continue
 		}
 
-		if looksLikeONVIF(status, header, body) {
+		if LooksLikeONVIF(status, header, body) {
 			return true
 		}
 	}
@@ -61,7 +61,7 @@ func ProbeService(ctx context.Context, host string, port int, timeout time.Durat
 }
 
 // looksLikeONVIF 根据状态码 + 正文 + 响应头判断是否是 ONVIF 端点。
-func looksLikeONVIF(status int, header http.Header, body []byte) bool {
+func LooksLikeONVIF(status int, header http.Header, body []byte) bool {
 	lowered := strings.ToLower(string(body))
 
 	hasMarker := false

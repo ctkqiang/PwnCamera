@@ -119,8 +119,8 @@ func ResolveCredentialValues(value string) []string {
 		}
 	}
 
-	info, err := os.Stat(candidate)
-	if err != nil || info.IsDir() {
+	Info, err := os.Stat(candidate)
+	if err != nil || Info.IsDir() {
 		return []string{value}
 	}
 
@@ -220,7 +220,7 @@ func printUsage(usage string) {
 	contentWidth := utilities.ContentWidth()
 
 	for index := 0; index < len(lines); {
-		label, description, ok := splitUsageItem(lines[index])
+		label, description, ok := SplitUsageItem(lines[index])
 
 		if !ok {
 			printUsageRawLine(lines[index])
@@ -234,7 +234,7 @@ func printUsage(usage string) {
 		index++
 
 		for index < len(lines) {
-			nextLabel, nextDescription, nextOk := splitUsageItem(lines[index])
+			nextLabel, nextDescription, nextOk := SplitUsageItem(lines[index])
 			if !nextOk {
 				break
 			}
@@ -293,7 +293,7 @@ func printUsage(usage string) {
 // 判定条件刻意保守：必须以两个空格缩进，且标签与描述之间至少两个空格；
 // 三个空格缩进视为续行。这样 "用法:"、"ONVIF"、"示例:" 这类整行内容
 // 会原样透传，不会被误拆成两列。
-func splitUsageItem(line string) (string, string, bool) {
+func SplitUsageItem(line string) (string, string, bool) {
 	if !strings.HasPrefix(line, "  ") || strings.HasPrefix(line, "   ") {
 		return "", "", false
 	}

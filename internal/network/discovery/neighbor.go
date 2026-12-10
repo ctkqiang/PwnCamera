@@ -59,7 +59,7 @@ var neighborCommand = func(ctx context.Context, name string, args ...string) (st
 }
 
 // neighborTableReader 读取系统邻居表，测试里可注入假数据。
-var neighborTableReader = readNeighborTable
+var NeighborTableReader = readNeighborTable
 
 // ParseNeighborTable 解析系统邻居表输出，兼容四类格式：
 //
@@ -128,7 +128,7 @@ func parseNeighborLine(line string) (Neighbor, bool) {
 			return Neighbor{}, false
 		}
 
-		mac, valid := normalizeNeighborMAC(fields[3])
+		mac, valid := NormalizeNeighborMAC(fields[3])
 
 		flags, parseErr := strconv.ParseUint(fields[2], 0, 32)
 		complete := valid && mac != "00:00:00:00:00:00" && parseErr == nil && flags&0x2 != 0
@@ -161,7 +161,7 @@ func parseNeighborLine(line string) (Neighbor, bool) {
 				}
 			case "lladdr":
 				if index+1 < len(fields) {
-					if mac, ok := normalizeNeighborMAC(fields[index+1]); ok {
+					if mac, ok := NormalizeNeighborMAC(fields[index+1]); ok {
 						entry.MAC = mac
 						hasMAC = true
 					}
@@ -246,7 +246,7 @@ func parseBSDNeighborLine(line string) (ip string, mac string, iface string, com
 // firstMAC 提取字符串里的第一个 MAC 并归一化。
 func firstMAC(value string) string {
 	for _, candidate := range macPattern.FindAllString(value, -1) {
-		if mac, ok := normalizeNeighborMAC(candidate); ok {
+		if mac, ok := NormalizeNeighborMAC(candidate); ok {
 			return mac
 		}
 	}
@@ -266,7 +266,7 @@ func firstMACInFields(fields []string) (string, bool) {
 }
 
 // normalizeNeighborMAC 把各种写法的 MAC 归一化成小写、两位一组的冒号形式。
-func normalizeNeighborMAC(raw string) (string, bool) {
+func NormalizeNeighborMAC(raw string) (string, bool) {
 	candidate := strings.TrimSpace(raw)
 	if candidate == "" {
 		return "", false
@@ -432,7 +432,7 @@ func SweepNeighbors(ctx context.Context, hosts []string, options NeighborSweepOp
 	}
 
 	// 先读一次：系统 ARP 缓存里已有的设备不需要再发一个包。
-	if parsed, readErr := neighborTableReader(ctx); readErr == nil {
+	if parsed, readErr := NeighborTableReader(ctx); readErr == nil {
 		tableAvailable = true
 		merge(parsed)
 	}
@@ -467,7 +467,7 @@ func SweepNeighbors(ctx context.Context, hosts []string, options NeighborSweepOp
 			return nil, nil, ctx.Err()
 		}
 
-		if parsed, readErr := neighborTableReader(ctx); readErr == nil {
+		if parsed, readErr := NeighborTableReader(ctx); readErr == nil {
 			tableAvailable = true
 			merge(parsed)
 		}
@@ -480,7 +480,7 @@ func SweepNeighbors(ctx context.Context, hosts []string, options NeighborSweepOp
 			return nil, nil, ctx.Err()
 		}
 
-		if parsed, readErr := neighborTableReader(ctx); readErr == nil {
+		if parsed, readErr := NeighborTableReader(ctx); readErr == nil {
 			tableAvailable = true
 			merge(parsed)
 		}

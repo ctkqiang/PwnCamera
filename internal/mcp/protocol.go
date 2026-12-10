@@ -32,12 +32,12 @@ import (
 
 // JSON-RPC 2.0 & MCP 错误码。
 const (
-	codeParseError       = -32700
-	codeInvalidRequest   = -32600
-	codeMethodNotFound   = -32601
-	codeInvalidParams    = -32602
+	CodeParseError       = -32700
+	CodeInvalidRequest   = -32600
+	CodeMethodNotFound   = -32601
+	CodeInvalidParams    = -32602
 	codeInternalError    = -32603
-	codeResourceNotFound = -32002
+	CodeResourceNotFound = -32002
 )
 
 // defaultMaxOutputBytes 限制单次工具返回给 LLM 的最大文本字节数，防止巨型扫描输出撑爆上下文窗口。
@@ -83,7 +83,7 @@ func (r request) isNotification() bool {
 }
 
 // response 是出站报文。
-type response struct {
+type Response struct {
 	JSONRPC string          `json:"jsonrpc"`
 	ID      json.RawMessage `json:"id,omitempty"`
 	Result  any             `json:"result,omitempty"`
@@ -112,7 +112,7 @@ type Options struct {
 type requestMeta struct {
 	method  string
 	id      string
-	tool    string
+	Tool    string
 	started time.Time
 }
 
@@ -130,7 +130,7 @@ type server struct {
 	messages       int
 	current        requestMeta
 
-	tools       map[string]tool
+	tools       map[string]Tool
 	prompts     map[string]promptDefinition
 	initialized bool
 	clientInfo  string
@@ -173,9 +173,9 @@ func ServeContext(ctx context.Context, input io.Reader, output io.Writer, logger
 	defer storage.SetAuditSource(previousSource)
 
 	if strings.TrimSpace(options.Scope) != "" {
-		policy, err := storage.ParseScopeSpec(options.Scope, "MCP 选项")
-		if err != nil {
-			return err
+		policy, Err := storage.ParseScopeSpec(options.Scope, "MCP 选项")
+		if Err != nil {
+			return Err
 		}
 
 		previousScope := storage.ActiveScope()
@@ -232,7 +232,7 @@ func (s *server) loop(ctx context.Context) error {
 			return nil
 		}
 
-		line, err := s.input.ReadBytes('\n')
+		line, Err := s.input.ReadBytes('\n')
 		if len(line) > 0 {
 			trimmed := bytes.TrimSpace(line)
 			if len(trimmed) > 0 {
@@ -242,14 +242,14 @@ func (s *server) loop(ctx context.Context) error {
 			}
 		}
 
-		if errors.Is(err, io.EOF) {
+		if errors.Is(Err, io.EOF) {
 			s.logf("输入已关闭，服务退出（共处理 %d 条报文）", s.messages)
 			return nil
 		}
 
-		if err != nil {
-			s.logf("!! 读取 stdin 失败: %v", err)
-			return err
+		if Err != nil {
+			s.logf("!! 读取 stdin 失败: %v", Err)
+			return Err
 		}
 	}
 }
@@ -263,36 +263,36 @@ func (s *server) handleLine(line []byte) error {
 	// 超长行直接拒绝：避免被畸形输入拖死内存。
 	if len(line) > 8<<20 {
 		s.logf("!! 拒绝超长报文: %d 字节（上限 8MB）", len(line))
-		return s.writeError(nil, codeInvalidRequest, "报文超过 8MB 上限", nil)
+		return s.writeError(nil, CodeInvalidRequest, "报文超过 8MB 上限", nil)
 	}
 
 	// MCP 2025-06-18 起移除 JSON-RPC 批处理数组；遇到数组给出明确错误而非 Go 类型解析报错。
 	if len(line) > 0 && line[0] == '[' {
 		s.logf("!! 拒绝批量 JSON-RPC 数组报文")
-		return s.writeError(nil, codeInvalidRequest, "MCP stdio 传输不支持 JSON-RPC 批处理数组，请逐行发送单条报文", nil)
+		return s.writeError(nil, CodeInvalidRequest, "MCP stdio 传输不支持 JSON-RPC 批处理数组，请逐行发送单条报文", nil)
 	}
 
 	var incoming request
-	if err := json.Unmarshal(line, &incoming); err != nil {
-		s.logf("!! 报文解析失败: %v", err)
-		return s.writeError(nil, codeParseError, "JSON 解析失败: "+err.Error(), nil)
+	if Err := json.Unmarshal(line, &incoming); Err != nil {
+		s.logf("!! 报文解析失败: %v", Err)
+		return s.writeError(nil, CodeParseError, "JSON 解析失败: "+Err.Error(), nil)
 	}
 
 	if incoming.JSONRPC != "2.0" {
-		s.logf("!! 拒绝非 JSON-RPC 2.0 报文: %s", truncateLog(string(line), 160))
-		return s.writeError(incoming.ID, codeInvalidRequest, "只支持 JSON-RPC 2.0", nil)
+		s.logf("!! 拒绝非 JSON-RPC 2.0 报文: %s", TruncateLog(string(line), 160))
+		return s.writeError(incoming.ID, CodeInvalidRequest, "只支持 JSON-RPC 2.0", nil)
 	}
 
 	if strings.TrimSpace(incoming.Method) == "" {
 		s.logf("!! 拒绝缺少 method 的报文")
-		return s.writeError(incoming.ID, codeInvalidRequest, "请求缺少 method 字段", nil)
+		return s.writeError(incoming.ID, CodeInvalidRequest, "请求缺少 method 字段", nil)
 	}
 
 	s.messages++
 	s.current = requestMeta{
 		method:  incoming.Method,
 		id:      formatRequestID(incoming.ID),
-		tool:    requestToolName(incoming),
+		Tool:    requestToolName(incoming),
 		started: started,
 	}
 
@@ -304,8 +304,8 @@ func (s *server) handleLine(line []byte) error {
 // logIncoming 输出入站报文摘要；详细模式下再附脱敏后的报文原文。
 func (s *server) logIncoming(incoming request, line []byte) {
 	suffix := ""
-	if s.current.tool != "" {
-		suffix = " name=" + s.current.tool
+	if s.current.Tool != "" {
+		suffix = " name=" + s.current.Tool
 	}
 
 	if incoming.isNotification() {
@@ -315,7 +315,7 @@ func (s *server) logIncoming(incoming request, line []byte) {
 	}
 
 	if s.isVerbose() {
-		s.logVerbose("   请求原文: %s", truncateLog(redactSensitiveLine(line), 1500))
+		s.logVerbose("   请求原文: %s", TruncateLog(redactSensitiveLine(line), 1500))
 	}
 }
 
@@ -373,24 +373,24 @@ func (s *server) dispatch(incoming request) error {
 			return nil
 		}
 
-		return s.writeError(incoming.ID, codeMethodNotFound, "不支持的方法: "+incoming.Method, nil)
+		return s.writeError(incoming.ID, CodeMethodNotFound, "不支持的方法: "+incoming.Method, nil)
 	}
 }
 
 // handleCancelledNotification 记录客户端取消通知。
 func (s *server) handleCancelledNotification(incoming request) {
-	var params struct {
+	var Params struct {
 		RequestID json.RawMessage `json:"requestId"`
 		Reason    string          `json:"reason"`
 	}
 
 	if len(incoming.Params) > 0 {
-		_ = json.Unmarshal(incoming.Params, &params)
+		_ = json.Unmarshal(incoming.Params, &Params)
 	}
 
-	reqID := formatRequestID(params.RequestID)
-	if reason := strings.TrimSpace(params.Reason); reason != "" {
-		s.logf(".. 客户端取消请求 id=%s（原因：%s）", reqID, truncateLog(reason, 160))
+	reqID := formatRequestID(Params.RequestID)
+	if reason := strings.TrimSpace(Params.Reason); reason != "" {
+		s.logf(".. 客户端取消请求 id=%s（原因：%s）", reqID, TruncateLog(reason, 160))
 	} else {
 		s.logf(".. 客户端取消请求 id=%s", reqID)
 	}
@@ -403,20 +403,20 @@ func (s *server) handleLoggingSetLevel(incoming request) error {
 	}
 
 	if len(incoming.Params) == 0 {
-		return s.writeError(incoming.ID, codeInvalidParams, "logging/setLevel 缺少参数", nil)
+		return s.writeError(incoming.ID, CodeInvalidParams, "logging/setLevel 缺少参数", nil)
 	}
 
-	var params struct {
+	var Params struct {
 		Level string `json:"level"`
 	}
 
-	if err := json.Unmarshal(incoming.Params, &params); err != nil {
-		return s.writeError(incoming.ID, codeInvalidParams, "参数解析失败: "+err.Error(), nil)
+	if Err := json.Unmarshal(incoming.Params, &Params); Err != nil {
+		return s.writeError(incoming.ID, CodeInvalidParams, "参数解析失败: "+Err.Error(), nil)
 	}
 
-	level := strings.ToLower(strings.TrimSpace(params.Level))
+	level := strings.ToLower(strings.TrimSpace(Params.Level))
 	if !validLogLevels[level] {
-		return s.writeError(incoming.ID, codeInvalidParams, "无效的日志级别: "+params.Level, map[string]any{
+		return s.writeError(incoming.ID, CodeInvalidParams, "无效的日志级别: "+Params.Level, map[string]any{
 			"allowed": []string{"debug", "info", "notice", "warning", "error", "critical", "alert", "emergency"},
 		})
 	}
@@ -435,7 +435,7 @@ func (s *server) handleInitialize(incoming request) error {
 		return nil
 	}
 
-	var params struct {
+	var Params struct {
 		ProtocolVersion string `json:"protocolVersion"`
 		ClientInfo      struct {
 			Name    string `json:"name"`
@@ -444,15 +444,15 @@ func (s *server) handleInitialize(incoming request) error {
 	}
 
 	if len(incoming.Params) > 0 {
-		_ = json.Unmarshal(incoming.Params, &params)
+		_ = json.Unmarshal(incoming.Params, &Params)
 	}
 
-	if params.ClientInfo.Name != "" {
-		s.clientInfo = params.ClientInfo.Name
-		s.logf("客户端: %s %s", params.ClientInfo.Name, params.ClientInfo.Version)
+	if Params.ClientInfo.Name != "" {
+		s.clientInfo = Params.ClientInfo.Name
+		s.logf("客户端: %s %s", Params.ClientInfo.Name, Params.ClientInfo.Version)
 	}
 
-	version := negotiateProtocolVersion(params.ProtocolVersion)
+	version := negotiateProtocolVersion(Params.ProtocolVersion)
 
 	result := map[string]any{
 		"protocolVersion": version,
@@ -493,57 +493,57 @@ func (s *server) handleToolCall(incoming request) error {
 		return nil
 	}
 
-	var params struct {
+	var Params struct {
 		Name      string         `json:"name"`
 		Arguments map[string]any `json:"arguments"`
 	}
 
 	if len(incoming.Params) == 0 {
-		return s.writeError(incoming.ID, codeInvalidParams, "tools/call 缺少参数", nil)
+		return s.writeError(incoming.ID, CodeInvalidParams, "tools/call 缺少参数", nil)
 	}
 
-	if err := json.Unmarshal(incoming.Params, &params); err != nil {
-		return s.writeError(incoming.ID, codeInvalidParams, "参数解析失败: "+err.Error(), nil)
+	if Err := json.Unmarshal(incoming.Params, &Params); Err != nil {
+		return s.writeError(incoming.ID, CodeInvalidParams, "参数解析失败: "+Err.Error(), nil)
 	}
 
-	toolName := strings.TrimSpace(params.Name)
+	toolName := strings.TrimSpace(Params.Name)
 	if toolName == "" {
-		return s.writeError(incoming.ID, codeInvalidParams, "tools/call 缺少 name 参数", map[string]any{
+		return s.writeError(incoming.ID, CodeInvalidParams, "tools/call 缺少 name 参数", map[string]any{
 			"available": s.toolNames(),
 		})
 	}
 
 	definition, exists := s.tools[toolName]
 	if !exists {
-		return s.writeError(incoming.ID, codeInvalidParams, "未知工具: "+toolName, map[string]any{
+		return s.writeError(incoming.ID, CodeInvalidParams, "未知工具: "+toolName, map[string]any{
 			"available": s.toolNames(),
 		})
 	}
 
-	s.current.tool = toolName
+	s.current.Tool = toolName
 
 	toolStarted := time.Now()
-	toolRes, callErr := invokeToolSafely(definition, params.Arguments)
+	toolRes, callErr := InvokeToolSafely(definition, Params.Arguments)
 	isError := callErr != nil
 
-	s.recordToolAudit(toolName, params.Arguments, toolStarted, callErr)
+	s.recordToolAudit(toolName, Params.Arguments, toolStarted, callErr)
 
-	text := toolRes.text
+	Text := toolRes.Text
 	if callErr != nil {
-		if text != "" {
-			text += "\n"
+		if Text != "" {
+			Text += "\n"
 		}
 
-		text += "错误: " + callErr.Error()
+		Text += "错误: " + callErr.Error()
 	}
 
-	if text == "" && len(toolRes.extraContent) == 0 {
-		text = "（无输出）"
+	if Text == "" && len(toolRes.extraContent) == 0 {
+		Text = "（无输出）"
 	}
 
 	truncated := false
-	if s.maxOutputBytes > 0 && len(text) > s.maxOutputBytes {
-		text = truncateOutputBytes(text, s.maxOutputBytes)
+	if s.maxOutputBytes > 0 && len(Text) > s.maxOutputBytes {
+		Text = truncateOutputBytes(Text, s.maxOutputBytes)
 		truncated = true
 		toolRes.structuredContent = nil
 	}
@@ -553,7 +553,7 @@ func (s *server) handleToolCall(incoming request) error {
 
 	if callErr != nil {
 		s.logf("<- tools/call id=%s %s name=%s 失败: %s",
-			s.current.id, elapsed, toolName, truncateLog(callErr.Error(), 200))
+			s.current.id, elapsed, toolName, TruncateLog(callErr.Error(), 200))
 	} else {
 		extra := ""
 		if len(toolRes.extraContent) > 0 {
@@ -563,16 +563,16 @@ func (s *server) handleToolCall(incoming request) error {
 			extra += "（已截断）"
 		}
 		s.logf("<- tools/call id=%s %s name=%s %d 字节%s",
-			s.current.id, elapsed, toolName, len(text), extra)
+			s.current.id, elapsed, toolName, len(Text), extra)
 	}
 
 	if s.isVerbose() {
-		s.logVerbose("   工具输出预览: %s", truncateLog(strings.ReplaceAll(text, "\n", " | "), 600))
+		s.logVerbose("   工具输出预览: %s", TruncateLog(strings.ReplaceAll(Text, "\n", " | "), 600))
 	}
 
 	content := make([]any, 0, 1+len(toolRes.extraContent))
-	if text != "" {
-		content = append(content, map[string]any{"type": "text", "text": text})
+	if Text != "" {
+		content = append(content, map[string]any{"type": "text", "text": Text})
 	}
 	for _, block := range toolRes.extraContent {
 		content = append(content, block)
@@ -591,12 +591,12 @@ func (s *server) handleToolCall(incoming request) error {
 }
 
 // invokeToolSafely 带 panic 恢复与全局状态清理地执行工具，防止单次工具异常拖垮整个 MCP 进程。
-func invokeToolSafely(definition tool, arguments map[string]any) (res toolResult, err error) {
+func InvokeToolSafely(definition Tool, arguments map[string]any) (res ToolResult, Err error) {
 	defer func() {
 		common.SetGlobalRateLimit(0)
 		utilities.SetVerbose(false)
 		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("工具 %s 发生内部错误: %v", definition.name, recovered)
+			Err = fmt.Errorf("工具 %s 发生内部错误: %v", definition.name, recovered)
 		}
 	}()
 
@@ -604,24 +604,24 @@ func invokeToolSafely(definition tool, arguments map[string]any) (res toolResult
 }
 
 // truncateOutputBytes 按 UTF-8 字符边界安全截断超长文本，避免截断多字节中文产生乱码。
-func truncateOutputBytes(text string, limit int) string {
-	if len(text) <= limit {
-		return text
+func truncateOutputBytes(Text string, limit int) string {
+	if len(Text) <= limit {
+		return Text
 	}
 
 	cut := limit
-	for cut > 0 && !utf8.RuneStart(text[cut]) {
+	for cut > 0 && !utf8.RuneStart(Text[cut]) {
 		cut--
 	}
 
-	notice := fmt.Sprintf("\n\n...[输出已截断：原始 %d 字节，保留前 %d 字节，可缩小范围或关闭 inventory/deep 后重试]", len(text), cut)
-	return text[:cut] + notice
+	notice := fmt.Sprintf("\n\n...[输出已截断：原始 %d 字节，保留前 %d 字节，可缩小范围或关闭 inventory/deep 后重试]", len(Text), cut)
+	return Text[:cut] + notice
 }
 
 // writeResult 写一条成功应答。
 func (s *server) writeResult(id json.RawMessage, result any) error {
-	if err := s.write(response{JSONRPC: "2.0", ID: id, Result: result}); err != nil {
-		return err
+	if Err := s.write(Response{JSONRPC: "2.0", ID: id, Result: result}); Err != nil {
+		return Err
 	}
 
 	s.logResult(result)
@@ -635,12 +635,12 @@ func (s *server) writeError(id json.RawMessage, code int, message string, data a
 		id = json.RawMessage("null")
 	}
 
-	if err := s.write(response{
+	if Err := s.write(Response{
 		JSONRPC: "2.0",
 		ID:      id,
 		Error:   &responseError{Code: code, Message: message, Data: data},
-	}); err != nil {
-		return err
+	}); Err != nil {
+		return Err
 	}
 
 	method := s.current.method
@@ -659,31 +659,31 @@ func (s *server) writeError(id json.RawMessage, code int, message string, data a
 	}
 
 	s.logf("!! %s id=%s %s 错误 %d: %s",
-		method, requestID, elapsed, code, truncateLog(message, 300))
+		method, requestID, elapsed, code, TruncateLog(message, 300))
 
 	if s.isVerbose() {
-		s.logVerbose("   错误数据: %s", truncateLog(toJSON(data), 600))
+		s.logVerbose("   错误数据: %s", TruncateLog(toJSON(data), 600))
 	}
 
 	return nil
 }
 
 // write 序列化并输出一行；所有写操作串行，避免报文交错。
-func (s *server) write(payload response) error {
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		return fmt.Errorf("序列化应答失败: %w", err)
+func (s *server) write(payload Response) error {
+	encoded, Err := json.Marshal(payload)
+	if Err != nil {
+		return fmt.Errorf("序列化应答失败: %w", Err)
 	}
 
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	if _, err := s.output.Write(encoded); err != nil {
-		return err
+	if _, Err := s.output.Write(encoded); Err != nil {
+		return Err
 	}
 
-	if err := s.output.WriteByte('\n'); err != nil {
-		return err
+	if Err := s.output.WriteByte('\n'); Err != nil {
+		return Err
 	}
 
 	return s.output.Flush()
@@ -723,7 +723,7 @@ func (s *server) logResult(result any) {
 		summarizeResult(method, result))
 
 	if s.isVerbose() {
-		s.logVerbose("   应答原文: %s", truncateLog(toJSON(result), 1500))
+		s.logVerbose("   应答原文: %s", TruncateLog(toJSON(result), 1500))
 	}
 }
 
@@ -805,28 +805,28 @@ func requestToolName(incoming request) string {
 		return ""
 	}
 
-	var params struct {
+	var Params struct {
 		Name string `json:"name"`
 	}
 
-	if json.Unmarshal(incoming.Params, &params) != nil {
+	if json.Unmarshal(incoming.Params, &Params) != nil {
 		return ""
 	}
 
-	return params.Name
+	return Params.Name
 }
 
 // redactSensitiveLine 在 -v 详细日志里对口令与 URL 凭据脱敏，避免客户端日志文件落盘明文密码。
 func redactSensitiveLine(line []byte) string {
 	trimmed := bytes.TrimSpace(line)
 	var decoded any
-	if err := json.Unmarshal(trimmed, &decoded); err != nil {
+	if Err := json.Unmarshal(trimmed, &decoded); Err != nil {
 		return string(trimmed)
 	}
 
 	redacted := redactValue("", decoded)
-	encoded, err := json.Marshal(redacted)
-	if err != nil {
+	encoded, Err := json.Marshal(redacted)
+	if Err != nil {
 		return string(trimmed)
 	}
 
@@ -869,8 +869,8 @@ func redactValue(key string, value any) any {
 }
 
 func redactURLCredentials(raw string) string {
-	parsed, err := url.Parse(raw)
-	if err != nil || parsed.User == nil {
+	parsed, Err := url.Parse(raw)
+	if Err != nil || parsed.User == nil {
 		return raw
 	}
 
@@ -883,7 +883,7 @@ func redactURLCredentials(raw string) string {
 }
 
 // truncateLog 按字符截断日志正文，并去掉换行，保证一条日志只占一行。
-func truncateLog(value string, limit int) string {
+func TruncateLog(value string, limit int) string {
 	value = strings.ReplaceAll(value, "\r", "")
 	value = strings.ReplaceAll(value, "\n", " ")
 
@@ -901,8 +901,8 @@ func toJSON(value any) string {
 		return "null"
 	}
 
-	encoded, err := json.Marshal(value)
-	if err != nil {
+	encoded, Err := json.Marshal(value)
+	if Err != nil {
 		return fmt.Sprintf("<%T>", value)
 	}
 
@@ -929,7 +929,7 @@ func (s *server) recordToolAudit(toolName string, arguments map[string]any, star
 	if target == "" {
 		target = stringArg(arguments, "baseline_file", "")
 	}
-	if target == "" && toolName == "audit_target" && boolArg(arguments, "offline", false) {
+	if target == "" && toolName == "audit_target" && BoolArg(arguments, "offline", false) {
 		target = "offline"
 	}
 
@@ -950,7 +950,7 @@ func (s *server) recordToolAudit(toolName string, arguments map[string]any, star
 			status = "failed"
 		}
 
-		detail = truncateLog(callErr.Error(), 300)
+		detail = TruncateLog(callErr.Error(), 300)
 	}
 
 	_ = storage.RecordAudit(model.AuditEntry{

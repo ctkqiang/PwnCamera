@@ -118,7 +118,7 @@ collectLoop:
 
 	seen := make(map[string]Service)
 	for _, candidate := range candidates {
-		service, ok := evaluateSSDPCandidate(ctx, candidate)
+		service, ok := EvaluateSSDPCandidate(ctx, candidate)
 		if !ok {
 			continue
 		}
@@ -219,7 +219,7 @@ func ParseSSDPResponse(payload []byte, sourceIP string) (ssdpResponse, bool) {
 }
 
 // evaluateSSDPCandidate 判断 SSDP 应答是否像摄像头，并在命中弱特征时拉取 LOCATION XML 补齐厂商/型号。
-func evaluateSSDPCandidate(ctx context.Context, candidate ssdpResponse) (Service, bool) {
+func EvaluateSSDPCandidate(ctx context.Context, candidate ssdpResponse) (Service, bool) {
 	haystack := strings.ToLower(strings.Join([]string{
 		candidate.ST,
 		candidate.USN,

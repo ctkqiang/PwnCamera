@@ -52,7 +52,7 @@ func Audit(arguments []string) error {
 		return nil
 	}
 
-	ctx, stop := interruptContext()
+	ctx, stop := InterruptContext()
 	defer stop()
 
 	report, runErr := runAudit(ctx, options)
@@ -226,15 +226,15 @@ func runAudit(ctx context.Context, options auditOptions) (model.PostureReport, e
 					Username: user,
 					Password: pass,
 				}
-				if info, infoErr := client.DeviceInformation(ctx); infoErr == nil && info != nil {
+				if Info, infoErr := client.DeviceInformation(ctx); infoErr == nil && Info != nil {
 					if input.Manufacturer == "" {
-						input.Manufacturer = info.Manufacturer
+						input.Manufacturer = Info.Manufacturer
 					}
 					if input.Model == "" {
-						input.Model = info.Model
+						input.Model = Info.Model
 					}
 					if input.Firmware == "" {
-						input.Firmware = info.Firmware
+						input.Firmware = Info.Firmware
 					}
 				}
 				if users, uErr := client.Users(ctx); uErr == nil {

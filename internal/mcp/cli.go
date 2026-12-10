@@ -93,15 +93,15 @@ func Run(arguments []string) error {
 			}
 
 			index++
-			parsed, err := parseMaxOutput(arguments[index])
-			if err != nil {
-				return err
+			parsed, Err := ParseMaxOutput(arguments[index])
+			if Err != nil {
+				return Err
 			}
 			maxOutputBytes = parsed
 		case strings.HasPrefix(argument, "--max-output="):
-			parsed, err := parseMaxOutput(strings.TrimPrefix(argument, "--max-output="))
-			if err != nil {
-				return err
+			parsed, Err := ParseMaxOutput(strings.TrimPrefix(argument, "--max-output="))
+			if Err != nil {
+				return Err
 			}
 			maxOutputBytes = parsed
 		default:
@@ -111,9 +111,9 @@ func Run(arguments []string) error {
 
 	// 兼容独立二进制 cmd/mcp（未经过 app.Run 初始化）：此处补齐边界与审计配置。
 	if scopeSpec != "" || storage.ActiveScope() == nil {
-		policy, err := storage.ResolveActiveScope(scopeSpec)
-		if err != nil {
-			return err
+		policy, Err := storage.ResolveActiveScope(scopeSpec)
+		if Err != nil {
+			return Err
 		}
 
 		storage.SetActiveScope(policy)
@@ -159,9 +159,9 @@ func Run(arguments []string) error {
 	})
 }
 
-func parseMaxOutput(raw string) (int, error) {
-	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil || value < 1024 {
+func ParseMaxOutput(raw string) (int, error) {
+	value, Err := strconv.Atoi(strings.TrimSpace(raw))
+	if Err != nil || value < 1024 {
 		return 0, fmt.Errorf("--max-output 必须是不小于 1024 的整数字节数，收到 %q", raw)
 	}
 

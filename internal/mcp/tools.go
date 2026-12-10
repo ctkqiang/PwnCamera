@@ -44,30 +44,30 @@ type toolAnnotations struct {
 }
 
 // toolResult 封装一次工具调用的文本输出、可选附加内容（如抓拍图片）与结构化 JSON 对象。
-type toolResult struct {
-	text              string
+type ToolResult struct {
+	Text              string
 	extraContent      []map[string]any
 	structuredContent map[string]any
 }
 
-func textResult(text string) toolResult {
-	return toolResult{text: text}
+func textResult(Text string) ToolResult {
+	return ToolResult{Text: Text}
 }
 
 // jsonOrTextResult 在调用方要求 json 输出且输出为合法 JSON 对象时同时填充 structuredContent。
-func jsonOrTextResult(text string, wantJSON bool) toolResult {
-	res := toolResult{text: text}
+func jsonOrTextResult(Text string, wantJSON bool) ToolResult {
+	res := ToolResult{Text: Text}
 	if !wantJSON {
 		return res
 	}
 
-	trimmed := strings.TrimSpace(text)
+	trimmed := strings.TrimSpace(Text)
 	if !strings.HasPrefix(trimmed, "{") {
 		return res
 	}
 
 	var parsed map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &parsed); err == nil {
+	if Err := json.Unmarshal([]byte(trimmed), &parsed); Err == nil {
 		res.structuredContent = parsed
 	}
 
@@ -75,13 +75,22 @@ func jsonOrTextResult(text string, wantJSON bool) toolResult {
 }
 
 // tool 是一个 MCP 工具定义。
-type tool struct {
+type Tool struct {
 	name        string
 	title       string
 	description string
 	schema      map[string]any
 	annotations toolAnnotations
-	handler     func(arguments map[string]any) (toolResult, error)
+	handler     func(arguments map[string]any) (ToolResult, error)
+}
+
+// NewTool 构造一个只有名称与处理函数的最小 Tool。
+//
+// registry 内部的工具都带完整 title/description/schema；外部测试与
+// 临时注册场景只需要跑通 handler 分发与 panic 恢复，因此提供这条
+// 免于拼装未导出字段的入口。
+func NewTool(name string, handler func(arguments map[string]any) (ToolResult, error)) Tool {
+	return Tool{name: name, handler: handler}
 }
 
 // bilingual 拼接中英文说明；模型两种语言都会读。
@@ -149,14 +158,14 @@ func destructiveAnnotations(title string, openWorld bool) toolAnnotations {
 }
 
 // buildTools 注册全部工具。
-func buildTools() map[string]tool {
-	registry := make(map[string]tool)
+func buildTools() map[string]Tool {
+	registry := make(map[string]Tool)
 
-	register := func(entry tool) {
+	register := func(entry Tool) {
 		registry[entry.name] = entry
 	}
 
-	register(tool{
+	register(Tool{
 		name:  "pwncamera_version",
 		title: "版本信息 / Version",
 		description: bilingual(
@@ -165,13 +174,13 @@ func buildTools() map[string]tool {
 		),
 		schema:      objectSchema(nil),
 		annotations: localReadOnlyAnnotations("版本信息 / Version"),
-		handler: func(arguments map[string]any) (toolResult, error) {
-			out, err := capture(func() error { return functions.Version(nil) })
-			return textResult(out), err
+		handler: func(arguments map[string]any) (ToolResult, error) {
+			out, Err := capture(func() error { return functions.Version(nil) })
+			return textResult(out), Err
 		},
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "pwncamera_help",
 		title: "命令帮助 / Help",
 		description: bilingual(
@@ -183,28 +192,28 @@ func buildTools() map[string]tool {
 			"man":   boolSchema(bilingual("设为 true 时读取完整离线 Markdown 手册页（等价 pwncamera man）。", "When true, read the full embedded Markdown manual page (same as pwncamera man).")),
 		}),
 		annotations: localReadOnlyAnnotations("命令帮助 / Help"),
-		handler: func(arguments map[string]any) (toolResult, error) {
+		handler: func(arguments map[string]any) (ToolResult, error) {
 			topic := strings.TrimSpace(stringArg(arguments, "topic", ""))
-			if boolArg(arguments, "man", false) {
+			if BoolArg(arguments, "man", false) {
 				if topic == "" {
-					out, err := capture(func() error { return functions.Man(nil) })
-					return textResult(out), err
+					out, Err := capture(func() error { return functions.Man(nil) })
+					return textResult(out), Err
 				}
-				out, err := capture(func() error { return functions.Man([]string{topic}) })
-				return textResult(out), err
+				out, Err := capture(func() error { return functions.Man([]string{topic}) })
+				return textResult(out), Err
 			}
 
 			if topic == "" {
-				out, err := capture(func() error { return functions.Help(nil) })
-				return textResult(out), err
+				out, Err := capture(func() error { return functions.Help(nil) })
+				return textResult(out), Err
 			}
 
-			out, err := capture(func() error { return functions.Help([]string{topic}) })
-			return textResult(out), err
+			out, Err := capture(func() error { return functions.Help([]string{topic}) })
+			return textResult(out), Err
 		},
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "discover_devices",
 		title: "发现设备 / Discover devices",
 		description: bilingual(
@@ -234,7 +243,7 @@ func buildTools() map[string]tool {
 		handler:     handleDiscover,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "scan_target",
 		title: "完整评估 / Full scan",
 		description: bilingual(
@@ -269,7 +278,7 @@ func buildTools() map[string]tool {
 		handler:     handleScan,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "audit_target",
 		title: "被动安全态势与 CVE 评估 / Posture & CVE audit",
 		description: bilingual(
@@ -299,7 +308,7 @@ func buildTools() map[string]tool {
 		handler:     handleAudit,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "hunt_lan",
 		title: "局域网狩猎 / LAN hunt",
 		description: bilingual(
@@ -336,7 +345,7 @@ func buildTools() map[string]tool {
 		handler:     handleHunt,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "onvif_query",
 		title: "ONVIF 枚举 / ONVIF query",
 		description: bilingual(
@@ -359,7 +368,7 @@ func buildTools() map[string]tool {
 		handler:     handleOnvifQuery,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "onvif_control",
 		title: "ONVIF 控制 / ONVIF control（需确认）",
 		description: bilingual(
@@ -384,7 +393,7 @@ func buildTools() map[string]tool {
 		handler:     handleOnvifControl,
 	})
 
-	register(tool{
+	register(Tool{
 		name:        "rtsp_banner",
 		title:       "RTSP 横幅 / RTSP banner",
 		description: bilingual("读取 RTSP Server 横幅并反推厂商。", "Read the RTSP Server banner and infer the vendor."),
@@ -396,7 +405,7 @@ func buildTools() map[string]tool {
 		handler:     handleRtspBanner,
 	})
 
-	register(tool{
+	register(Tool{
 		name:        "rtsp_probe",
 		title:       "RTSP 单条探测 / RTSP probe",
 		description: bilingual("探测一条完整 rtsp:// 或 rtsps:// URL，报告认证与可播状态。", "Probe one full rtsp:// or rtsps:// URL and report auth/playability status."),
@@ -407,7 +416,7 @@ func buildTools() map[string]tool {
 		handler:     handleRtspProbe,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "rtsp_inspect",
 		title: "RTSP SDP 深度解析与音频检测 / RTSP SDP inspect",
 		description: bilingual(
@@ -428,10 +437,10 @@ func buildTools() map[string]tool {
 			"confirm":  boolSchema(bilingual("必须显式传 true 才会向目标发起网络探测。", "Must be true to actually probe the target.")),
 		}),
 		annotations: networkReadOnlyAnnotations("RTSP SDP 深度解析 / RTSP SDP inspect"),
-		handler:     handleRtspInspect,
+		handler:     HandleRtspInspect,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "rtsp_bruteforce",
 		title: "RTSP 凭据爆破 / RTSP bruteforce",
 		description: bilingual(
@@ -457,7 +466,7 @@ func buildTools() map[string]tool {
 		handler:     handleRtspBruteforce,
 	})
 
-	register(tool{
+	register(Tool{
 		name:        "rtsp_channels",
 		title:       "RTSP 通道枚举 / RTSP channels",
 		description: bilingual("枚举 DVR/NVR 可用通道，含假阳性防护。", "Enumerate DVR/NVR channels with false-positive guard."),
@@ -476,7 +485,7 @@ func buildTools() map[string]tool {
 		handler:     handleRtspChannels,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "rtsp_snapshot",
 		title: "RTSP 抓拍 / RTSP snapshot",
 		description: bilingual(
@@ -496,7 +505,7 @@ func buildTools() map[string]tool {
 		handler:     handleRtspSnapshot,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "diff_reports",
 		title: "整改复测对比 / Remediation diff",
 		description: bilingual(
@@ -514,7 +523,7 @@ func buildTools() map[string]tool {
 		handler:     handleDiffReports,
 	})
 
-	register(tool{
+	register(Tool{
 		name:        "vendors_list",
 		title:       "厂商知识库 / Vendors",
 		description: bilingual("列出内建 RTSP 厂商知识库（可按关键词过滤），或按 MAC/OUI 前缀离线反推摄像头厂商。", "List built-in RTSP vendor knowledge base or look up camera vendor offline by MAC/OUI."),
@@ -526,7 +535,7 @@ func buildTools() map[string]tool {
 		handler:     handleVendors,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "cache_manage",
 		title: "缓存管理 / Cache",
 		description: bilingual(
@@ -542,7 +551,7 @@ func buildTools() map[string]tool {
 		handler:     handleCache,
 	})
 
-	register(tool{
+	register(Tool{
 		name:  "scope_status",
 		title: "授权边界与审计状态 / Scope & audit status",
 		description: bilingual(
@@ -558,15 +567,15 @@ func buildTools() map[string]tool {
 		handler:     handleScopeStatus,
 	})
 
-	register(tool{
+	register(Tool{
 		name:        "update_check",
 		title:       "检查更新 / Update check",
 		description: bilingual("检查是否有新版本（只读，不下载）。", "Check whether a newer release exists (read-only)."),
 		schema:      objectSchema(nil),
 		annotations: networkReadOnlyAnnotations("检查更新 / Update check"),
-		handler: func(arguments map[string]any) (toolResult, error) {
-			out, err := capture(func() error { return functions.Update([]string{"--check"}) })
-			return textResult(out), err
+		handler: func(arguments map[string]any) (ToolResult, error) {
+			out, Err := capture(func() error { return functions.Update([]string{"--check"}) })
+			return textResult(out), Err
 		},
 	})
 
@@ -664,8 +673,8 @@ func stringArg(arguments map[string]any, key string, fallback string) string {
 		return fallback
 	}
 
-	if text, ok := value.(string); ok {
-		return strings.TrimSpace(text)
+	if Text, ok := value.(string); ok {
+		return strings.TrimSpace(Text)
 	}
 
 	return fmt.Sprintf("%v", value)
@@ -685,8 +694,8 @@ func intArg(arguments map[string]any, key string, fallback int, minimum int, max
 	case int:
 		parsed = typed
 	case string:
-		number, err := strconv.Atoi(strings.TrimSpace(typed))
-		if err != nil {
+		number, Err := strconv.Atoi(strings.TrimSpace(typed))
+		if Err != nil {
 			return fallback
 		}
 
@@ -706,7 +715,7 @@ func intArg(arguments map[string]any, key string, fallback int, minimum int, max
 	return parsed
 }
 
-func boolArg(arguments map[string]any, key string, fallback bool) bool {
+func BoolArg(arguments map[string]any, key string, fallback bool) bool {
 	value, ok := arguments[key]
 	if !ok || value == nil {
 		return fallback
@@ -765,7 +774,7 @@ func appendRateLimitFlags(argv []string, arguments map[string]any) []string {
 		argv = append(argv, "--rate", rate)
 	}
 
-	if boolArg(arguments, "gentle", false) {
+	if BoolArg(arguments, "gentle", false) {
 		argv = append(argv, "--gentle")
 	}
 

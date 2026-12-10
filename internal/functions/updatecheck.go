@@ -29,7 +29,7 @@ const (
 )
 
 // updateCheckState 是缓存内容。
-type updateCheckState struct {
+type UpdateCheckState struct {
 	CheckedAt time.Time `json:"checked_at"`
 	Latest    string    `json:"latest"`
 	Current   string    `json:"current"`
@@ -55,68 +55,68 @@ func MaybeNotifyUpdate(command string) {
 
 	current := version.Normalize(constants.EffectiveVersion())
 
-	state, ok := readUpdateCheck()
-	if ok && state.Latest != "" && version.Compare(state.Latest, current) > 0 {
+	State, ok := ReadUpdateCheck()
+	if ok && State.Latest != "" && version.Compare(State.Latest, current) > 0 {
 		utilities.Warn("有新版本 %s（当前 %s）→ %s update",
-			state.Latest, current, constants.TOOL_NAME)
+			State.Latest, current, constants.TOOL_NAME)
 	}
 
-	if ok && time.Since(state.CheckedAt) < updateCheckInterval {
+	if ok && time.Since(State.CheckedAt) < updateCheckInterval {
 		return
 	}
 
 	// 后台刷新：命令不会被网络拖慢；进程提前退出时这次结果就丢掉，
 	// 下次启动会重试（最多一天一次）。
-	go refreshUpdateCheck(current)
+	go RefreshUpdateCheck(current)
 }
 
 // refreshUpdateCheck 拉取最新发布 tag 并写缓存，失败静默。
-func refreshUpdateCheck(current string) {
-	info, err := fetchReleaseWithTimeout("", updateCheckTimeout)
+func RefreshUpdateCheck(current string) {
+	Info, err := fetchReleaseWithTimeout("", updateCheckTimeout)
 	if err != nil {
 		return
 	}
 
-	writeUpdateCheck(updateCheckState{
+	WriteUpdateCheck(UpdateCheckState{
 		CheckedAt: time.Now().UTC(),
-		Latest:    version.Normalize(info.TagName),
+		Latest:    version.Normalize(Info.TagName),
 		Current:   current,
 	})
 }
 
 // updateCheckPath 返回缓存文件路径。
-func updateCheckPath() string {
+func UpdateCheckPath() string {
 	return filepath.Join(storage.Runtime().Root, updateCheckFileName)
 }
 
 // readUpdateCheck 读取缓存；任何错误都当作「没有缓存」。
-func readUpdateCheck() (updateCheckState, bool) {
-	raw, err := os.ReadFile(updateCheckPath())
+func ReadUpdateCheck() (UpdateCheckState, bool) {
+	raw, err := os.ReadFile(UpdateCheckPath())
 	if err != nil {
-		return updateCheckState{}, false
+		return UpdateCheckState{}, false
 	}
 
-	var state updateCheckState
-	if err := json.Unmarshal(raw, &state); err != nil {
-		return updateCheckState{}, false
+	var State UpdateCheckState
+	if err := json.Unmarshal(raw, &State); err != nil {
+		return UpdateCheckState{}, false
 	}
 
-	if state.CheckedAt.IsZero() || state.Latest == "" {
-		return updateCheckState{}, false
+	if State.CheckedAt.IsZero() || State.Latest == "" {
+		return UpdateCheckState{}, false
 	}
 
-	return state, true
+	return State, true
 }
 
 // writeUpdateCheck 原子写缓存（临时文件 + rename），失败静默。
-func writeUpdateCheck(state updateCheckState) {
-	path := updateCheckPath()
+func WriteUpdateCheck(State UpdateCheckState) {
+	path := UpdateCheckPath()
 
 	if err := os.MkdirAll(filepath.Dir(path), constants.DIR_PERMISSION); err != nil {
 		return
 	}
 
-	encoded, err := json.MarshalIndent(state, "", "  ")
+	encoded, err := json.MarshalIndent(State, "", "  ")
 	if err != nil {
 		return
 	}

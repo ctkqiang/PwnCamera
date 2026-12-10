@@ -196,6 +196,11 @@ func (view *terminalView) buildQuickCommandsBar() fyne.CanvasObject {
 				return "hunt"
 			},
 		},
+		{
+			labelKey: "terminal.quick.locate",
+			autoRun:  true,
+			build:    func(_ *appState) string { return "locate --once --all" },
+		},
 		{labelKey: "terminal.quick.vendors", autoRun: false, build: func(_ *appState) string { return "vendors hikvision" }},
 		{labelKey: "terminal.quick.scope", autoRun: true, build: func(_ *appState) string { return "scope show" }},
 		{labelKey: "terminal.quick.cache", autoRun: true, build: func(_ *appState) string { return "cache list" }},

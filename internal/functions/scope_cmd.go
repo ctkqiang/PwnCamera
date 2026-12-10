@@ -154,19 +154,19 @@ func scopeCheck(arguments []string) error {
 		return errors.New("用法: pwncamera scope check <目标|CIDR>")
 	}
 
-	target := strings.TrimSpace(arguments[0])
+	Target := strings.TrimSpace(arguments[0])
 	policy := storage.ActiveScope()
 	if policy == nil {
-		utilities.Warn("当前未启用授权边界，目标 %s 默认放行", target)
+		utilities.Warn("当前未启用授权边界，目标 %s 默认放行", Target)
 		return nil
 	}
 
-	if err := policy.CheckCIDR(target); err != nil {
+	if err := policy.CheckCIDR(Target); err != nil {
 		utilities.Error("越界拦截：%s", err.Error())
 		return err
 	}
 
-	utilities.Success("允许访问：%s（匹配范围：%s）", target, policy.Summary())
+	utilities.Success("允许访问：%s（匹配范围：%s）", Target, policy.Summary())
 	return nil
 }
 

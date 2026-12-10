@@ -33,7 +33,7 @@ const probeScopeHint = "默认仅允许回环 / 私网 / 链路本地地址，�
 	"；如确需公网目标，可由管理员设置 PWNCAMERA_MCP_ALLOW_PUBLIC=1"
 
 // validateProbeTarget 校验 MCP 探测目标是否在允许范围内。
-func validateProbeTarget(target string) error {
+func ValidateProbeTarget(target string) error {
 	host := normalizeProbeHost(target)
 	if host == "" {
 		return errors.New("探测目标为空")
@@ -47,10 +47,10 @@ func validateProbeTarget(target string) error {
 }
 
 // validateProbeURL 校验 MCP 探测 URL 的协议与主机范围。
-func validateProbeURL(rawURL string) error {
-	parsed, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil {
-		return fmt.Errorf("URL 解析失败: %w", err)
+func ValidateProbeURL(rawURL string) error {
+	parsed, Err := url.Parse(strings.TrimSpace(rawURL))
+	if Err != nil {
+		return fmt.Errorf("URL 解析失败: %w", Err)
 	}
 
 	switch strings.ToLower(parsed.Scheme) {
@@ -104,8 +104,8 @@ func probeHostAllowed(host string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
-	if err != nil || len(addrs) == 0 {
+	addrs, Err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if Err != nil || len(addrs) == 0 {
 		return false
 	}
 
@@ -170,7 +170,7 @@ func allowlistContains(host string) bool {
 			continue
 		}
 
-		if _, network, err := net.ParseCIDR(item); err == nil && network.Contains(hostIP) {
+		if _, network, Err := net.ParseCIDR(item); Err == nil && network.Contains(hostIP) {
 			return true
 		}
 

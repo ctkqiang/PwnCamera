@@ -20,10 +20,10 @@ const (
 	// mdnsMulticastAddr 是 RFC 6762 规定的 IPv4 mDNS 组播地址与端口。
 	mdnsMulticastAddr = "224.0.0.251:5353"
 
-	dnsTypeA   = 1
-	dnsTypePTR = 12
-	dnsTypeTXT = 16
-	dnsTypeSRV = 33
+	DnsTypeA   = 1
+	DnsTypePTR = 12
+	DnsTypeTXT = 16
+	DnsTypeSRV = 33
 )
 
 // defaultMDNSServices 列出与摄像头 / 视频流网关最相关的 DNS-SD 服务类型。
@@ -164,11 +164,11 @@ func BuildMDNSQuery(serviceType string) []byte {
 	// Header: ID=0, Flags=0 (标准查询), QDCOUNT=1
 	binary.BigEndian.PutUint16(packet[4:6], 1)
 
-	packet = appendDNSName(packet, serviceType)
+	packet = AppendDNSName(packet, serviceType)
 
 	// QTYPE=PTR (12), QCLASS=IN (1) | QU bit (0x8000)
 	var tail [4]byte
-	binary.BigEndian.PutUint16(tail[0:2], dnsTypePTR)
+	binary.BigEndian.PutUint16(tail[0:2], DnsTypePTR)
 	binary.BigEndian.PutUint16(tail[2:4], 0x8001)
 
 	return append(packet, tail[:]...)
@@ -204,7 +204,7 @@ func ParseMDNSResponse(packet []byte, sourceIP string) []Service {
 
 	// 跳过 Question 区。
 	for index := 0; index < qdCount; index++ {
-		_, next, ok := readDNSName(packet, offset)
+		_, next, ok := ReadDNSName(packet, offset)
 		if !ok || next+4 > len(packet) {
 			return nil
 		}
@@ -216,7 +216,7 @@ func ParseMDNSResponse(packet []byte, sourceIP string) []Service {
 	records := make([]dnsRecord, 0, totalRR)
 
 	for index := 0; index < totalRR; index++ {
-		name, next, ok := readDNSName(packet, offset)
+		name, next, ok := ReadDNSName(packet, offset)
 		if !ok || next+10 > len(packet) {
 			break
 		}
@@ -254,14 +254,14 @@ func ParseMDNSResponse(packet []byte, sourceIP string) []Service {
 		lowerName := strings.ToLower(rec.name)
 
 		switch rec.rtype {
-		case dnsTypeA:
+		case DnsTypeA:
 			if len(rec.rdata) == 4 {
 				ip := net.IPv4(rec.rdata[0], rec.rdata[1], rec.rdata[2], rec.rdata[3]).String()
 				hostIPs[lowerName] = ip
 			}
 
-		case dnsTypePTR:
-			target, _, ok := readDNSName(rec.packet, rec.offset)
+		case DnsTypePTR:
+			target, _, ok := ReadDNSName(rec.packet, rec.offset)
 			if ok && target != "" {
 				ptrs = append(ptrs, struct {
 					serviceType string
@@ -269,13 +269,13 @@ func ParseMDNSResponse(packet []byte, sourceIP string) []Service {
 				}{serviceType: lowerName, instance: target})
 			}
 
-		case dnsTypeSRV:
+		case DnsTypeSRV:
 			if len(rec.rdata) < 7 {
 				continue
 			}
 
 			port := int(binary.BigEndian.Uint16(rec.rdata[4:6]))
-			target, _, ok := readDNSName(rec.packet, rec.offset+6)
+			target, _, ok := ReadDNSName(rec.packet, rec.offset+6)
 			if ok {
 				srvMap[lowerName] = struct {
 					target string
@@ -283,7 +283,7 @@ func ParseMDNSResponse(packet []byte, sourceIP string) []Service {
 				}{target: target, port: port}
 			}
 
-		case dnsTypeTXT:
+		case DnsTypeTXT:
 			txtMap[lowerName] = parseDNSTXT(rec.rdata)
 		}
 	}
@@ -421,13 +421,13 @@ func fillMDNSMetadata(service *Service) {
 			}
 		case "mac", "macaddress":
 			// 默认对 MAC 做脱敏，避免稳定硬件标识符未经同意直接进入终端或 LLM 上下文。
-			service.Evidence = appendUnique(service.Evidence, "MAC: "+redactMACForEvidence(value))
+			service.Evidence = appendUnique(service.Evidence, "MAC: "+RedactMACForEvidence(value))
 		}
 	}
 }
 
 // redactMACForEvidence 将 MAC 地址最小化脱敏（仅保留末两字节，如 **:**:**:**:22:33）。
-func redactMACForEvidence(raw string) string {
+func RedactMACForEvidence(raw string) string {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "**:**:**:**:**:**"
@@ -554,7 +554,7 @@ func sanitizeUntrustedList(values []string, maxRunes int) []string {
 	return cleaned
 }
 
-func appendDNSName(dst []byte, name string) []byte {
+func AppendDNSName(dst []byte, name string) []byte {
 	trimmed := strings.Trim(strings.TrimSpace(name), ".")
 	if trimmed == "" {
 		return append(dst, 0)
@@ -573,7 +573,7 @@ func appendDNSName(dst []byte, name string) []byte {
 }
 
 // readDNSName 安全解析 RFC 1035 域名（含压缩指针与循环跳转保护）。
-func readDNSName(packet []byte, offset int) (string, int, bool) {
+func ReadDNSName(packet []byte, offset int) (string, int, bool) {
 	if offset < 0 || offset >= len(packet) {
 		return "", offset, false
 	}

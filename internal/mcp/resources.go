@@ -94,25 +94,25 @@ func (s *server) handleResourceRead(incoming request) error {
 	}
 
 	if len(incoming.Params) == 0 {
-		return s.writeError(incoming.ID, codeInvalidParams, "resources/read 缺少参数", nil)
+		return s.writeError(incoming.ID, CodeInvalidParams, "resources/read 缺少参数", nil)
 	}
 
-	var params struct {
+	var Params struct {
 		URI string `json:"uri"`
 	}
 
-	if err := json.Unmarshal(incoming.Params, &params); err != nil {
-		return s.writeError(incoming.ID, codeInvalidParams, "参数解析失败: "+err.Error(), nil)
+	if Err := json.Unmarshal(incoming.Params, &Params); Err != nil {
+		return s.writeError(incoming.ID, CodeInvalidParams, "参数解析失败: "+Err.Error(), nil)
 	}
 
-	uri := strings.TrimSpace(params.URI)
+	uri := strings.TrimSpace(Params.URI)
 	if uri == "" {
-		return s.writeError(incoming.ID, codeInvalidParams, "resources/read 缺少 uri 参数", nil)
+		return s.writeError(incoming.ID, CodeInvalidParams, "resources/read 缺少 uri 参数", nil)
 	}
 
-	mimeType, text, code, err := s.readResource(uri)
-	if err != nil {
-		return s.writeError(incoming.ID, code, err.Error(), map[string]any{
+	mimeType, Text, code, Err := s.readResource(uri)
+	if Err != nil {
+		return s.writeError(incoming.ID, code, Err.Error(), map[string]any{
 			"uri": uri,
 		})
 	}
@@ -122,13 +122,13 @@ func (s *server) handleResourceRead(incoming request) error {
 			map[string]any{
 				"uri":      uri,
 				"mimeType": mimeType,
-				"text":     text,
+				"text":     Text,
 			},
 		},
 	})
 }
 
-func (s *server) readResource(uri string) (mimeType string, text string, errCode int, err error) {
+func (s *server) readResource(uri string) (mimeType string, Text string, errCode int, Err error) {
 	switch uri {
 	case uriStatus:
 		return "application/json", s.renderStatusResource(), 0, nil
@@ -169,7 +169,7 @@ func (s *server) readResource(uri string) (mimeType string, text string, errCode
 	if strings.HasPrefix(uri, uriManPrefix) {
 		page := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(uri, uriManPrefix)))
 		if page == "" || strings.ContainsAny(page, "/\\.") {
-			return "", "", codeInvalidParams, fmt.Errorf("非法的手册页名称: %q", page)
+			return "", "", CodeInvalidParams, fmt.Errorf("非法的手册页名称: %q", page)
 		}
 
 		content, ok := man.Page(page)
@@ -177,13 +177,13 @@ func (s *server) readResource(uri string) (mimeType string, text string, errCode
 			pages := man.Pages()
 			sort.Strings(pages)
 
-			return "", "", codeResourceNotFound, fmt.Errorf("未找到手册页 %q（可用：%s）", page, strings.Join(pages, ", "))
+			return "", "", CodeResourceNotFound, fmt.Errorf("未找到手册页 %q（可用：%s）", page, strings.Join(pages, ", "))
 		}
 
 		return "text/markdown", content, 0, nil
 	}
 
-	return "", "", codeResourceNotFound, fmt.Errorf("未找到资源: %s", uri)
+	return "", "", CodeResourceNotFound, fmt.Errorf("未找到资源: %s", uri)
 }
 
 func (s *server) renderStatusResource() string {
@@ -230,8 +230,8 @@ func (s *server) renderStatusResource() string {
 		},
 	}
 
-	encoded, err := json.MarshalIndent(doc, "", "  ")
-	if err != nil {
+	encoded, Err := json.MarshalIndent(doc, "", "  ")
+	if Err != nil {
 		return "{}"
 	}
 
@@ -245,15 +245,15 @@ func renderRecentAuditResource() string {
 		path = storage.DefaultAuditLogPath()
 	}
 
-	entries, err := storage.ReadAuditEntries(path, 50)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+	entries, Err := storage.ReadAuditEntries(path, 50)
+	if Err != nil {
+		if errors.Is(Err, os.ErrNotExist) {
 			entries = []model.AuditEntry{}
 		} else {
 			payload, _ := json.MarshalIndent(map[string]any{
 				"active": active,
 				"path":   path,
-				"error":  err.Error(),
+				"error":  Err.Error(),
 			}, "", "  ")
 			return string(payload)
 		}
@@ -263,13 +263,13 @@ func renderRecentAuditResource() string {
 		entries = []model.AuditEntry{}
 	}
 
-	encoded, err := json.MarshalIndent(map[string]any{
+	encoded, Err := json.MarshalIndent(map[string]any{
 		"active":  active,
 		"path":    path,
 		"count":   len(entries),
 		"entries": entries,
 	}, "", "  ")
-	if err != nil {
+	if Err != nil {
 		return "{}"
 	}
 

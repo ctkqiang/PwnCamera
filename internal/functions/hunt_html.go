@@ -173,13 +173,13 @@ footer{margin-top:40px;border-top:1px solid #1e2a36;padding-top:14px;color:#5c6b
 var huntHTMLReports = template.Must(template.New("hunt-report").Parse(huntHTMLTemplate))
 
 // writeHuntHTMLReport 把结果写成自包含 HTML，返回最终路径。
-func writeHuntHTMLReport(requested string, data huntReportData) (string, error) {
+func WriteHuntHTMLReport(requested string, data HuntReportData) (string, error) {
 	requested = strings.TrimSpace(requested)
 	if requested == "" {
 		return "", nil
 	}
 
-	path := huntReportPath(requested, data.Label)
+	path := HuntReportPath(requested, data.Label)
 
 	if err := os.MkdirAll(filepath.Dir(path), constants.DIR_PERMISSION); err != nil {
 		return "", fmt.Errorf("创建报告目录失败: %w", err)
@@ -205,7 +205,7 @@ func writeHuntHTMLReport(requested string, data huntReportData) (string, error) 
 }
 
 // buildHuntHTMLPage 把内部结果转成模板视图。
-func buildHuntHTMLPage(data huntReportData) huntHTMLPage {
+func buildHuntHTMLPage(data HuntReportData) huntHTMLPage {
 	page := huntHTMLPage{
 		Target:         data.Label,
 		Generated:      time.Now().Format(huntReportTimeLayout),
@@ -221,11 +221,11 @@ func buildHuntHTMLPage(data huntReportData) huntHTMLPage {
 	}
 
 	for _, service := range data.Services {
-		if huntIsCamera(service) {
+		if HuntIsCamera(service) {
 			page.CameraCount++
 		}
 
-		phone := isPhoneCameraService(service)
+		phone := IsPhoneCameraService(service)
 		if phone {
 			page.PhoneCount++
 		}
@@ -272,8 +272,8 @@ func buildHuntHTMLPage(data huntReportData) huntHTMLPage {
 //   - auto → ~/.pwncamera/reports/hunt-<target>-<timestamp>.html
 //   - 目录（已存在或带结尾分隔符）→ 目录内自动命名
 //   - 其余值按用户给出的文件路径写入
-func huntReportPath(requested string, target string) string {
-	name := "hunt-" + sanitizeGrabName(target) + "-" + time.Now().Format("20060102-150405") + ".html"
+func HuntReportPath(requested string, Target string) string {
+	name := "hunt-" + SanitizeGrabName(Target) + "-" + time.Now().Format("20060102-150405") + ".html"
 
 	if strings.EqualFold(requested, "auto") {
 		return filepath.Join(storage.Runtime().Reports, name)
@@ -285,7 +285,7 @@ func huntReportPath(requested string, target string) string {
 		return filepath.Join(cleaned, name)
 	}
 
-	if info, err := os.Stat(cleaned); err == nil && info.IsDir() {
+	if Info, err := os.Stat(cleaned); err == nil && Info.IsDir() {
 		return filepath.Join(cleaned, name)
 	}
 
@@ -314,8 +314,8 @@ func safeReportURLs(values []string) []string {
 
 // snapshotDataURI 把快照文件转成 data URI；超过上限或读取失败时返回空串。
 func snapshotDataURI(path string) template.URL {
-	info, err := os.Stat(path)
-	if err != nil || info.Size() <= 0 || info.Size() > huntReportMaxEmbedBytes {
+	Info, err := os.Stat(path)
+	if err != nil || Info.Size() <= 0 || Info.Size() > huntReportMaxEmbedBytes {
 		return ""
 	}
 

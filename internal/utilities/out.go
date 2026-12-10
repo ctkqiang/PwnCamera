@@ -61,9 +61,9 @@ func Blank() {
 
 // writeLocked 是唯一真正写 stdout 的地方；调用方必须持 outputMu。
 func writeLocked(text string) {
-	pauseForOutput()
-	fmt.Fprint(liveWriter, text)
-	resumeAfterOutput()
+	PauseForOutput()
+	fmt.Fprint(LiveWriter, text)
+	ResumeAfterOutput()
 
 	if strings.HasSuffix(text, "\n") {
 		lastWriteBlank = strings.HasSuffix(text, "\n\n") || text == "\n"

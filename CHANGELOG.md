@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.16.0] — 移动端信号定位页、全命令终端与中英双语文档
+
+### 新增
+
+- **移动端「信号定位」页**：底部导航新增「定位」页签，复用桌面 `locate` 的
+  同一套实现（`functions.ReadWifiNetworks` / `BuildLocateReading` /
+  `SelectLocateNetworks`），展示实时信号条、`▲ 变热 / ▼ 变冷 / — 持平`
+  趋势、「像摄像头」标记与附近信号统计，停止后输出整趟走动的峰值表；
+  读数间隔可选 1 / 2 / 5 秒。Android / iOS 不向第三方应用开放 Wi-Fi 扫描
+  结果，页面会明确说明并指向桌面 CLI，桌面调试构建可直接使用。
+- **移动端终端补齐全部子命令**：新增 `locate` 与快捷命令按钮，
+  `hunt` / `scan` / `onvif` / `rtsp` / `crack` / `diff` / `scope` / `cache` /
+  `man` / `vendors` / `version` / `help` 与桌面 CLI 一一对应；`mcp`、`update`、
+  `onvif shell`、`rtsp play` 给出「为什么只在桌面运行」的说明而不是静默失败。
+- **CLI 复用层导出**：`LocateReading` / `LocatePeak` / `BuildLocateReading` /
+  `SelectLocateNetworks` / `LocateUnavailable` 公开给移动端复用；趋势基线改为
+  在 `BuildLocateReading` 内就地更新，调用方不必再自己维护上一轮读数。
+- **Makefile 覆盖全部移动端目标**：新增 `mobile-build` / `mobile-run` /
+  `mobile-fmt` / `mobile-fmt-check` / `mobile-vet` / `mobile-check` /
+  `mobile-lint` / `mobile-clean` 与一条命令跑完两套检查的 `check-all`；
+  `mobile-test` 改为 `-count=1`，避免缓存掩盖失败。
+- **中英双语文档**：新增 [`README_EN.md`](README_EN.md)（英文版），
+  `README.md` 保持中文并在标题下提供语言切换；移动端新增文案全部中英对照，
+  `mobile/README.md` 同步定位页、终端命令与 make 目标。
+
+### 测试
+
+- 移动端新增 `locate_page_test.go`：页签顺序、间隔校验、状态行 / 趋势中英
+  本地化、峰值表定宽补位、两种语言下重建页面；
+- 移动端页签数量与标题断言更新为「发现 / 定位 / 终端 / 设置」；
+- `make mobile-check`（格式 → vet → 单测）与 `make check-all` 全绿。
+
+## [0.15.0] — Wi-Fi 信号定位（locate）与 hunt 主机评分判定
+
+### 新增
+
+- **`pwncamera locate`**：拿着笔记本走一圈的「更热 / 更冷」信号表。只读系统
+  自带的 Wi-Fi 扫描结果（macOS `system_profiler`、Linux `nmcli`、Windows
+  `netsh`），不向任何设备发包，与 `hunt` 的主动扫描职责分开。
+  `--ssid <名称|BSSID>` 只跟踪一个网络，`--interval` 调读数间隔（0.5–60s），
+  `--once` 单次读数（脚本友好，没给 `--ssid` 时默认列全部），`--all` 列出
+  附近全部网络，`--json` 输出 NDJSON，`-v` 输出判定依据。
+- **实时表**：ASCII 信号条（`#` / `-`，0-100 与 camwho 同口径）、趋势
+  `▲ 变热 / ▼ 变冷 / — 持平`（超过 ±3 才算变化）、像摄像头标记与厂商；
+  交互终端逐帧清屏滚动，管道 / `--json` 下只追加输出，方便重定向。
+- **收尾峰值表**：CTRL-C 结束时列出整趟走动里各网络出现过的最强信号，
+  优先给「像摄像头」的网络；`--all` 下一个都没命中时退回全程最强的信号
+  （标题注明「均未判定为摄像头」）。SSID 被系统写成 `<redacted>` 时会先
+  警告一次——那是没开定位服务，不是附近没信号；峰值行补序号
+  （`<redacted>#7`），避免 macOS 拿不到 BSSID 时整表都是重复行。
+- **hunt 主机评分判定**：`hunt` 清单与报告给每台主机一个分数和结论。
+  ONVIF +3；端口 554/8554 +3、8000/37777/34567 +2；dvrip / dhip / miio /
+  mdns / ssdp / mjpeg / snapshot / webrtc 等摄像头服务 +2；强摄像头厂商
+  MAC +3、模组类 OUI +1；私网 / 随机 MAC 只记依据不计分。≥3 判「疑似摄像头」、
+  1–2 判「需要人工确认」、0 判「正常」。
+- 文本与 JSON 同时带上 `score` / `verdict` / `reasons`；清单表新增「判定」列，
+  结尾的「主机判定」汇总表替代原先的厂商候选表；`locate` 与 `hunt` 的帮助、
+  手册页、README 同步。
+
+### 测试
+
+- 三个平台的 Wi-Fi 解析器（`system_profiler` / `nmcli` / `netsh` 含多语言
+  信号标签）、BSSID 归一化、dBm→0-100 换算、像摄像头判定与选项解析；
+- 趋势阈值、信号条宽度、`<redacted>` 全隐藏检测、峰值行命名与稳定排序；
+- 评分表（端口 / 服务 / OUI 强弱 / 私网 MAC / 阈值分档）与清单聚合；
+- `tests/cli_smoke.sh` 新增 7 项 `locate` 冒烟（帮助、平台限制、非法参数、
+  `help` / `man` 入口）；交互终端实测滚动表、趋势箭头与 CTRL-C 收尾峰值表。
+
 ## [0.14.0] — Fyne 移动端应用（Android / iOS）
 
 ### 新增

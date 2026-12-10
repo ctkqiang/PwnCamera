@@ -66,28 +66,28 @@ func Rtsp(arguments []string) error {
 		positional = []string{derived}
 	}
 
-	target, targetError := ValidateTarget(positional[0])
+	Target, targetError := ValidateTarget(positional[0])
 	if targetError != nil {
 		return targetError
 	}
 
-	options.Target = target
+	options.Target = Target
 
-	if guardErr := GuardTarget("rtsp", action, target, false); guardErr != nil {
+	if guardErr := GuardTarget("rtsp", action, Target, false); guardErr != nil {
 		return guardErr
 	}
 
 	started := time.Now()
 	runErr := runRtspAction(action, options, url, output, jsonOut)
-	RecordCommandAudit("rtsp", action, target, false, started, runErr, "")
+	RecordCommandAudit("rtsp", action, Target, false, started, runErr, "")
 
 	return runErr
 }
 
 func runRtspAction(action string, options *model.ScanOptions, url string, output string, jsonOut bool) error {
-	target := options.Target
+	Target := options.Target
 
-	ctx, stop := interruptContext()
+	ctx, stop := InterruptContext()
 	defer stop()
 
 	timeout := time.Duration(options.Timeout) * time.Second
@@ -153,7 +153,7 @@ func runRtspAction(action string, options *model.ScanOptions, url string, output
 				})
 			}
 
-			storage.UpsertRtspChannels(target, cached)
+			storage.UpsertRtspChannels(Target, cached)
 			utilities.Info2("已把通道枚举结果写入缓存")
 		}
 
@@ -169,7 +169,7 @@ func runRtspAction(action string, options *model.ScanOptions, url string, output
 			output = "auto"
 		}
 
-		path, automatic := storage.ResolveRecordingPath(target, normalizeRecordName(output))
+		path, automatic := storage.ResolveRecordingPath(Target, normalizeRecordName(output))
 		if automatic {
 			utilities.Info("未指定文件名，自动生成: %s", path)
 		}
@@ -186,7 +186,7 @@ func runRtspAction(action string, options *model.ScanOptions, url string, output
 			output = "auto"
 		}
 
-		path, automatic := storage.ResolveSnapshotPath(target, output)
+		path, automatic := storage.ResolveSnapshotPath(Target, output)
 		if automatic {
 			utilities.Info("未指定文件名，自动生成: %s", path)
 		}
@@ -446,19 +446,19 @@ func rtspInspect(ctx context.Context, options *model.ScanOptions, explicitURL st
 
 	pairs := []utilities.KeyValue{
 		{Key: "状态码", Value: fmt.Sprintf("%d", probeResult.StatusCode)},
-		{Key: "认证方案", Value: safeDataLiteralOrDash(probeResult.AuthScheme)},
+		{Key: "认证方案", Value: SafeDataLiteralOrDash(probeResult.AuthScheme)},
 		{Key: "可播状态", Value: formatBool(probeResult.StreamAvailable)},
 		{Key: "视频轨道", Value: formatBool(sdpInfo.HasVideo)},
 		{Key: "音频轨道", Value: formatBool(sdpInfo.HasAudio)},
 	}
 	if probeResult.Reason != "" {
-		pairs = append(pairs, utilities.KeyValue{Key: "原因", Value: safeDataLiteral(probeResult.Reason)})
+		pairs = append(pairs, utilities.KeyValue{Key: "原因", Value: SafeDataLiteral(probeResult.Reason)})
 	}
 	if sdpInfo.SessionName != "" {
-		pairs = append(pairs, utilities.KeyValue{Key: "会话名称", Value: safeDataLiteral(sdpInfo.SessionName)})
+		pairs = append(pairs, utilities.KeyValue{Key: "会话名称", Value: SafeDataLiteral(sdpInfo.SessionName)})
 	}
 	if sdpInfo.ContentBase != "" {
-		pairs = append(pairs, utilities.KeyValue{Key: "Content-Base", Value: safeDataLiteral(sdpInfo.ContentBase)})
+		pairs = append(pairs, utilities.KeyValue{Key: "Content-Base", Value: SafeDataLiteral(sdpInfo.ContentBase)})
 	}
 
 	utilities.Block(pairs, 2)
@@ -475,9 +475,9 @@ func rtspInspect(ctx context.Context, options *model.ScanOptions, explicitURL st
 		for _, track := range sdpInfo.Tracks {
 			rows = append(rows, []string{
 				sdpMediaLabel(track.Media),
-				safeDataLiteral(rtsp.FormatSDPTrackSummary(track)),
-				safeDataLiteralOrDash(track.Control),
-				safeDataLiteralOrDash(track.Direction),
+				SafeDataLiteral(rtsp.FormatSDPTrackSummary(track)),
+				SafeDataLiteralOrDash(track.Control),
+				SafeDataLiteralOrDash(track.Direction),
 			})
 		}
 
@@ -515,7 +515,7 @@ func sdpMediaLabel(media string) string {
 //
 // json.Marshal 不会剥离 Unicode 格式控制符（双向覆盖、零宽字符等），
 // 这些字符能伪装内容，因此在编码前先做一次不可见字符清洗。
-func safeDataLiteral(value string) string {
+func SafeDataLiteral(value string) string {
 	encoded, err := json.Marshal(stripInvisibleFormatControls(value))
 	if err != nil {
 		return `"(数据不可展示)"`
@@ -548,12 +548,12 @@ func stripInvisibleFormatControls(value string) string {
 }
 
 // safeDataLiteralOrDash 空值保留「—」，其余按数据字面量展示。
-func safeDataLiteralOrDash(value string) string {
+func SafeDataLiteralOrDash(value string) string {
 	if strings.TrimSpace(value) == "" {
 		return "—"
 	}
 
-	return safeDataLiteral(value)
+	return SafeDataLiteral(value)
 }
 
 func fallbackDash(value string) string {

@@ -28,11 +28,11 @@ func Crack(arguments []string) error {
 	}
 
 	// 先校验模式名，避免拼错时白跑一次字典加载。
-	if !crackModes[mode] {
+	if !CrackModes[mode] {
 		return fmt.Errorf("未知的 crack 模式: %s\n\n%s", mode, crackUsage)
 	}
 
-	options, done, err := parseCrackOptions(mode, arguments[1:])
+	options, done, err := ParseCrackOptions(mode, arguments[1:])
 	if done {
 		return err
 	}
@@ -42,11 +42,11 @@ func Crack(arguments []string) error {
 
 	// 必需字段在分发之前校验：错误信息直接指向缺失的开关，
 	// 而不是等引擎跑到一半才发现输入不全。
-	if err := ensureCrackMode(options); err != nil {
+	if err := EnsureCrackMode(options); err != nil {
 		return fmt.Errorf("%w\n\n%s", err, crackUsage)
 	}
 
-	ctx, stop := interruptContext()
+	ctx, stop := InterruptContext()
 	defer stop()
 
 	return runCrack(ctx, options)
@@ -57,8 +57,8 @@ func Crack(arguments []string) error {
 // 各模式共用一张参数表：解析阶段不做模式裁剪，未用到的字段保持零值，
 // 由 runCrack 在执行时校验「该模式必需的字段是否齐全」——这样新增
 // 模式只需加一个 case，不用回来改这张表。
-func parseCrackOptions(mode string, arguments []string) (crackOptions, bool, error) {
-	options := crackOptions{
+func ParseCrackOptions(mode string, arguments []string) (CrackOptions, bool, error) {
+	options := CrackOptions{
 		Mode:    mode,
 		Method:  "DESCRIBE",
 		Timeout: 5,
@@ -118,9 +118,9 @@ func parseCrackOptions(mode string, arguments []string) (crackOptions, bool, err
 	// 让「从报告里复制一串摘要」少写一个 --response。
 	if len(positional) > 0 && options.Response == "" && options.Digest == "" {
 		switch mode {
-		case crackModeDigest:
+		case CrackModeDigest:
 			options.Response = positional[0]
-		case crackModeWSSE:
+		case CrackModeWSSE:
 			options.Digest = positional[0]
 		}
 	}
@@ -129,14 +129,14 @@ func parseCrackOptions(mode string, arguments []string) (crackOptions, bool, err
 }
 
 // ensureCrackMode 校验模式必需的字段，错误信息直接指向缺失的开关。
-func ensureCrackMode(options crackOptions) error {
+func EnsureCrackMode(options CrackOptions) error {
 	switch options.Mode {
-	case crackModeDigest:
+	case CrackModeDigest:
 		if options.Challenge == "" && options.Authorization == "" && options.URL == "" {
 			return errors.New("digest 模式需要 --challenge、--authorization 或 --url 之一")
 		}
 
-	case crackModeWSSE:
+	case CrackModeWSSE:
 		if options.Nonce == "" || options.Created == "" {
 			return errors.New("wsse 模式需要 --nonce 与 --created")
 		}

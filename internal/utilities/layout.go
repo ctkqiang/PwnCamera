@@ -49,7 +49,7 @@ func ContentWidth() int {
 	}
 
 	if raw := strings.TrimSpace(os.Getenv("COLUMNS")); raw != "" {
-		if width, err := strconv.Atoi(raw); err == nil && width >= minUsefulWidth {
+		if width, Err := strconv.Atoi(raw); Err == nil && width >= minUsefulWidth {
 			return width
 		}
 	}

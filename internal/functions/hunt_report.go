@@ -22,14 +22,14 @@ type huntReport struct {
 	NeighborDiscovery string        `json:"neighbor_discovery,omitempty"`
 	ElapsedSeconds    float64       `json:"elapsed_seconds"`
 	ReportPath        string        `json:"report_path,omitempty"`
-	Hosts             []huntHost    `json:"hosts,omitempty"`
-	Services          []huntService `json:"services"`
+	Hosts             []HuntHost    `json:"hosts,omitempty"`
+	Services          []HuntService `json:"services"`
 }
 
 // huntReportData 是文本 / JSON 报告共用的运行结果。
-type huntReportData struct {
-	Services       []huntService
-	Inventory      []huntHost
+type HuntReportData struct {
+	Services       []HuntService
+	Inventory      []HuntHost
 	CandidateHosts int
 	ScannedHosts   int
 	OpenPorts      map[string][]int
@@ -40,11 +40,11 @@ type huntReportData struct {
 }
 
 // printHuntService 输出一条现场可读的命中块。
-func printHuntService(service huntService) {
-	utilities.Success("%s:%d  %s", service.Host, service.Port, huntHeadline(service))
+func printHuntService(service HuntService) {
+	utilities.Success("%s:%d  %s", service.Host, service.Port, HuntHeadline(service))
 
 	pairs := []utilities.KeyValue{
-		{Key: "协议", Value: huntProtocolLabel(service)},
+		{Key: "协议", Value: HuntProtocolLabel(service)},
 		{Key: "类型", Value: strings.Join(service.Kinds, " · ")},
 	}
 
@@ -87,7 +87,7 @@ func printHuntService(service huntService) {
 //
 // 协议优先于 HTTP 面板标签：一台 ONVIF 设备的网页标题往往只是
 // 「Network Camera」这类通用词，写「ONVIF 设备」比「通用面板」有用。
-func huntHeadline(service huntService) string {
+func HuntHeadline(service HuntService) string {
 	switch service.Protocol {
 	case "onvif":
 		return "ONVIF 设备"
@@ -121,14 +121,14 @@ func huntHeadline(service huntService) string {
 	}
 
 	switch {
-	case containsKind(service.Kinds, httpcam.KindWebRTC):
+	case ContainsKind(service.Kinds, httpcam.KindWebRTC):
 		return "WebRTC 网关/端点"
-	case containsKind(service.Kinds, httpcam.KindMJPEG),
-		containsKind(service.Kinds, httpcam.KindSnapshot):
+	case ContainsKind(service.Kinds, httpcam.KindMJPEG),
+		ContainsKind(service.Kinds, httpcam.KindSnapshot):
 		return "摄像头媒体服务"
-	case containsKind(service.Kinds, httpcam.KindPanel) && service.Auth != "":
+	case ContainsKind(service.Kinds, httpcam.KindPanel) && service.Auth != "":
 		return "HTTP 面板（需认证）"
-	case containsKind(service.Kinds, httpcam.KindPanel):
+	case ContainsKind(service.Kinds, httpcam.KindPanel):
 		return "HTTP 面板"
 	}
 
@@ -136,7 +136,7 @@ func huntHeadline(service huntService) string {
 }
 
 // huntProtocolLabel 把协议渲染成展示文本。
-func huntProtocolLabel(service huntService) string {
+func HuntProtocolLabel(service HuntService) string {
 	switch service.Protocol {
 	case "onvif":
 		return "ONVIF"
@@ -166,7 +166,7 @@ func huntProtocolLabel(service huntService) string {
 }
 
 // reportHuntServices 输出收尾：JSON、零结果诊断或汇总表 + 下一步。
-func reportHuntServices(data huntReportData, options huntOptions) error {
+func reportHuntServices(data HuntReportData, options HuntOptions) error {
 	if options.JSON {
 		report := huntReport{
 			Target:            data.Label,
@@ -193,7 +193,7 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 	utilities.Heading("结果", data.Label)
 
 	if len(data.Services) == 0 {
-		printHuntVendorCandidates(data.Inventory)
+		printHuntVerdicts(data.Inventory)
 		reportHuntZeroResults(data, options)
 
 		if options.Inventory {
@@ -221,18 +221,18 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 			service.Host,
 			fmt.Sprintf("%d", service.Port),
 			strings.Join(service.Kinds, "/"),
-			huntHeadline(service),
+			HuntHeadline(service),
 			evidence,
 		})
 	}
 
 	utilities.Table("发现", []string{"主机", "端口", "类型", "识别", "依据"}, rows)
 
-	cameras := make([]huntService, 0, len(data.Services))
-	candidates := make([]huntService, 0, len(data.Services))
+	cameras := make([]HuntService, 0, len(data.Services))
+	candidates := make([]HuntService, 0, len(data.Services))
 
 	for _, service := range data.Services {
-		if huntIsCamera(service) {
+		if HuntIsCamera(service) {
 			cameras = append(cameras, service)
 		} else {
 			candidates = append(candidates, service)
@@ -263,17 +263,24 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 		})
 	}
 
-	if vendorCandidates := huntVendorCandidates(data.Inventory); len(vendorCandidates) > 0 {
+	if vendorCandidates := HuntVendorCandidates(data.Inventory); len(vendorCandidates) > 0 {
 		pairs = append(pairs, utilities.KeyValue{
 			Key:   "MAC 厂商候选",
 			Value: fmt.Sprintf("%d 台（仅厂商匹配，端口/协议未验证）", len(vendorCandidates)),
 		})
 	}
 
+	if cameras, checks := HuntVerdictCounts(data.Inventory); cameras+checks > 0 {
+		pairs = append(pairs, utilities.KeyValue{
+			Key:   "主机判定",
+			Value: fmt.Sprintf("疑似摄像头 %d 台 · 需要确认 %d 台（依据见下表）", cameras, checks),
+		})
+	}
+
 	utilities.Block(pairs, 2)
 
+	printHuntVerdicts(data.Inventory)
 	printHuntPhoneServices(data.Services)
-	printHuntVendorCandidates(data.Inventory)
 
 	if options.Inventory {
 		printHuntInventory(data.Inventory)
@@ -292,7 +299,7 @@ func reportHuntServices(data huntReportData, options huntOptions) error {
 //
 // 这是 Termux + 真实 Wi-Fi 现场最容易卡住的地方：结果为空时如果只打印
 // 「没发现」，用户无法区分「网段不对 / 走的是蜂窝 / AP 隔离 / 需登录」。
-func reportHuntZeroResults(data huntReportData, options huntOptions) {
+func reportHuntZeroResults(data HuntReportData, options HuntOptions) {
 	scale := fmt.Sprintf("扫描 %d 台主机", data.ScannedHosts)
 	if data.CandidateHosts > data.ScannedHosts {
 		scale = fmt.Sprintf("候选 %d 台 → 扫描 %d 台", data.CandidateHosts, data.ScannedHosts)
@@ -338,40 +345,64 @@ func reportHuntZeroResults(data huntReportData, options huntOptions) {
 	utilities.Info("当前目标：%s", data.Label)
 }
 
-// printHuntVendorCandidates 输出「MAC 厂商命中但协议未验证」的设备。
+// printHuntVerdicts 输出「先看哪台」的判定表：按分值降序列出值得
+// 人工确认的主机与依据。
 //
-// 这是米家摄像头的兜底可见性：握手被过滤时至少能告诉用户
-// 「这个 IP 是小米设备」，而不是一行 0 结果。
-func printHuntVendorCandidates(inventory []huntHost) {
-	candidates := huntVendorCandidates(inventory)
-	if len(candidates) == 0 {
+// 这张表取代了旧的「MAC 厂商候选」清单——评分把「只有厂商匹配」
+// 与「协议/端口有证据」放在同一把尺子上排序，用户不必在两张表之间
+// 自己换算谁更可疑。判定为「正常」的主机不占版面（清单里有）。
+func printHuntVerdicts(inventory []HuntHost) {
+	flagged := make([]HuntHost, 0, len(inventory))
+
+	for _, host := range inventory {
+		if host.Score >= huntVerdictCheckScore {
+			flagged = append(flagged, host)
+		}
+	}
+
+	if len(flagged) == 0 {
 		return
 	}
 
-	const maxShown = 20
+	sort.Slice(flagged, func(left, right int) bool {
+		if flagged[left].Score != flagged[right].Score {
+			return flagged[left].Score > flagged[right].Score
+		}
 
-	utilities.Heading("MAC 厂商候选（未验证端口/协议）", "")
+		return HostLess(flagged[left].Host, flagged[right].Host)
+	})
 
-	for index, host := range candidates {
-		if index >= maxShown {
+	const maxShown = 15
+
+	rows := make([][]string, 0, maxShown)
+
+	for _, host := range flagged {
+		if len(rows) >= maxShown {
 			break
 		}
 
-		identity := host.Vendor
-		if host.MAC != "" {
-			identity += "（MAC " + host.MAC + "）"
+		reason := utilities.Ellipsis(strings.Join(host.Reasons, "；"), 64)
+		if reason == "" {
+			reason = "—"
 		}
 
-		utilities.Success("%s  %s", host.Host, identity)
+		rows = append(rows, []string{
+			host.Host,
+			fmt.Sprintf("%d", host.Score),
+			host.Verdict,
+			reason,
+		})
 	}
 
-	if len(candidates) > maxShown {
+	utilities.Table("主机判定", []string{"主机", "得分", "判定", "依据"}, rows)
+
+	if len(flagged) > maxShown {
 		utilities.Note("（只列出前 %d 台；完整的用 --inventory 或 --json）", maxShown)
 	}
 }
 
 // printHuntInventory 输出局域网设备清单。
-func printHuntInventory(inventory []huntHost) {
+func printHuntInventory(inventory []HuntHost) {
 	if len(inventory) == 0 {
 		utilities.Info("没有可列出的在线主机")
 		return
@@ -398,15 +429,24 @@ func printHuntInventory(inventory []huntHost) {
 			ports = "—"
 		}
 
-		services := strings.Join(host.Services, " · ")
-		if services == "" {
-			services = "—"
+		Services := strings.Join(host.Services, " · ")
+		if Services == "" {
+			Services = "—"
 		}
 
-		rows = append(rows, []string{host.Host, identity, ports, services})
+		rows = append(rows, []string{host.Host, identity, ports, Services, huntVerdictCell(host)})
 	}
 
-	utilities.Table("局域网设备清单", []string{"主机", "MAC / 厂商", "开放端口", "服务"}, rows)
+	utilities.Table("局域网设备清单", []string{"主机", "MAC / 厂商", "开放端口", "服务", "判定"}, rows)
+}
+
+// huntVerdictCell 拼清单里的判定单元格（得分 + 判定）。
+func huntVerdictCell(host HuntHost) string {
+	if host.Verdict == "" {
+		return "—"
+	}
+
+	return fmt.Sprintf("%d · %s", host.Score, host.Verdict)
 }
 
 // printHuntOpenPorts 在零命中时列出开放端口，避免「有服务但全被过滤」的错觉。
@@ -417,7 +457,7 @@ func printHuntOpenPorts(openPorts map[string][]int) {
 	}
 
 	sort.Slice(hosts, func(left, right int) bool {
-		return hostLess(hosts[left], hosts[right])
+		return HostLess(hosts[left], hosts[right])
 	})
 
 	rows := make([][]string, 0, len(hosts))
@@ -429,17 +469,17 @@ func printHuntOpenPorts(openPorts map[string][]int) {
 }
 
 // printHuntNextSteps 给每条结果一句可执行的下一步命令。
-func printHuntNextSteps(services []huntService) {
+func printHuntNextSteps(Services []HuntService) {
 	const maxSuggestions = 8
 
 	commands := make([]string, 0, maxSuggestions)
 
-	for _, service := range services {
+	for _, service := range Services {
 		if len(commands) >= maxSuggestions {
 			break
 		}
 
-		if command := huntNextCommand(service); command != "" {
+		if command := HuntNextCommand(service); command != "" {
 			commands = append(commands, command)
 		}
 	}
@@ -454,29 +494,29 @@ func printHuntNextSteps(services []huntService) {
 		utilities.Info("%s", command)
 	}
 
-	if len(services) > len(commands) {
+	if len(Services) > len(commands) {
 		utilities.Note("（只列出前 %d 条；完整的用 --json 取）", maxSuggestions)
 	}
 }
 
 // huntNextCommand 按服务类型给出最自然的后续动作。
-func huntNextCommand(service huntService) string {
+func HuntNextCommand(service HuntService) string {
 	switch {
-	case service.Protocol == "onvif" || containsKind(service.Kinds, httpcam.KindONVIF):
+	case service.Protocol == "onvif" || ContainsKind(service.Kinds, httpcam.KindONVIF):
 		return fmt.Sprintf("pwncamera scan %s   # ONVIF + RTSP 完整评估", service.Host)
-	case service.Protocol == "rtsp" || containsKind(service.Kinds, "rtsp"):
+	case service.Protocol == "rtsp" || ContainsKind(service.Kinds, "rtsp"):
 		return fmt.Sprintf("pwncamera rtsp banner %s   # 读 RTSP 横幅", service.Host)
-	case service.Protocol == "dvrip" || containsKind(service.Kinds, "xmeye"):
+	case service.Protocol == "dvrip" || ContainsKind(service.Kinds, "xmeye"):
 		return fmt.Sprintf("pwncamera scan %s   # 雄迈设备（DVRIP %d）尝试 ONVIF/RTSP 评估", service.Host, service.Port)
-	case service.Protocol == "dhip" || containsKind(service.Kinds, "dahua"):
+	case service.Protocol == "dhip" || ContainsKind(service.Kinds, "dahua"):
 		return fmt.Sprintf("pwncamera scan %s --vendor Dahua   # 大华设备（DHIP %d）评估", service.Host, service.Port)
-	case containsKind(service.Kinds, "droidcam"):
+	case ContainsKind(service.Kinds, "droidcam"):
 		return fmt.Sprintf("手机端 DroidCam（%s:4747）：在 App 里输入本机地址即可取流", service.Host)
-	case service.Protocol == "miio" || containsKind(service.Kinds, "miio"):
+	case service.Protocol == "miio" || ContainsKind(service.Kinds, "miio"):
 		return fmt.Sprintf("pwncamera hunt %s --all-http -v   # 米家设备：再确认是否还有 HTTP/RTSP 端点", service.Host)
 	case len(service.Media) > 0:
 		return fmt.Sprintf("媒体端点：%s", service.Media[0])
-	case service.Auth != "" && !huntIsCamera(service):
+	case service.Auth != "" && !HuntIsCamera(service):
 		scheme := service.Scheme
 		if scheme == "" {
 			scheme = "http"
@@ -496,7 +536,7 @@ func huntNextCommand(service huntService) string {
 }
 
 // huntServiceURL 拼出该服务的根地址。
-func huntServiceURL(service huntService) string {
+func huntServiceURL(service HuntService) string {
 	scheme := service.Scheme
 	if scheme == "" {
 		scheme = "http"
@@ -506,7 +546,7 @@ func huntServiceURL(service huntService) string {
 }
 
 // huntIsCamera 判断一条结果是否算「相机/网关」，而不是仅有登录页的候选面板。
-func huntIsCamera(service huntService) bool {
+func HuntIsCamera(service HuntService) bool {
 	switch service.Protocol {
 	case "onvif", "rtsp", "tcp", "dvrip", "dhip", "mdns", "ssdp", "miio":
 		return true
@@ -526,10 +566,10 @@ func huntIsCamera(service huntService) bool {
 }
 
 // uniqueHostCount 统计结果里不同主机的数量。
-func uniqueHostCount(services []huntService) int {
-	seen := make(map[string]bool, len(services))
+func uniqueHostCount(Services []HuntService) int {
+	seen := make(map[string]bool, len(Services))
 
-	for _, service := range services {
+	for _, service := range Services {
 		seen[service.Host] = true
 	}
 
@@ -537,7 +577,7 @@ func uniqueHostCount(services []huntService) int {
 }
 
 // containsKind 判断类型是否在列表里。
-func containsKind(kinds []string, want string) bool {
+func ContainsKind(kinds []string, want string) bool {
 	for _, kind := range kinds {
 		if kind == want {
 			return true

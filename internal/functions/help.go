@@ -25,7 +25,7 @@ import (
 //   - 纯 ASCII：不依赖 Unicode 框线/块字符，CJK 宽度设置不同的终端也不会错位；
 //   - 定宽 67 列：80 列终端可完整显示，更窄时退回单行品牌；
 //   - 大写字形：小写 figlet 在 13px 字号与 SSH 低对比度下容易糊。
-var bannerWordmark = []string{
+var BannerWordmark = []string{
 	" ______        ___   _    ____    _    __  __ _____ ____      _",
 	"|  _ \\ \\      / / \\ | |  / ___|  / \\  |  \\/  | ____|  _ \\    / \\",
 	"| |_) \\ \\ /\\ / /|  \\| | | |     / _ \\ | |\\/| |  _| | |_) |  / _ \\",
@@ -34,10 +34,10 @@ var bannerWordmark = []string{
 }
 
 // bannerWordmarkWidth 是字标的显示宽（纯 ASCII，宽度即列数）。
-const bannerWordmarkWidth = 67
+const BannerWordmarkWidth = 67
 
 // organizationName 是项目署名，出现在启动 banner 与 version 命令里。
-const organizationName = "哪吒网络安全"
+const OrganizationName = "哪吒网络安全"
 
 // helpSignatureCap 限定签名列最大显示宽；超过的命令签名独占一行。
 const helpSignatureCap = 34
@@ -56,13 +56,14 @@ type helpCommand struct {
 }
 
 // helpGroups 按攻击阶段分组：发现 → ONVIF / RTSP 两条协议链路 → 数据与维护。
-var helpGroups = []helpGroup{
+var HelpGroups = []helpGroup{
 	{
 		Title: "侦察",
 		Note:  "无需凭据",
 		Commands: []helpCommand{
 			{Signature: "hunt [iface|CIDR|all]", Summary: "狩猎局域网：ONVIF/RTSP/HTTP/WebRTC 摄像头", Usage: huntUsage},
-			{Signature: "discover [iface|all]", Summary: "持续发现 ONVIF 设备，CTRL-C 停止", Usage: discoverUsage},
+			{Signature: "locate", Summary: "边走边看：Wi-Fi 信号冷热定位摄像头", Usage: locateUsage},
+			{Signature: "discover [iface|all]", Summary: "持续发现 ONVIF 设备，CTRL-C 停止", Usage: DiscoverUsage},
 			{Signature: "scan <target> [flags]", Summary: "完整评估：认证 → 枚举 → 拉流", Usage: scanUsage},
 			{Signature: "audit <target> [flags]", Summary: "被动安全态势评估与已知 CVE 指纹匹配", Usage: auditUsage},
 		},
@@ -130,6 +131,7 @@ var helpGroups = []helpGroup{
 // examples 是 help 尾部的常用示例：命令 + 一句话说明。
 var examples = [][2]string{
 	{"pwncamera hunt en0", "狩猎网段：ONVIF/RTSP/HTTP/WebRTC 摄像头"},
+	{"pwncamera locate", "拿着笔记本走一圈：Wi-Fi 信号冷热定位摄像头"},
 	{"pwncamera discover en0", "只发现 ONVIF 设备"},
 	{"pwncamera scan 192.168.1.10 -v", "完整评估（-v 输出每一步的判定理由）"},
 	{"pwncamera onvif info 192.168.1.10 -ou admin -op admin", "已知账号时直接读设备画像"},
@@ -142,10 +144,10 @@ var examples = [][2]string{
 // 布局：字标居中，下面两行说明（组织、版本与定位），宽屏再加一行许可证。
 // 终端窄到放不下字标时退回单行品牌，避免折行把 ASCII 字标打散。
 func PrintBanner() {
-	version := displayVersion()
+	version := DisplayVersion()
 	utilities.Println()
 
-	artWidth := bannerWordmarkWidth
+	artWidth := BannerWordmarkWidth
 	contentWidth := utilities.ContentWidth()
 
 	if utilities.SizeNow() == utilities.SizeCompact || (contentWidth > 0 && contentWidth-4 < artWidth) {
@@ -164,12 +166,12 @@ func PrintBanner() {
 	gutter := strings.Repeat(" ", indent)
 
 	// 上下两行压暗、中间两行提亮：不做逐字渐变，避免每一行都换色反而花。
-	for index, line := range bannerWordmark {
+	for index, line := range BannerWordmark {
 		// 顶部两行压暗、中间两行提亮、末行压暗：给字标一点纵深感，
 		// 又不至于逐行换色显得花。
 		paint := utilities.Cyan
 		switch {
-		case index < 2, index == len(bannerWordmark)-1:
+		case index < 2, index == len(BannerWordmark)-1:
 			paint = utilities.Dim
 		}
 
@@ -177,7 +179,7 @@ func PrintBanner() {
 	}
 
 	// 署名放在字标正下方：先认组织，再读工具与版本。
-	utilities.Println(centered(indent, artWidth, utilities.Bold(utilities.Red(organizationName))))
+	utilities.Println(centered(indent, artWidth, utilities.Bold(utilities.Red(OrganizationName))))
 
 	headline := constants.TOOL_NAME + " " + version
 
@@ -231,9 +233,9 @@ func stripAnsi(text string) string {
 }
 
 // compactBannerLines 返回窄屏 banner 的纯文本行（不含颜色，便于测试宽度）。
-func compactBannerLines(version string) []string {
+func CompactBannerLines(version string) []string {
 	return []string{
-		organizationName,
+		OrganizationName,
 		constants.TOOL_NAME + " " + version,
 		"ONVIF / RTSP 评估 · Termux 可用",
 	}
@@ -241,7 +243,7 @@ func compactBannerLines(version string) []string {
 
 // printCompactBanner 是窄屏 banner：组织名 + 品牌行 + 定位行，不占垂直空间。
 func printCompactBanner(version string) {
-	lines := compactBannerLines(version)
+	lines := CompactBannerLines(version)
 
 	utilities.Println(utilities.Bold(utilities.Red(lines[0])))
 
@@ -262,7 +264,7 @@ func Help(arguments []string) error {
 			return nil
 		}
 
-		if usage, ok := topicUsage(topic); ok {
+		if usage, ok := TopicUsage(topic); ok {
 			printUsage(usage)
 			return nil
 		}
@@ -279,7 +281,7 @@ func Help(arguments []string) error {
 func printOverview() {
 	printUsageLine()
 
-	for _, group := range helpGroups {
+	for _, group := range HelpGroups {
 		groupHeading(group.Title, group.Note)
 		printCommands(group.Commands)
 	}
@@ -445,13 +447,14 @@ func printFooter() {
 }
 
 // topicUsage 返回某命令的详细用法文本。
-func topicUsage(topic string) (string, bool) {
+func TopicUsage(topic string) (string, bool) {
 	usage, ok := map[string]string{
 		"scan":     scanUsage,
 		"audit":    auditUsage,
 		"hunt":     huntUsage,
+		"locate":   locateUsage,
 		"install":  installUsage,
-		"discover": discoverUsage,
+		"discover": DiscoverUsage,
 		"onvif":    onvifUsage,
 		"rtsp":     rtspUsage,
 		"crack":    crackUsage,
@@ -470,14 +473,14 @@ func topicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "audit", "hunt", "discover", "onvif", "rtsp", "crack", "diff", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "audit", "hunt", "locate", "discover", "onvif", "rtsp", "crack", "diff", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics
 }
 
 // displayVersion 归一化展示用版本号：去掉构建后缀，保留 v 前缀。
-func displayVersion() string {
+func DisplayVersion() string {
 	version := constants.EffectiveVersion()
 
 	if version == "" {

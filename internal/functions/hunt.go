@@ -40,7 +40,7 @@ import (
 
 const (
 	// huntDefaultThreads 是主机并发数：/24 网段 19 个端口下通常 10 秒内出结果。
-	huntDefaultThreads = 64
+	HuntDefaultThreads = 64
 	// huntMaxThreads 防止把家用路由器打满。
 	huntMaxThreads = 128
 	// huntProbeWorkers 是「端口指纹」阶段的并发：每个任务会发多个请求，
@@ -65,12 +65,12 @@ const (
 var huntONVIFTimeout = time.Duration(constants.ONVIF_PROBE_TIMEOUT * float64(time.Second))
 
 // huntDefaultTimeout 是单次 TCP / HTTP 探测的超时。
-const huntDefaultTimeout = time.Second
+const HuntDefaultTimeout = time.Second
 
 // baseHuntPorts 是默认端口：覆盖标准摄像机、手机端 IP 摄像头 App、
 // WebRTC 网关，以及雄迈/大华私有监控端口。刻意不把 RTSP 知识库的 63 个端口全放进来——
 // 那会让一次 /24 扫描从十几秒变成几分钟；需要时用 --deep。
-var baseHuntPorts = []int{
+var BaseHuntPorts = []int{
 	80, 81, 88, 443, // HTTP / HTTPS 面板
 	554, 8554, // RTSP
 	1984,       // go2rtc
@@ -99,7 +99,7 @@ var deepExtraPorts = []int{
 }
 
 // huntOptions 是 hunt 子命令的运行参数。
-type huntOptions struct {
+type HuntOptions struct {
 	// Target 是网卡名、CIDR 或单个 IP；为空时用默认路由物理网卡的网段。
 	Target  string
 	Ports   []int
@@ -141,7 +141,7 @@ type huntOptions struct {
 }
 
 // huntService 是一条狩猎结果（一台主机的一个端口）。
-type huntService struct {
+type HuntService struct {
 	Host     string   `json:"host"`
 	Port     int      `json:"port"`
 	Protocol string   `json:"protocol"`
@@ -161,7 +161,7 @@ type huntService struct {
 
 // Hunt 是 hunt 子命令的实现。
 func Hunt(arguments []string) error {
-	options, done, err := parseHuntOptions(arguments)
+	options, done, err := ParseHuntOptions(arguments)
 	if err != nil {
 		return err
 	}
@@ -171,7 +171,7 @@ func Hunt(arguments []string) error {
 		return nil
 	}
 
-	ctx, cancel := interruptContext()
+	ctx, cancel := InterruptContext()
 	defer cancel()
 
 	if runError := runHunt(ctx, options); runError != nil {
@@ -186,10 +186,10 @@ func Hunt(arguments []string) error {
 }
 
 // parseHuntOptions 解析参数。
-func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
-	options := huntOptions{
-		Timeout:        huntDefaultTimeout,
-		Threads:        huntDefaultThreads,
+func ParseHuntOptions(arguments []string) (HuntOptions, bool, error) {
+	options := HuntOptions{
+		Timeout:        HuntDefaultTimeout,
+		Threads:        HuntDefaultThreads,
 		MDNS:           true,
 		SSDP:           true,
 		ONVIFDiscovery: true,
@@ -199,10 +199,10 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 
 	flagSet := NewFlagSet("hunt")
 
-	target := flagSet.String("target", "", "扫描目标（CIDR 或单个 IP），留空用网卡所在网段")
+	Target := flagSet.String("target", "", "扫描目标（CIDR 或单个 IP），留空用网卡所在网段")
 	portSpec := flagSet.String("ports", "", "只扫描这些端口（逗号分隔，支持区间）")
-	timeoutSeconds := flagSet.Int("timeout", int(huntDefaultTimeout/time.Second), "单次探测超时（秒）")
-	threads := flagSet.Int("threads", huntDefaultThreads, "主机并发数（上限 128）")
+	timeoutSeconds := flagSet.Int("timeout", int(HuntDefaultTimeout/time.Second), "单次探测超时（秒）")
+	threads := flagSet.Int("threads", HuntDefaultThreads, "主机并发数（上限 128）")
 	deep := flagSet.Bool("deep", false, "附加 RTSP / ONVIF 知识库端口（更慢更全）")
 	noONVIF := flagSet.Bool("no-onvif", false, "跳过 ONVIF 确认")
 	noRTSP := flagSet.Bool("no-rtsp", false, "跳过 RTSP 确认")
@@ -248,14 +248,14 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 			len(positional), strings.Join(positional, " "))
 	}
 
-	if *target != "" && len(positional) == 1 {
+	if *Target != "" && len(positional) == 1 {
 		return options, false, errors.New("--target 与位置参数只能给一个")
 	}
 
 	if len(positional) == 1 {
 		options.Target = strings.TrimSpace(positional[0])
 	} else {
-		options.Target = strings.TrimSpace(*target)
+		options.Target = strings.TrimSpace(*Target)
 	}
 
 	options.NoONVIF = *noONVIF
@@ -333,7 +333,7 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 
 		options.Ports = ports
 	} else {
-		options.Ports = defaultHuntPorts(*deep)
+		options.Ports = DefaultHuntPorts(*deep)
 	}
 
 	if len(options.Ports) == 0 {
@@ -348,11 +348,11 @@ func parseHuntOptions(arguments []string) (huntOptions, bool, error) {
 }
 
 // defaultHuntPorts 返回默认端口；--deep 时并入知识库端口。
-func defaultHuntPorts(deep bool) []int {
-	ports := append([]int(nil), baseHuntPorts...)
+func DefaultHuntPorts(deep bool) []int {
+	ports := append([]int(nil), BaseHuntPorts...)
 
 	if deep {
-		ports = append(ports, sweepPorts()...)
+		ports = append(ports, SweepPorts()...)
 		ports = append(ports, deepExtraPorts...)
 
 		if knowledge, err := storage.LoadRtspKnowledgeBase(); err == nil {
@@ -378,7 +378,7 @@ func defaultHuntPorts(deep bool) []int {
 }
 
 // runHunt 是狩猎主流程：TCP 探活 → 端口指纹 → 汇总。
-func runHunt(ctx context.Context, options huntOptions) error {
+func runHunt(ctx context.Context, options HuntOptions) error {
 	scope, err := huntScopeFor(options)
 	if err != nil {
 		return err
@@ -393,7 +393,7 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		return err
 	}
 
-	options.onvifPorts = sweepPorts()
+	options.onvifPorts = SweepPorts()
 
 	started := time.Now()
 	candidateCount := len(hosts)
@@ -476,7 +476,7 @@ func runHunt(ctx context.Context, options huntOptions) error {
 		case len(live) > 0:
 			neighbors = entries
 			remaining := huntNonIPv4Hosts(hosts)
-			scanHosts = mergeHuntHosts(live, remaining)
+			scanHosts = MergeHuntHosts(live, remaining)
 
 			ipv4Total := len(huntNeighborHosts(hosts))
 			neighborLabel = fmt.Sprintf("%d/%d 台 IPv4 主机在线", len(live), ipv4Total)
@@ -498,7 +498,7 @@ func runHunt(ctx context.Context, options huntOptions) error {
 
 	// 组播/广播发现先跑：WS-Discovery 与 miIO 能直接给出「只连云端、
 	// 不开放端口」的设备地址；这些地址随后并入 TCP 扫描列表。
-	var extra []huntService
+	var extra []HuntService
 	if options.MDNS || options.SSDP || options.ONVIFDiscovery || options.MIIO {
 		extra = runHuntBroadcastDiscovery(ctx, options)
 	}
@@ -509,34 +509,34 @@ func runHunt(ctx context.Context, options huntOptions) error {
 
 	broadcastHosts := make([]string, 0, len(extra))
 	for _, service := range extra {
-		if service.Host != "" && scope.contains(service.Host) {
+		if service.Host != "" && scope.Contains(service.Host) {
 			broadcastHosts = append(broadcastHosts, service.Host)
 		}
 	}
 
-	scanHosts = mergeHuntHosts(scanHosts, broadcastHosts)
+	scanHosts = MergeHuntHosts(scanHosts, broadcastHosts)
 
-	openPorts := scanHuntHosts(ctx, scanHosts, options)
+	openPorts := ScanHuntHosts(ctx, scanHosts, options)
 
 	if ctx.Err() != nil {
 		return nil
 	}
 
-	services := probeHuntServices(ctx, openPorts, options)
-	services = mergeHuntServices(services, extra)
+	Services := probeHuntServices(ctx, openPorts, options)
+	Services = mergeHuntServices(Services, extra)
 
-	services = grabHuntMedia(ctx, services, options)
+	Services = GrabHuntMedia(ctx, Services, options)
 
 	// 清单只收有证据的主机（邻居表完整条目 / 开放端口 / 协议指纹），
 	// 不把「只是被扫过、没回应」的候选地址塞进 JSON。
-	inventory := buildHuntInventory(huntNeighborHostsFromEntries(neighbors), neighbors, openPorts, services)
+	inventory := BuildHuntInventory(huntNeighborHostsFromEntries(neighbors), neighbors, openPorts, Services)
 
 	if ctx.Err() != nil {
 		return nil
 	}
 
-	data := huntReportData{
-		Services:       services,
+	data := HuntReportData{
+		Services:       Services,
 		Inventory:      inventory,
 		CandidateHosts: candidateCount,
 		ScannedHosts:   len(scanHosts),
@@ -547,7 +547,7 @@ func runHunt(ctx context.Context, options huntOptions) error {
 	}
 
 	if options.Report != "" {
-		path, reportErr := writeHuntHTMLReport(options.Report, data)
+		path, reportErr := WriteHuntHTMLReport(options.Report, data)
 		if reportErr != nil {
 			if !options.JSON {
 				utilities.Warn("HTML 报告生成失败: %v", reportErr)
@@ -562,7 +562,7 @@ func runHunt(ctx context.Context, options huntOptions) error {
 	}
 
 	if options.Play {
-		return playHuntMedia(ctx, services)
+		return PlayHuntMedia(ctx, Services)
 	}
 
 	return nil
@@ -623,9 +623,9 @@ func resolveHuntInterfaces(name string) ([]common.InterfaceSelection, error) {
 }
 
 // sortHosts 按「IPv4 → IPv6 → 主机名」排序，保证输出稳定。
-func sortHosts(hosts []string) {
+func SortHosts(hosts []string) {
 	sort.Slice(hosts, func(left, right int) bool {
-		return hostLess(hosts[left], hosts[right])
+		return HostLess(hosts[left], hosts[right])
 	})
 }
 
@@ -634,7 +634,7 @@ func sortHosts(hosts []string) {
 //
 // 分族是必须的：混在一起比字典序会得到 "10.0.0.10" < "9.9.9.9"
 // 这类反直觉结果，报告里的设备顺序会随 IP位数变化而跳动。
-func hostLess(left string, right string) bool {
+func HostLess(left string, right string) bool {
 	leftFamily, leftBytes := hostKey(left)
 	rightFamily, rightBytes := hostKey(right)
 
@@ -671,7 +671,7 @@ func hostKey(host string) (int, []byte) {
 }
 
 // scanHuntHosts 对每台主机做 TCP 探活，返回 host → 开放端口。
-func scanHuntHosts(ctx context.Context, hosts []string, options huntOptions) map[string][]int {
+func ScanHuntHosts(ctx context.Context, hosts []string, options HuntOptions) map[string][]int {
 	openPorts := make(map[string][]int, len(hosts))
 
 	if len(hosts) == 0 || len(options.Ports) == 0 {
@@ -789,7 +789,7 @@ feed:
 			sortedHosts = append(sortedHosts, host)
 		}
 
-		sortHosts(sortedHosts)
+		SortHosts(sortedHosts)
 
 		for _, host := range sortedHosts {
 			utilities.Verbose("%s 开放端口: %s", host, joinInts(openPorts[host]))
@@ -809,8 +809,8 @@ type hostPort struct {
 func probeHuntServices(
 	ctx context.Context,
 	openPorts map[string][]int,
-	options huntOptions,
-) []huntService {
+	options HuntOptions,
+) []HuntService {
 	pairs := make([]hostPort, 0, len(openPorts)*2)
 
 	for host, ports := range openPorts {
@@ -821,7 +821,7 @@ func probeHuntServices(
 
 	sort.Slice(pairs, func(left, right int) bool {
 		if pairs[left].Host != pairs[right].Host {
-			return hostLess(pairs[left].Host, pairs[right].Host)
+			return HostLess(pairs[left].Host, pairs[right].Host)
 		}
 
 		return pairs[left].Port < pairs[right].Port
@@ -842,7 +842,7 @@ func probeHuntServices(
 	var (
 		waitGroup sync.WaitGroup
 		stateLock sync.Mutex
-		services  []huntService
+		Services  []HuntService
 		completed int
 	)
 
@@ -864,12 +864,12 @@ func probeHuntServices(
 				default:
 				}
 
-				service := inspectHuntService(ctx, pair.Host, pair.Port, openPorts[pair.Host], options)
+				service := InspectHuntService(ctx, pair.Host, pair.Port, openPorts[pair.Host], options)
 
 				stateLock.Lock()
 
 				if service != nil {
-					services = append(services, *service)
+					Services = append(Services, *service)
 
 					if !options.JSON {
 						printHuntService(*service)
@@ -894,7 +894,7 @@ func probeHuntServices(
 			waitGroup.Wait()
 			utilities.StopProgress()
 
-			return services
+			return Services
 		case tasks <- pair:
 		}
 	}
@@ -906,15 +906,15 @@ func probeHuntServices(
 		utilities.StopProgress()
 	}
 
-	sort.Slice(services, func(left, right int) bool {
-		if services[left].Host != services[right].Host {
-			return hostLess(services[left].Host, services[right].Host)
+	sort.Slice(Services, func(left, right int) bool {
+		if Services[left].Host != Services[right].Host {
+			return HostLess(Services[left].Host, Services[right].Host)
 		}
 
-		return services[left].Port < services[right].Port
+		return Services[left].Port < Services[right].Port
 	})
 
-	return services
+	return Services
 }
 
 // inspectHuntService 对单个端口做协议指纹。
@@ -922,14 +922,14 @@ func probeHuntServices(
 // 顺序：先排除 DroidCam 专用端口，再确认 ONVIF、RTSP，最后做 HTTP(S)
 // 指纹。ONVIF 与 HTTP 可以共存（同一端口既有 SOAP 也有面板），因此
 // 结果按端口合并成一条，不拆成两条互相矛盾的记录。
-func inspectHuntService(
+func InspectHuntService(
 	ctx context.Context,
 	host string,
 	port int,
 	hostOpenPorts []int,
-	options huntOptions,
-) *huntService {
-	service := &huntService{Host: host, Port: port}
+	options HuntOptions,
+) *HuntService {
+	service := &HuntService{Host: host, Port: port}
 
 	// DroidCam 走自定义 TCP 协议，端口本身就是特征。
 	if httpcam.IsDroidCamPort(port) {
@@ -1035,7 +1035,7 @@ func inspectHuntService(
 }
 
 // mergeHTTPProbe 把 HTTP 指纹并入端口结果。
-func mergeHTTPProbe(service *huntService, probe *httpcam.Probe) {
+func mergeHTTPProbe(service *HuntService, probe *httpcam.Probe) {
 	service.Scheme = probe.Scheme
 	service.Kinds = appendUniqueStrings(service.Kinds, probe.Kinds...)
 	service.Evidence = appendUniqueStrings(service.Evidence, probe.Evidence...)
@@ -1095,7 +1095,7 @@ func appendUniqueStrings(existing []string, extra ...string) []string {
 }
 
 // huntInterfaceLabel 生成「wlan0 192.168.1.0/24」形式的网卡标签。
-func huntInterfaceLabel(selection common.InterfaceSelection) string {
+func HuntInterfaceLabel(selection common.InterfaceSelection) string {
 	name := selection.Name
 	if name == "" {
 		name = "默认网卡"
@@ -1114,7 +1114,7 @@ func huntInterfaceLabel(selection common.InterfaceSelection) string {
 //
 // 这四个协议并行跑：串行各 3 秒会让默认狩猎多等 10 秒。命中的服务
 // 统一在窗口结束后打印，避免进度行与设备块交错。
-func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntService {
+func runHuntBroadcastDiscovery(ctx context.Context, options HuntOptions) []HuntService {
 	window := huntBroadcastWindow
 	if options.Timeout > window {
 		window = options.Timeout
@@ -1134,65 +1134,65 @@ func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntS
 
 	type broadcastResult struct {
 		label    string
-		services []huntService
+		Services []HuntService
 		err      error
 	}
 
 	resultChannel := make(chan broadcastResult, 4)
 	var waitGroup sync.WaitGroup
 
-	launch := func(label string, runner func() ([]huntService, error)) {
+	launch := func(label string, runner func() ([]HuntService, error)) {
 		waitGroup.Add(1)
 
 		go func() {
 			defer waitGroup.Done()
 
-			services, err := runner()
-			resultChannel <- broadcastResult{label: label, services: services, err: err}
+			Services, err := runner()
+			resultChannel <- broadcastResult{label: label, Services: Services, err: err}
 		}()
 	}
 
 	if options.ONVIFDiscovery {
-		launch("WS-Discovery", func() ([]huntService, error) {
+		launch("WS-Discovery", func() ([]HuntService, error) {
 			devices, err := onvif.Discover(ctx, interfaceIP, window)
 
-			services := make([]huntService, 0, len(devices))
+			Services := make([]HuntService, 0, len(devices))
 			for _, device := range devices {
-				services = append(services, onvifDeviceToHuntService(device))
+				Services = append(Services, OnvifDeviceToHuntService(device))
 			}
 
-			return services, err
+			return Services, err
 		})
 	}
 
 	if options.MDNS {
-		launch("mDNS", func() ([]huntService, error) {
+		launch("mDNS", func() ([]HuntService, error) {
 			found, err := discovery.DiscoverMDNS(ctx, interfaceIP, window)
 
-			services := make([]huntService, 0, len(found))
+			Services := make([]HuntService, 0, len(found))
 			for _, item := range found {
-				services = append(services, discoveryToHuntService(item))
+				Services = append(Services, DiscoveryToHuntService(item))
 			}
 
-			return services, err
+			return Services, err
 		})
 	}
 
 	if options.SSDP {
-		launch("SSDP", func() ([]huntService, error) {
+		launch("SSDP", func() ([]HuntService, error) {
 			found, err := discovery.DiscoverSSDP(ctx, interfaceIP, window)
 
-			services := make([]huntService, 0, len(found))
+			Services := make([]HuntService, 0, len(found))
 			for _, item := range found {
-				services = append(services, discoveryToHuntService(item))
+				Services = append(Services, DiscoveryToHuntService(item))
 			}
 
-			return services, err
+			return Services, err
 		})
 	}
 
 	if options.MIIO {
-		launch("miIO", func() ([]huntService, error) {
+		launch("miIO", func() ([]HuntService, error) {
 			broadcasts := make([]string, 0, 2)
 			if selection.IPv4 != "" {
 				if address := common.SubnetBroadcast(selection.IPv4, selection.PrefixLen); address != "" {
@@ -1210,12 +1210,12 @@ func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntS
 				Timeout:     window,
 			})
 
-			services := make([]huntService, 0, len(found))
+			Services := make([]HuntService, 0, len(found))
 			for _, item := range found {
-				services = append(services, discoveryToHuntService(item))
+				Services = append(Services, DiscoveryToHuntService(item))
 			}
 
-			return services, err
+			return Services, err
 		})
 	}
 
@@ -1234,7 +1234,7 @@ func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntS
 
 	sort.Strings(labels)
 
-	merged := make([]huntService, 0, 8)
+	merged := make([]HuntService, 0, 8)
 
 	for _, label := range labels {
 		result := byLabel[label]
@@ -1247,12 +1247,12 @@ func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntS
 			continue
 		}
 
-		merged = append(merged, result.services...)
+		merged = append(merged, result.Services...)
 	}
 
 	sort.Slice(merged, func(left, right int) bool {
 		if merged[left].Host != merged[right].Host {
-			return hostLess(merged[left].Host, merged[right].Host)
+			return HostLess(merged[left].Host, merged[right].Host)
 		}
 
 		return merged[left].Port < merged[right].Port
@@ -1276,7 +1276,7 @@ func runHuntBroadcastDiscovery(ctx context.Context, options huntOptions) []huntS
 }
 
 // onvifDeviceToHuntService 把 WS-Discovery 结果转成统一狩猎结果。
-func onvifDeviceToHuntService(device model.DiscoveryDevice) huntService {
+func OnvifDeviceToHuntService(device model.DiscoveryDevice) HuntService {
 	scheme := "http"
 	if device.UseHTTPS {
 		scheme = "https"
@@ -1284,7 +1284,7 @@ func onvifDeviceToHuntService(device model.DiscoveryDevice) huntService {
 
 	scopeInfo := onvif.ParseScopes(device.Scopes)
 
-	service := huntService{
+	service := HuntService{
 		Host:     device.Host,
 		Port:     device.Port,
 		Protocol: "onvif",
@@ -1308,8 +1308,8 @@ func onvifDeviceToHuntService(device model.DiscoveryDevice) huntService {
 	return service
 }
 
-func discoveryToHuntService(item discovery.Service) huntService {
-	service := huntService{
+func DiscoveryToHuntService(item discovery.Service) HuntService {
+	service := HuntService{
 		Host:     item.Host,
 		Port:     item.Port,
 		Protocol: item.Source,
@@ -1338,13 +1338,13 @@ func discoveryToHuntService(item discovery.Service) huntService {
 	return service
 }
 
-func mergeHuntServices(primary []huntService, extra []huntService) []huntService {
+func mergeHuntServices(primary []HuntService, extra []HuntService) []HuntService {
 	if len(extra) == 0 {
 		return primary
 	}
 
 	indexByKey := make(map[string]int, len(primary)+len(extra))
-	merged := make([]huntService, 0, len(primary)+len(extra))
+	merged := make([]HuntService, 0, len(primary)+len(extra))
 
 	for _, item := range primary {
 		key := fmt.Sprintf("%s|%d", item.Host, item.Port)
@@ -1369,7 +1369,7 @@ func mergeHuntServices(primary []huntService, extra []huntService) []huntService
 
 	sort.Slice(merged, func(left, right int) bool {
 		if merged[left].Host != merged[right].Host {
-			return hostLess(merged[left].Host, merged[right].Host)
+			return HostLess(merged[left].Host, merged[right].Host)
 		}
 
 		return merged[left].Port < merged[right].Port

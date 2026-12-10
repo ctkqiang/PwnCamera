@@ -48,8 +48,8 @@ var mobileCameraMarkers = []string{
 }
 
 // isPhoneCameraService 判断一条结果是否来自手机端摄像头应用。
-func isPhoneCameraService(service huntService) bool {
-	if containsKind(service.Kinds, "droidcam") {
+func IsPhoneCameraService(service HuntService) bool {
+	if ContainsKind(service.Kinds, "droidcam") {
 		return true
 	}
 
@@ -70,11 +70,11 @@ func isPhoneCameraService(service huntService) bool {
 }
 
 // huntPhoneServices 过滤出手机端摄像头结果。
-func huntPhoneServices(services []huntService) []huntService {
-	phones := make([]huntService, 0, len(services))
+func huntPhoneServices(Services []HuntService) []HuntService {
+	phones := make([]HuntService, 0, len(Services))
 
-	for _, service := range services {
-		if isPhoneCameraService(service) {
+	for _, service := range Services {
+		if IsPhoneCameraService(service) {
 			phones = append(phones, service)
 		}
 	}
@@ -83,7 +83,7 @@ func huntPhoneServices(services []huntService) []huntService {
 }
 
 // serviceMediaURL 返回一条结果里第一个可抓取/可播放的 HTTP(S) 地址。
-func serviceMediaURL(service huntService) string {
+func serviceMediaURL(service HuntService) string {
 	for _, media := range service.Media {
 		if strings.HasPrefix(media, "http://") || strings.HasPrefix(media, "https://") {
 			return media
@@ -95,15 +95,15 @@ func serviceMediaURL(service huntService) string {
 
 // firstHuntPlayableURL 选出实时预览地址：优先手机摄像头，其次任意
 // HTTP 媒体流。candidate 为空表示没有可播放的流。
-func firstHuntPlayableURL(services []huntService) string {
+func FirstHuntPlayableURL(Services []HuntService) string {
 	// 第一轮只找手机端媒体，保证 --play 不会先打开普通摄像头。
-	for _, service := range huntPhoneServices(services) {
+	for _, service := range huntPhoneServices(Services) {
 		if url := serviceMediaURL(service); url != "" {
 			return url
 		}
 	}
 
-	for _, service := range services {
+	for _, service := range Services {
 		if url := serviceMediaURL(service); url != "" {
 			return url
 		}
@@ -113,7 +113,7 @@ func firstHuntPlayableURL(services []huntService) string {
 }
 
 // httpMediaURLs 收集一条结果里的 HTTP(S) 媒体地址（去重、限量）。
-func httpMediaURLs(service huntService) []string {
+func httpMediaURLs(service HuntService) []string {
 	urls := make([]string, 0, len(service.Media))
 	seen := make(map[string]bool, len(service.Media))
 
@@ -138,12 +138,12 @@ func httpMediaURLs(service huntService) []string {
 }
 
 // grabHuntMedia 对发现的服务抓取首帧并写入目录，返回带 Snapshot 路径的结果。
-func grabHuntMedia(ctx context.Context, services []huntService, options huntOptions) []huntService {
+func GrabHuntMedia(ctx context.Context, Services []HuntService, options HuntOptions) []HuntService {
 	if !options.Grab {
-		return services
+		return Services
 	}
 
-	results := append([]huntService(nil), services...)
+	results := append([]HuntService(nil), Services...)
 
 	directory := strings.TrimSpace(options.GrabDir)
 	if directory == "" {
@@ -195,7 +195,7 @@ func grabHuntMedia(ctx context.Context, services []huntService, options huntOpti
 				continue
 			}
 
-			path := huntGrabPath(directory, results[index].Host, results[index].Port, result.Extension)
+			path := HuntGrabPath(directory, results[index].Host, results[index].Port, result.Extension)
 			if err := os.WriteFile(path, result.Data, 0o640); err != nil {
 				failed++
 
@@ -226,18 +226,18 @@ func grabHuntMedia(ctx context.Context, services []huntService, options huntOpti
 
 // huntGrabPath 生成安全的快照路径：主机名只保留字母数字与 . _ -，
 // 避免设备自报主机名把路径带出目标目录。
-func huntGrabPath(directory string, host string, port int, extension string) string {
+func HuntGrabPath(directory string, host string, port int, extension string) string {
 	if extension != "jpg" && extension != "png" {
 		extension = "jpg"
 	}
 
-	name := sanitizeGrabName(host) + "-" + strconv.Itoa(port) + "-" + time.Now().Format("20060102-150405") + "." + extension
+	name := SanitizeGrabName(host) + "-" + strconv.Itoa(port) + "-" + time.Now().Format("20060102-150405") + "." + extension
 
 	return filepath.Join(directory, name)
 }
 
 // sanitizeGrabName 把设备地址压成安全文件名片段。
-func sanitizeGrabName(value string) string {
+func SanitizeGrabName(value string) string {
 	var builder strings.Builder
 
 	for _, character := range value {
@@ -265,8 +265,8 @@ func sanitizeGrabName(value string) string {
 }
 
 // playHuntMedia 用 ffplay 打开实时预览；需要用户安装 ffmpeg 套件。
-func playHuntMedia(ctx context.Context, services []huntService) error {
-	url := firstHuntPlayableURL(services)
+func PlayHuntMedia(ctx context.Context, Services []HuntService) error {
+	url := FirstHuntPlayableURL(Services)
 	if url == "" {
 		return errors.New("没有可播放的 HTTP 媒体流；可先用 --grab 抓帧，或按结果里的「媒体」地址手动打开")
 	}
@@ -294,8 +294,8 @@ func playHuntMedia(ctx context.Context, services []huntService) error {
 }
 
 // printHuntPhoneServices 输手机端摄像头汇总与接入方式。
-func printHuntPhoneServices(services []huntService) {
-	phones := huntPhoneServices(services)
+func printHuntPhoneServices(Services []HuntService) {
+	phones := huntPhoneServices(Services)
 	if len(phones) == 0 {
 		return
 	}
@@ -304,7 +304,7 @@ func printHuntPhoneServices(services []huntService) {
 
 	for _, service := range phones {
 		access := serviceMediaURL(service)
-		if access == "" && containsKind(service.Kinds, "droidcam") {
+		if access == "" && ContainsKind(service.Kinds, "droidcam") {
 			access = fmt.Sprintf("DroidCam 客户端连接 %s:%d", service.Host, service.Port)
 		}
 

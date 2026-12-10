@@ -24,8 +24,8 @@ const (
 	// DahuaDefaultPort 是大华 DHIP 私有协议的默认 TCP 端口。
 	DahuaDefaultPort = 37777
 
-	dvripHeaderSize = 20
-	dvripHeadFlag   = 0xFF
+	DvripHeaderSize = 20
+	DvripHeadFlag   = 0xFF
 	dvripMsgLogin   = 1000
 	dvripMaxPayload = 64 << 10
 )
@@ -68,14 +68,14 @@ func IsDahuaPort(port int) bool {
 //	[14..15] MessageID (uint16 LE)
 //	[16..19] DataLen   (uint32 LE)
 func BuildDVRIPPacket(sessionID uint32, seq uint32, messageID uint16, payload []byte) []byte {
-	frame := make([]byte, dvripHeaderSize+len(payload))
-	frame[0] = dvripHeadFlag
+	frame := make([]byte, DvripHeaderSize+len(payload))
+	frame[0] = DvripHeadFlag
 	frame[1] = 0x00
 	binary.LittleEndian.PutUint32(frame[4:8], sessionID)
 	binary.LittleEndian.PutUint32(frame[8:12], seq)
 	binary.LittleEndian.PutUint16(frame[14:16], messageID)
 	binary.LittleEndian.PutUint32(frame[16:20], uint32(len(payload)))
-	copy(frame[dvripHeaderSize:], payload)
+	copy(frame[DvripHeaderSize:], payload)
 
 	return frame
 }
@@ -109,12 +109,12 @@ func ProbeXMEye(ctx context.Context, host string, port int, timeout time.Duratio
 		return nil
 	}
 
-	header := make([]byte, dvripHeaderSize)
+	header := make([]byte, DvripHeaderSize)
 	if _, err := io.ReadFull(conn, header); err != nil {
 		return nil
 	}
 
-	if header[0] != dvripHeadFlag {
+	if header[0] != DvripHeadFlag {
 		return nil
 	}
 

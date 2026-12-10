@@ -214,21 +214,21 @@ func (s *server) handlePromptGet(incoming request) error {
 	}
 
 	if len(incoming.Params) == 0 {
-		return s.writeError(incoming.ID, codeInvalidParams, "prompts/get 缺少参数", nil)
+		return s.writeError(incoming.ID, CodeInvalidParams, "prompts/get 缺少参数", nil)
 	}
 
-	var params struct {
+	var Params struct {
 		Name      string            `json:"name"`
 		Arguments map[string]string `json:"arguments"`
 	}
 
-	if err := json.Unmarshal(incoming.Params, &params); err != nil {
-		return s.writeError(incoming.ID, codeInvalidParams, "参数解析失败: "+err.Error(), nil)
+	if Err := json.Unmarshal(incoming.Params, &Params); Err != nil {
+		return s.writeError(incoming.ID, CodeInvalidParams, "参数解析失败: "+Err.Error(), nil)
 	}
 
-	name := strings.TrimSpace(params.Name)
+	name := strings.TrimSpace(Params.Name)
 	if name == "" {
-		return s.writeError(incoming.ID, codeInvalidParams, "prompts/get 缺少 name 参数", nil)
+		return s.writeError(incoming.ID, CodeInvalidParams, "prompts/get 缺少 name 参数", nil)
 	}
 
 	definition, exists := s.prompts[name]
@@ -239,19 +239,19 @@ func (s *server) handlePromptGet(incoming request) error {
 		}
 		sort.Strings(available)
 
-		return s.writeError(incoming.ID, codeInvalidParams, "未知提示词模板: "+name, map[string]any{
+		return s.writeError(incoming.ID, CodeInvalidParams, "未知提示词模板: "+name, map[string]any{
 			"available": available,
 		})
 	}
 
-	args := params.Arguments
+	args := Params.Arguments
 	if args == nil {
 		args = map[string]string{}
 	}
 
 	for _, spec := range definition.arguments {
 		if spec.Required && strings.TrimSpace(args[spec.Name]) == "" {
-			return s.writeError(incoming.ID, codeInvalidParams,
+			return s.writeError(incoming.ID, CodeInvalidParams,
 				fmt.Sprintf("提示词模板 %s 缺少必填参数: %s", name, spec.Name), nil)
 		}
 	}

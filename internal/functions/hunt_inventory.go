@@ -16,29 +16,36 @@ import (
 )
 
 // huntHost 是设备清单里的一台主机。
-type huntHost struct {
+//
+// Score / Verdict / Reasons 是 camwho 式的主机评分（见 hunt_score.go）：
+// 三条独立证据（协议、端口、MAC 厂商）合成一个可排序的判定，让
+// 「先看哪台」直接出现在清单与 JSON 里，而不是留给用户自己拼。
+type HuntHost struct {
 	Host     string   `json:"host"`
 	MAC      string   `json:"mac,omitempty"`
 	Vendor   string   `json:"vendor,omitempty"`
 	Ports    []int    `json:"ports,omitempty"`
 	Services []string `json:"services,omitempty"`
+	Score    int      `json:"score"`
+	Verdict  string   `json:"verdict"`
+	Reasons  []string `json:"reasons,omitempty"`
 }
 
 // buildHuntInventory 合并扫描与发现结果，按地址排序。
-func buildHuntInventory(
+func BuildHuntInventory(
 	hosts []string,
 	neighbors []discovery.Neighbor,
 	openPorts map[string][]int,
-	services []huntService,
-) []huntHost {
-	index := make(map[string]*huntHost, len(hosts)+len(neighbors))
+	Services []HuntService,
+) []HuntHost {
+	index := make(map[string]*HuntHost, len(hosts)+len(neighbors))
 
-	ensure := func(host string) *huntHost {
+	ensure := func(host string) *HuntHost {
 		if existing, ok := index[host]; ok {
 			return existing
 		}
 
-		created := &huntHost{Host: host}
+		created := &HuntHost{Host: host}
 		index[host] = created
 
 		return created
@@ -73,7 +80,7 @@ func buildHuntInventory(
 		entry.Ports = appendUniqueInts(entry.Ports, ports...)
 	}
 
-	for _, service := range services {
+	for _, service := range Services {
 		if service.Host == "" {
 			continue
 		}
@@ -88,10 +95,20 @@ func buildHuntInventory(
 			entry.Ports = appendUniqueInts(entry.Ports, service.Port)
 		}
 
-		entry.Services = appendUniqueStrings(entry.Services, huntHeadline(service))
+		entry.Services = appendUniqueStrings(entry.Services, HuntHeadline(service))
 	}
 
-	inventory := make([]huntHost, 0, len(index))
+	// 评分在数据齐全之后统一做：端口、协议与 MAC 厂商三条证据都已
+	// 合并进 entry，ScoreHuntHost 才能一次算出可排序的判定。
+	for _, entry := range index {
+		score := ScoreHuntHost(*entry, Services)
+
+		entry.Score = score.Score
+		entry.Verdict = score.Verdict
+		entry.Reasons = score.Reasons
+	}
+
+	inventory := make([]HuntHost, 0, len(index))
 
 	for _, entry := range index {
 		sort.Ints(entry.Ports)
@@ -100,7 +117,7 @@ func buildHuntInventory(
 	}
 
 	sort.Slice(inventory, func(left, right int) bool {
-		return hostLess(inventory[left].Host, inventory[right].Host)
+		return HostLess(inventory[left].Host, inventory[right].Host)
 	})
 
 	return inventory
@@ -134,8 +151,8 @@ func appendUniqueInts(existing []int, extra ...int) []int {
 // 米家摄像头即使不回应 miIO 握手（已配对 / 广播被过滤），只要在同一
 // 广播域，ARP 邻居表就能拿到 MAC；OUI 厂商命中足以让用户知道
 // 「这台设备存在」，但仍标注为未验证，不把它算成已确认的摄像头。
-func huntVendorCandidates(inventory []huntHost) []huntHost {
-	candidates := make([]huntHost, 0, len(inventory))
+func HuntVendorCandidates(inventory []HuntHost) []HuntHost {
+	candidates := make([]HuntHost, 0, len(inventory))
 
 	for _, host := range inventory {
 		if host.Vendor == "" || len(host.Services) > 0 {
@@ -149,7 +166,7 @@ func huntVendorCandidates(inventory []huntHost) []huntHost {
 }
 
 // inventoryServiceCount 统计清单里被识别出服务的设备数。
-func inventoryServiceCount(inventory []huntHost) int {
+func inventoryServiceCount(inventory []HuntHost) int {
 	count := 0
 
 	for _, host := range inventory {

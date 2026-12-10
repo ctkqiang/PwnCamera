@@ -23,10 +23,10 @@ import (
 // 日志输出通过 pause/resume 与动画互斥，保证两者不会写串。
 
 var (
-	liveWriter        io.Writer = os.Stdout
-	liveTerminalCheck           = stdoutIsTerminal
-	liveFrameInterval           = 90 * time.Millisecond
-	livePlainInterval           = 5 * time.Second
+	LiveWriter        io.Writer = os.Stdout
+	LiveTerminalCheck           = stdoutIsTerminal
+	LiveFrameInterval           = 90 * time.Millisecond
+	LivePlainInterval           = 5 * time.Second
 )
 
 // liveSpinnerFrames 用纯 ASCII：CJK 宽度设置不同的终端也不会因宽字符抖动。
@@ -70,7 +70,7 @@ func (s *liveSession) startLocked(text string) {
 	}
 
 	s.active = true
-	s.animated = liveTerminalCheck() && !OutputCaptured()
+	s.animated = LiveTerminalCheck() && !OutputCaptured()
 	s.text = text
 	s.frame = 0
 	s.started = time.Now()
@@ -86,7 +86,7 @@ func (s *liveSession) startLocked(text string) {
 	}
 
 	// 隐藏光标，避免动画时闪烁；StopLive 负责恢复。
-	fmt.Fprint(liveWriter, "\x1b[?25l")
+	fmt.Fprint(LiveWriter, "\x1b[?25l")
 	s.renderLocked()
 
 	go s.animate(s.stopCh, s.doneCh)
@@ -94,7 +94,7 @@ func (s *liveSession) startLocked(text string) {
 
 // animate 按固定节奏推进帧。只负责「到点重绘」，具体排版在 renderLocked。
 func (s *liveSession) animate(stopCh <-chan struct{}, doneCh chan<- struct{}) {
-	ticker := time.NewTicker(liveFrameInterval)
+	ticker := time.NewTicker(LiveFrameInterval)
 	defer ticker.Stop()
 	defer close(doneCh)
 
@@ -132,7 +132,7 @@ func UpdateLive(text string) {
 		return
 	}
 
-	if time.Since(live.lastPlain) >= livePlainInterval {
+	if time.Since(live.lastPlain) >= LivePlainInterval {
 		live.lastPlain = time.Now()
 		live.writePlainLocked(text)
 	}
@@ -169,7 +169,7 @@ func StopLive(final string) {
 		<-live.doneCh
 
 		live.mu.Lock()
-		fmt.Fprint(liveWriter, "\r\x1b[2K\x1b[?25h")
+		fmt.Fprint(LiveWriter, "\r\x1b[2K\x1b[?25h")
 		live.mu.Unlock()
 	}
 
@@ -189,7 +189,7 @@ func LiveActive() bool {
 }
 
 // pauseForOutput 在打印普通日志前擦掉动态行并暂停动画。
-func pauseForOutput() {
+func PauseForOutput() {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 
@@ -198,11 +198,11 @@ func pauseForOutput() {
 	}
 
 	live.paused = true
-	fmt.Fprint(liveWriter, "\r\x1b[2K")
+	fmt.Fprint(LiveWriter, "\r\x1b[2K")
 }
 
 // resumeAfterOutput 在普通日志打完后恢复动画。
-func resumeAfterOutput() {
+func ResumeAfterOutput() {
 	live.mu.Lock()
 	defer live.mu.Unlock()
 
@@ -229,18 +229,18 @@ func (s *liveSession) renderLocked() {
 	}
 
 	if ColorEnabled() {
-		fmt.Fprintf(liveWriter, "\r\x1b[2K%s%s%s %s",
+		fmt.Fprintf(LiveWriter, "\r\x1b[2K%s%s%s %s",
 			// 帧用青色，文本保持正文色。
 			"\x1b[36m", frame, "\x1b[0m", message)
 		return
 	}
 
-	fmt.Fprintf(liveWriter, "\r\x1b[2K%s %s", frame, message)
+	fmt.Fprintf(LiveWriter, "\r\x1b[2K%s %s", frame, message)
 }
 
 // writePlainLocked 在非 TTY 下输出一行心跳。
 func (s *liveSession) writePlainLocked(text string) {
-	fmt.Fprintf(liveWriter, "%s %s\n", prefixInfo, text)
+	fmt.Fprintf(LiveWriter, "%s %s\n", prefixInfo, text)
 }
 
 // ---------------------------------------------------------------- 进度语义
@@ -267,7 +267,7 @@ func UpdateProgress(completed int, total int, message string) {
 	started := live.started
 	live.mu.Unlock()
 
-	UpdateLive(buildProgressText(completed, total, message, started))
+	UpdateLive(BuildProgressText(completed, total, message, started))
 }
 
 // StopProgress 结束进度行，保证后续日志从新行开始。
@@ -279,7 +279,7 @@ func StopProgress() {
 //
 // 形如：[ 42%] 210/500 · 12.4/s · eta 23s · 尝试 rtsp://…
 // total<=0 时只显示消息（例如录像过程的「写到多少 MB」）。
-func buildProgressText(completed int, total int, message string, started time.Time) string {
+func BuildProgressText(completed int, total int, message string, started time.Time) string {
 	if total <= 0 {
 		return message
 	}

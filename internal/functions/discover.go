@@ -33,7 +33,7 @@ const (
 )
 
 // discoverOptions 是 discover 子命令的运行参数。
-type discoverOptions struct {
+type DiscoverOptions struct {
 	Interface    string
 	Duration     time.Duration
 	Round        time.Duration
@@ -48,7 +48,7 @@ type discoverOptions struct {
 
 // Discover 是 discover 子命令的实现。
 func Discover(arguments []string) error {
-	options, done, err := parseDiscoverOptions(arguments)
+	options, done, err := ParseDiscoverOptions(arguments)
 	if err != nil {
 		return err
 	}
@@ -58,7 +58,7 @@ func Discover(arguments []string) error {
 		return nil
 	}
 
-	ctx, cancel := interruptContext()
+	ctx, cancel := InterruptContext()
 	defer cancel()
 
 	started := time.Now()
@@ -90,8 +90,8 @@ func Discover(arguments []string) error {
 }
 
 // parseDiscoverOptions 解析参数。
-func parseDiscoverOptions(arguments []string) (discoverOptions, bool, error) {
-	options := discoverOptions{
+func ParseDiscoverOptions(arguments []string) (DiscoverOptions, bool, error) {
+	options := DiscoverOptions{
 		Duration: defaultDiscoverDuration,
 		Round:    defaultDiscoverRound,
 	}
@@ -119,7 +119,7 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, bool, error) {
 		"--duration": true, "--round": true, "--sweep-target": true,
 	})
 
-	done, err := ParseFlagSet(flagSet, flags, discoverUsage)
+	done, err := ParseFlagSet(flagSet, flags, DiscoverUsage)
 	if done {
 		return options, true, err
 	}
@@ -165,7 +165,7 @@ func parseDiscoverOptions(arguments []string) (discoverOptions, bool, error) {
 }
 
 // runDiscovery 是发现主流程：先组播，再按需 TCP 扫描兜底。
-func runDiscovery(ctx context.Context, options discoverOptions) error {
+func runDiscovery(ctx context.Context, options DiscoverOptions) error {
 	selections, err := resolveDiscoveryInterfaces(options.Interface)
 	if err != nil {
 		return err
@@ -218,9 +218,9 @@ func runDiscovery(ctx context.Context, options discoverOptions) error {
 
 	// 动态行：TTY 上是一个原地转圈的 spinner + 进度条；
 	// 管道 / CI 里自动降级成每 5 秒一行心跳。
-	totalRounds := roundsFor(options)
+	totalRounds := RoundsFor(options)
 
-	utilities.StartLive(discoveryStatusText(selections[0], 0, totalRounds, 0, options.Duration, 0))
+	utilities.StartLive(DiscoveryStatusText(selections[0], 0, totalRounds, 0, options.Duration, 0))
 
 	blocked := runMulticastRounds(ctx, options, selections, seen, &found, started, totalRounds)
 
@@ -244,7 +244,7 @@ type discoverCounts struct {
 // runExtraProtocolDiscovery 按开关执行 mDNS 与 SSDP 发现，补齐关闭 ONVIF 的摄像头设备。
 func runExtraProtocolDiscovery(
 	ctx context.Context,
-	options discoverOptions,
+	options DiscoverOptions,
 	selections []common.InterfaceSelection,
 	seen map[string]bool,
 	found *discoverCounts,
@@ -262,13 +262,13 @@ func runExtraProtocolDiscovery(
 				return
 			}
 
-			services, err := discovery.DiscoverMDNS(ctx, selection.IPv4, window)
+			Services, err := discovery.DiscoverMDNS(ctx, selection.IPv4, window)
 			if err != nil {
 				utilities.Warn("mDNS 发现失败（%s）: %v", displayInterface(selection), err)
 				continue
 			}
 
-			for _, service := range services {
+			for _, service := range Services {
 				key := fmt.Sprintf("mdns|%s|%d|%s", service.Host, service.Port, service.Instance)
 				if seen[key] {
 					continue
@@ -291,13 +291,13 @@ func runExtraProtocolDiscovery(
 				return
 			}
 
-			services, err := discovery.DiscoverSSDP(ctx, selection.IPv4, window)
+			Services, err := discovery.DiscoverSSDP(ctx, selection.IPv4, window)
 			if err != nil {
 				utilities.Warn("SSDP 发现失败（%s）: %v", displayInterface(selection), err)
 				continue
 			}
 
-			for _, service := range services {
+			for _, service := range Services {
 				key := fmt.Sprintf("ssdp|%s|%d|%s", service.Host, service.Port, service.Location)
 				if seen[key] {
 					continue
@@ -357,7 +357,7 @@ func saveExtraDiscovery(service discovery.Service, noCache bool) {
 // runMulticastRounds 执行组播轮次，返回「组播是否被系统拦掉」。
 func runMulticastRounds(
 	ctx context.Context,
-	options discoverOptions,
+	options DiscoverOptions,
 	selections []common.InterfaceSelection,
 	seen map[string]bool,
 	found *discoverCounts,
@@ -389,7 +389,7 @@ func runMulticastRounds(
 			}
 
 			// 动态行：即使组播一个回应都没有，也能看出「还在等」。
-			utilities.UpdateLive(discoveryStatusText(
+			utilities.UpdateLive(DiscoveryStatusText(
 				selection, pass, totalRounds, time.Since(started), options.Duration, len(seen)))
 
 			devices, err := onvif.Discover(ctx, selection.IPv4, options.Round)
@@ -521,7 +521,7 @@ func availableInterfaces() string {
 }
 
 // roundsFor 计算组播总轮次；持续模式返回 0（不显示第 n/N 轮）。
-func roundsFor(options discoverOptions) int {
+func RoundsFor(options DiscoverOptions) int {
 	if options.Duration <= 0 || options.Round <= 0 {
 		return 0
 	}
@@ -539,7 +539,7 @@ func roundsFor(options discoverOptions) int {
 //	[#####-------] 42% · en0 192.168.1.0/24 · 第 2/5 轮 · 已发现 0 台
 //
 // 进度条用 ASCII（#/-），不依赖 Unicode 块字符，CJK 宽度设置下不会错位。
-func discoveryStatusText(
+func DiscoveryStatusText(
 	selection common.InterfaceSelection,
 	pass int,
 	totalRounds int,
@@ -551,7 +551,7 @@ func discoveryStatusText(
 
 	if duration > 0 {
 		fraction := float64(elapsed) / float64(duration)
-		parts = append(parts, progressBar(fraction, 12), fmt.Sprintf("%3.0f%%", fraction*100))
+		parts = append(parts, ProgressBar(fraction, 12), fmt.Sprintf("%3.0f%%", fraction*100))
 	}
 
 	if pass > 0 {
@@ -574,7 +574,7 @@ func discoveryStatusText(
 }
 
 // progressBar 生成百分比条：[####--------]。
-func progressBar(fraction float64, width int) string {
+func ProgressBar(fraction float64, width int) string {
 	if width <= 0 {
 		return ""
 	}
@@ -708,7 +708,7 @@ func reportDiscoverySummary(
 	found discoverCounts,
 	seen map[string]bool,
 	started time.Time,
-	options discoverOptions,
+	options DiscoverOptions,
 	interrupted bool,
 ) error {
 	utilities.StopProgress()

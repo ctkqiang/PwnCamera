@@ -573,16 +573,16 @@ func GetLANInterface() InterfaceSelection {
 		return GetDefaultInterface()
 	}
 
-	return selectLANInterface(selections, defaultLocalIPv4())
+	return SelectLANInterface(selections, defaultLocalIPv4())
 }
 
 // selectLANInterface 是 GetLANInterface 的纯函数内核，便于单元测试。
-func selectLANInterface(selections []InterfaceSelection, defaultIP string) InterfaceSelection {
+func SelectLANInterface(selections []InterfaceSelection, defaultIP string) InterfaceSelection {
 	var (
 		defaultMatch InterfaceSelection
 		anyPhysical  InterfaceSelection
 		anyPrivate   InterfaceSelection
-		ipv6Only     InterfaceSelection
+		Ipv6Only     InterfaceSelection
 	)
 
 	for _, selection := range selections {
@@ -591,8 +591,8 @@ func selectLANInterface(selections []InterfaceSelection, defaultIP string) Inter
 		}
 
 		if selection.IPv4 == "" {
-			if ipv6Only.Name == "" && selection.IPv6 != "" {
-				ipv6Only = selection
+			if Ipv6Only.Name == "" && selection.IPv6 != "" {
+				Ipv6Only = selection
 			}
 
 			continue
@@ -608,13 +608,13 @@ func selectLANInterface(selections []InterfaceSelection, defaultIP string) Inter
 
 		// 物理网卡不要求 RFC1918：商场客人 Wi-Fi 常用 100.64/10（CGNAT），
 		// 一些园区网也直接分配公网段；它们仍然是摄像头所在局域网。
-		if isPhysicalLANInterfaceName(selection.Name) && anyPhysical.IPv4 == "" {
+		if IsPhysicalLANInterfaceName(selection.Name) && anyPhysical.IPv4 == "" {
 			anyPhysical = selection
 		}
 	}
 
 	// 默认路由 + 物理网卡是最强信号：这通常就是 Wi-Fi / 有线口。
-	if defaultMatch.IPv4 != "" && isPhysicalLANInterfaceName(defaultMatch.Name) {
+	if defaultMatch.IPv4 != "" && IsPhysicalLANInterfaceName(defaultMatch.Name) {
 		return defaultMatch
 	}
 
@@ -630,8 +630,8 @@ func selectLANInterface(selections []InterfaceSelection, defaultIP string) Inter
 		return anyPrivate
 	}
 
-	if ipv6Only.Name != "" {
-		return ipv6Only
+	if Ipv6Only.Name != "" {
+		return Ipv6Only
 	}
 
 	if selection := GetDefaultInterface(); selection.IPv4 != "" {
@@ -643,7 +643,7 @@ func selectLANInterface(selections []InterfaceSelection, defaultIP string) Inter
 
 // isPhysicalLANInterfaceName 判断网卡名是否像真实 Wi-Fi / 以太网口。
 // bridge / ap / veth / docker / tun 等虚拟接口不在此列。
-func isPhysicalLANInterfaceName(name string) bool {
+func IsPhysicalLANInterfaceName(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
 
 	for _, prefix := range []string{"en", "wlan", "wlp", "wl", "eth"} {

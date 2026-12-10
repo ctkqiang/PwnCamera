@@ -126,7 +126,7 @@ func Inspect(ctx context.Context, rawURL string, timeout time.Duration) (model.R
 // ParseSDP 解析 RFC 4566 SDP 正文，提取视频/音频编码、分辨率、帧率与控制轨道。
 func ParseSDP(raw string, contentBase string) SDPInfo {
 	info := SDPInfo{
-		ContentBase: sanitizeSDPField(contentBase, 128),
+		ContentBase: SanitizeSDPField(contentBase, 128),
 		Tracks:      make([]SDPTrack, 0, 2),
 	}
 
@@ -145,12 +145,12 @@ func ParseSDP(raw string, contentBase string) SDPInfo {
 		switch key {
 		case 's':
 			if current < 0 && value != "" && value != "-" {
-				info.SessionName = sanitizeSDPField(value, 80)
+				info.SessionName = SanitizeSDPField(value, 80)
 			}
 
 		case 'i':
 			if current < 0 && value != "" {
-				info.SessionInfo = sanitizeSDPField(value, 120)
+				info.SessionInfo = SanitizeSDPField(value, 120)
 			}
 
 		case 'm':
@@ -160,8 +160,8 @@ func ParseSDP(raw string, contentBase string) SDPInfo {
 			}
 
 			media := strings.ToLower(fields[0])
-			protocol := sanitizeSDPField(fields[2], 32)
-			payload := sanitizeSDPField(fields[3], 16)
+			protocol := SanitizeSDPField(fields[2], 32)
+			payload := SanitizeSDPField(fields[3], 16)
 
 			track := SDPTrack{
 				Media:    media,
@@ -239,7 +239,7 @@ func applyTrackAttribute(track *SDPTrack, attr string) {
 
 		codecParts := strings.Split(parts[1], "/")
 		if len(codecParts) >= 1 && codecParts[0] != "" {
-			track.Codec = sanitizeSDPField(strings.ToUpper(codecParts[0]), 32)
+			track.Codec = SanitizeSDPField(strings.ToUpper(codecParts[0]), 32)
 		}
 		if len(codecParts) >= 2 {
 			if rate, err := strconv.Atoi(codecParts[1]); err == nil && rate > 0 {
@@ -247,25 +247,25 @@ func applyTrackAttribute(track *SDPTrack, attr string) {
 			}
 		}
 		if len(codecParts) >= 3 && codecParts[2] != "" {
-			track.Channels = sanitizeSDPField(codecParts[2], 16)
+			track.Channels = SanitizeSDPField(codecParts[2], 16)
 		}
 
 	case strings.HasPrefix(lower, "control:"):
-		track.Control = sanitizeSDPField(strings.TrimSpace(attr[len("control:"):]), 96)
+		track.Control = SanitizeSDPField(strings.TrimSpace(attr[len("control:"):]), 96)
 
 	case strings.HasPrefix(lower, "framerate:"):
-		track.Framerate = sanitizeSDPField(strings.TrimSpace(attr[len("framerate:"):]), 16)
+		track.Framerate = SanitizeSDPField(strings.TrimSpace(attr[len("framerate:"):]), 16)
 
 	case strings.HasPrefix(lower, "x-dimensions:"):
 		// 形如 x-dimensions:1920,1080
 		dims := strings.ReplaceAll(strings.TrimSpace(attr[len("x-dimensions:"):]), ",", "x")
-		track.Resolution = sanitizeSDPField(dims, 32)
+		track.Resolution = SanitizeSDPField(dims, 32)
 
 	case strings.HasPrefix(lower, "framesize:"):
 		// 形如 framesize:96 1920-1080
 		fields := strings.Fields(strings.TrimSpace(attr[len("framesize:"):]))
 		if len(fields) >= 2 {
-			track.Resolution = sanitizeSDPField(strings.ReplaceAll(fields[1], "-", "x"), 32)
+			track.Resolution = SanitizeSDPField(strings.ReplaceAll(fields[1], "-", "x"), 32)
 		}
 
 	case lower == "sendonly" || lower == "recvonly" || lower == "sendrecv" || lower == "inactive":
@@ -289,7 +289,7 @@ func SanitizeURLForDisplay(raw string) string {
 //
 // 除 ASCII 控制字符外，还去掉 Unicode 控制符与格式符（Cf）：
 // 零宽字符、双向覆盖（U+202E）等可以伪装字段内容或隐藏指令，终端里看不出来。
-func sanitizeSDPField(raw string, maxRunes int) string {
+func SanitizeSDPField(raw string, maxRunes int) string {
 	var builder strings.Builder
 	builder.Grow(len(raw))
 

@@ -44,17 +44,17 @@ var fallbackOnvifPorts = []int{80, 443, 8000, 8001, 8080, 8899}
 // 多网卡（all）时逐个扫描，避免只扫了默认出口。
 func runSweep(
 	ctx context.Context,
-	options discoverOptions,
+	options DiscoverOptions,
 	selections []common.InterfaceSelection,
 	seen map[string]bool,
 	found *discoverCounts,
 ) error {
-	type target struct {
+	type Target struct {
 		network string
 		localIP string
 	}
 
-	targets := make([]target, 0, len(selections))
+	targets := make([]Target, 0, len(selections))
 	seenNetworks := make(map[string]bool, len(selections))
 
 	if explicit := strings.TrimSpace(options.SweepTarget); explicit != "" {
@@ -74,12 +74,12 @@ func runSweep(
 			}
 		}
 
-		targets = append(targets, target{network: explicit, localIP: localIP})
+		targets = append(targets, Target{network: explicit, localIP: localIP})
 	} else {
 		for _, selection := range selections {
 			if subnet := common.FormatInterfaceSubnet(selection); subnet != "" && !seenNetworks[subnet] {
 				seenNetworks[subnet] = true
-				targets = append(targets, target{network: subnet, localIP: selection.IPv4})
+				targets = append(targets, Target{network: subnet, localIP: selection.IPv4})
 			}
 
 			// IPv6 是附加目标：前缀过宽（接口常见的 /64）时跳过并给出
@@ -90,7 +90,7 @@ func runSweep(
 						selection.Name, subnet, common.IPv6AutoScanMaxPrefix)
 				} else {
 					seenNetworks[subnet] = true
-					targets = append(targets, target{network: subnet, localIP: selection.IPv6})
+					targets = append(targets, Target{network: subnet, localIP: selection.IPv6})
 				}
 			}
 		}
@@ -116,13 +116,13 @@ func runSweep(
 // sweepNetwork 扫描单个网段。
 func sweepNetwork(
 	ctx context.Context,
-	options discoverOptions,
-	target string,
+	options DiscoverOptions,
+	Target string,
 	localIP string,
 	seen map[string]bool,
 	found *discoverCounts,
 ) error {
-	hosts, networkLabel, err := sweepHosts(target, localIP)
+	hosts, networkLabel, err := SweepHosts(Target, localIP)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func sweepNetwork(
 		return err
 	}
 
-	ports := sweepPorts()
+	ports := SweepPorts()
 
 	utilities.Heading("TCP 扫描", networkLabel)
 	utilities.Block([]utilities.KeyValue{
@@ -242,7 +242,7 @@ func probeOnvifHost(ctx context.Context, host string, ports []int) (model.Discov
 		return model.DiscoveryDevice{
 			Host:     host,
 			Port:     port,
-			UseHTTPS: usesHTTPS(port),
+			UseHTTPS: UsesHTTPS(port),
 			XAddrs: []string{fmt.Sprintf("%s://%s:%d/onvif/device_service",
 				schemeFor(port), common.BracketHost(host), port)},
 		}, true
@@ -252,7 +252,7 @@ func probeOnvifHost(ctx context.Context, host string, ports []int) (model.Discov
 }
 
 // sweepPorts 返回要尝试的 ONVIF 端口；知识库不可用时退回内置子集。
-func sweepPorts() []int {
+func SweepPorts() []int {
 	knowledge, err := storage.LoadOnvifKnowledgeBase()
 	if err != nil || len(knowledge.Ports) == 0 {
 		return append([]int(nil), fallbackOnvifPorts...)
@@ -283,8 +283,8 @@ func sweepPorts() []int {
 //   - IPv6 CIDR  → 展开主机位；不收紧（v6 没有「同 /24」的现场经验），
 //     但前缀必须 ≥ /118，否则地址数超过 maxSweepHosts 直接报错；
 //   - 空字符串 → 由调用方用网卡地址拼出网段。
-func sweepHosts(target string, localIP string) ([]string, string, error) {
-	trimmed := common.NormalizeHost(strings.TrimSpace(target))
+func SweepHosts(Target string, localIP string) ([]string, string, error) {
+	trimmed := common.NormalizeHost(strings.TrimSpace(Target))
 
 	if trimmed == "" {
 		return nil, "", errors.New("扫描目标为空")
@@ -292,7 +292,7 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 
 	if !strings.Contains(trimmed, "/") {
 		if net.ParseIP(trimmed) == nil {
-			return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 IP 或 CIDR", target)
+			return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 IP 或 CIDR", Target)
 		}
 
 		return []string{trimmed}, trimmed, nil
@@ -300,17 +300,17 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 
 	_, network, err := net.ParseCIDR(trimmed)
 	if err != nil {
-		return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 CIDR", target)
+		return nil, "", fmt.Errorf("扫描目标 %q 不是合法的 CIDR", Target)
 	}
 
 	ones, bits := network.Mask.Size()
 
 	if bits == 128 {
-		return sweepIPv6Hosts(target, network, ones, localIP)
+		return sweepIPv6Hosts(Target, network, ones, localIP)
 	}
 
 	if bits != 32 {
-		return nil, "", fmt.Errorf("只支持 IPv4 / IPv6 网段，收到 %q", target)
+		return nil, "", fmt.Errorf("只支持 IPv4 / IPv6 网段，收到 %q", Target)
 	}
 
 	// 小于 /24 的网段收紧到 /24：家用/办公场景里摄像头几乎都在同 /24，
@@ -325,12 +325,12 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 
 	limit := 1 << (32 - ones)
 	if limit > maxSweepHosts {
-		return nil, "", fmt.Errorf("网段 %q 太大（%d 台主机），请用更小的 CIDR", target, limit)
+		return nil, "", fmt.Errorf("网段 %q 太大（%d 台主机），请用更小的 CIDR", Target, limit)
 	}
 
 	base := network.IP.To4()
 	if base == nil {
-		return nil, "", fmt.Errorf("无法解析网段 %q", target)
+		return nil, "", fmt.Errorf("无法解析网段 %q", Target)
 	}
 
 	start := uint32(base[0])<<24 | uint32(base[1])<<16 | uint32(base[2])<<8 | uint32(base[3])
@@ -359,21 +359,21 @@ func sweepHosts(target string, localIP string) ([]string, string, error) {
 //   - 没有广播地址，末位地址可用；偏移 0 是子网路由器任播地址，跳过；
 //   - 前缀比 /118 更宽时地址数指数增长（/64 = 2^64），必须显式拒绝，
 //     并提示用 --sweep-target 给出紧凑 CIDR，而不是让用户等到超时。
-func sweepIPv6Hosts(target string, network *net.IPNet, ones int, localIP string) ([]string, string, error) {
+func sweepIPv6Hosts(Target string, network *net.IPNet, ones int, localIP string) ([]string, string, error) {
 	if ones < ipv6SweepMinPrefix {
 		return nil, "", fmt.Errorf(
 			"IPv6 网段 %q 太宽（当前 /%d，需前缀 ≥ /%d 才能扫描，/64 等宽网段无法枚举），请给出更紧凑的 CIDR，如 %s/%d",
-			target, ones, ipv6SweepMinPrefix, network.IP, ipv6SweepMinPrefix)
+			Target, ones, ipv6SweepMinPrefix, network.IP, ipv6SweepMinPrefix)
 	}
 
 	limit := 1 << (128 - ones)
 	if limit > maxSweepHosts {
-		return nil, "", fmt.Errorf("网段 %q 太大（%d 台主机），请用更小的 CIDR", target, limit)
+		return nil, "", fmt.Errorf("网段 %q 太大（%d 台主机），请用更小的 CIDR", Target, limit)
 	}
 
 	base := network.IP.To16()
 	if base == nil {
-		return nil, "", fmt.Errorf("无法解析网段 %q", target)
+		return nil, "", fmt.Errorf("无法解析网段 %q", Target)
 	}
 
 	hosts := make([]string, 0, limit)
@@ -412,13 +412,13 @@ func addIPv6Offset(base net.IP, offset int) string {
 }
 
 // usesHTTPS 判断端口是否按 HTTPS 处理。
-func usesHTTPS(port int) bool {
+func UsesHTTPS(port int) bool {
 	return port == 443 || port == 8443
 }
 
 // schemeFor 返回端口对应的协议名。
 func schemeFor(port int) string {
-	if usesHTTPS(port) {
+	if UsesHTTPS(port) {
 		return "https"
 	}
 

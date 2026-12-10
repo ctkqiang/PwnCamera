@@ -21,11 +21,11 @@ import (
 )
 
 const (
-	dhipHeaderSize = 32
+	DhipHeaderSize = 32
 	dhipMaxPayload = 64 << 10
 )
 
-var dhipMagic = []byte("DHIP")
+var DhipMagic = []byte("DHIP")
 
 // BuildDHIPPacket 构造一条标准 32 字节头 + JSON 负载的 DHIP 报文。
 //
@@ -40,14 +40,14 @@ var dhipMagic = []byte("DHIP")
 //	[24..27] ExtendedLen
 //	[28..31] Reserved
 func BuildDHIPPacket(sessionID uint32, requestID uint32, payload []byte) []byte {
-	frame := make([]byte, dhipHeaderSize+len(payload))
-	binary.LittleEndian.PutUint32(frame[0:4], dhipHeaderSize)
-	copy(frame[4:8], dhipMagic)
+	frame := make([]byte, DhipHeaderSize+len(payload))
+	binary.LittleEndian.PutUint32(frame[0:4], DhipHeaderSize)
+	copy(frame[4:8], DhipMagic)
 	binary.LittleEndian.PutUint32(frame[8:12], sessionID)
 	binary.LittleEndian.PutUint32(frame[12:16], requestID)
 	binary.LittleEndian.PutUint32(frame[16:20], uint32(len(payload)))
 	binary.LittleEndian.PutUint32(frame[20:24], uint32(len(payload)))
-	copy(frame[dhipHeaderSize:], payload)
+	copy(frame[DhipHeaderSize:], payload)
 
 	return frame
 }
@@ -76,13 +76,13 @@ func ProbeDahua(ctx context.Context, host string, port int, timeout time.Duratio
 		return nil
 	}
 
-	header := make([]byte, dhipHeaderSize)
+	header := make([]byte, DhipHeaderSize)
 	if _, err := io.ReadFull(conn, header); err != nil {
 		return nil
 	}
 
 	// 兼容两代大华私有帧：现代 DHIP（[4..7] == "DHIP"）与老款 0xB0/0xB1 二进制帧。
-	if bytes.Equal(header[4:8], dhipMagic) {
+	if bytes.Equal(header[4:8], DhipMagic) {
 		payloadLen := binary.LittleEndian.Uint32(header[16:20])
 		if payloadLen == 0 || payloadLen > dhipMaxPayload {
 			return nil

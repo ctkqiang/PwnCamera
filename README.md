@@ -1,5 +1,7 @@
 # pwncamera
 
+> [English](README_EN.md) | **简体中文**
+
 <p align="center">
   <img src="assets/logo.png" alt="pwncamera" width="160">
 </p>
@@ -121,6 +123,12 @@ make termux           # 交叉编译 Termux 产物
 miIO 发现逻辑，在手机上扫描当前 Wi-Fi 的 `/24` 网段：
 
 - 一键扫描 → 设备卡片 → 详情（协议、厂商、媒体地址、证据）；
+- **信号定位页**：边走边看的 Wi-Fi 冷热表（复用桌面 `locate` 的读取与判定逻辑），
+  实时信号条、`▲ 变热 / ▼ 变冷` 趋势、收尾峰值表；移动系统不向第三方应用开放
+  Wi-Fi 扫描结果，这一页在 Android / iOS 上会给出明确说明，桌面调试可直接使用；
+- **技术终端**：与桌面 CLI 同一套命令（`help` / `hunt` / `locate` / `onvif` / `rtsp` /
+  `scan` / `audit` / `crack` / `diff` / `scope` / `cache` / `man` …），`mcp` 与
+  `update` 会说明为何只在桌面端运行；
 - 手机摄像头应用（IP Webcam / DroidCam / Iriun / EpocCam / Camo / CameraFi）单独标记；
 - 保存 HTTP 摄像头首帧；
 - 偏好设置里可选主题（跟随系统 / 浅色 / 深色）、语言（跟随系统 / English / 简体中文），
@@ -135,10 +143,15 @@ miIO 发现逻辑，在手机上扫描当前 Wi-Fi 的 `/24` 网段：
 
 ```bash
 make mobile               # 桌面调试产物：build/pwncamera-mobile
-make mobile-test          # 移动端单元测试
+make mobile-run           # 直接跑移动端界面（桌面调试）
+make mobile-test          # 移动端单元测试（含中英文案对照）
+make mobile-check         # 移动端格式 → vet → 单测
 make mobile-android-env   # 查看自动检测到的 Android SDK / NDK / JDK / adb
 make mobile-android       # 打包 APK；检测到唯一设备时自动 adb install + 启动
 make mobile-install       # 安装已有 APK
+make mobile-ios           # iOS 打包（需要证书 / profile）
+make mobile-clean         # 清理移动端产物
+make check-all            # 桌面 CLI + 移动端全部检查
 ```
 
 `make mobile-android` 会自动读取 Android Studio 的 SDK / NDK / JBR，
@@ -226,7 +239,8 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 
 | 命令 | 说明 |
 | --- | --- |
-| `hunt [网卡\|CIDR\|all]` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App |
+| `hunt [网卡\|CIDR\|all]` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App（附主机评分判定） |
+| `locate [选项]` | 边走边看：只读系统 Wi-Fi 扫描，信号冷热定位摄像头在哪面墙 |
 | `discover [网卡\|all]` | 发现 ONVIF 设备（默认 15 秒；`--sweep` 走 TCP 扫描兜底） |
 | `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流（`--audit` 附带态势评估） |
 | `audit <目标> [选项]` | 被动安全态势评估与已知 CVE 指纹匹配（支持 `--offline` 与 `--json`） |
@@ -416,12 +430,39 @@ pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
 - 默认 `/22` 以内按真实掩码扫；更大的网段（例如商场 `/16`）需加 `--wide`，
   显式 `--target 10.0.0.0/16` 则总是按原样展开（上限 `/16`，`/8` 会明确报错）。
   IPv6 侧保留 `/118` 上限，接口常见的 `/64` 跳过并提示用 `--target` 给紧凑 CIDR。
-- `--inventory` 输出在线设备清单（IP / MAC 厂商 / 开放端口 / 服务）；
+- `--inventory` 输出在线设备清单（IP / MAC 厂商 / 开放端口 / 服务 / 判定）；
   只有 MAC 厂商命中、没有协议指纹的设备会以「MAC 厂商候选（未验证）」单独列出，
   米家摄像头握手被过滤时也不会完全隐身。JSON 新增
   `candidate_hosts` / `neighbor_discovery` / `hosts[]` 字段。
+- **主机评分判定**：每台在线主机按三条互相独立的证据加权求和——应答 ONVIF 发现 `+3`、
+  RTSP 端口 `554/8554 +3`（海康 `8000` / 大华 `37777` / 雄迈 `34567` `+2`）、
+  摄像头整机厂商 MAC `+3`（廉价 Wi-Fi 模组 `+1`），私有协议 / mDNS / SSDP /
+  MJPEG / WebRTC 按 `+2`。`≥3` 判为**疑似摄像头**、`1-2` **需要人工确认**、
+  `0` **正常**；「主机判定」表按分值降序给出每台的依据，JSON 的 `hosts[]`
+  带 `score` / `verdict` / `reasons` 字段，脚本可直接按分数排序。
 - 摄像头 / NVR 的 Web UI 要求登录时，会以「HTTP 面板（需认证）」列出而不是丢弃；
   0 命中时打印开放端口与排查方向（AP 隔离 / VPN / 蜂窝出口 / 跨网段）。
+
+### 信号定位（locate）
+
+`hunt` 回答「摄像头在哪个 IP」，但 IP 不会告诉你它在哪面墙里。`locate`
+拿着笔记本走一圈，只读**系统自带的 Wi-Fi 扫描结果**（不向任何设备发包）：
+
+- 附近接入点按信号强度排成 ASCII 条形表，`▲ 变热` / `▼ 变冷` 提示你正在
+  走近还是走远（阈值 ±3，避开 RSSI 抖动）；交互终端上整屏原地刷新，
+  管道 / 重定向时降级为逐轮追加，`--json` 输出 NDJSON（每轮一行）。
+- 「像摄像头」两条独立线索：SSID 形如 `HDWIFICAM` / `IPCAM` / `wifi_cam` /
+  `IPC`（廉价摄像头配网默认名），或 BSSID 的 OUI 命中离线摄像头厂商表
+  （`storage.LookupOUI`）。`--ssid <名称|BSSID>` 只跟踪一个网络。
+- 平台差异：macOS `system_profiler` 只有 SSID 与 dBm（`2*(dBm+100)` 换算成
+  0-100，与 camwho 同口径），拿不到 BSSID，且未开定位权限时 SSID 被系统
+  隐藏为 `<redacted>`；Linux `nmcli -t` 三元组齐全；Windows `netsh` 的信号
+  标签随系统语言变化，按 `信号` / `Signal` / `Señal` / `Sinyal` 多语言匹配，
+  并用「行尾百分比」兜底。
+- 收尾输出整趟走动的**峰值信号表**：信号最强的位置，设备多半就在附近，
+  再用 `pwncamera hunt <网段>` 定位它的 IP。表里优先放「像摄像头」的网络，
+  `--all` 下一个都没命中时退回全程最强的信号（标题注明「均未判定为摄像头」）；
+  SSID 全是 `<redacted>` 会先警告一次——那是没开定位服务，不是附近没信号。
 
 ### IPv6
 
@@ -499,6 +540,9 @@ make cross-build # 9 个目标（含 android/arm64）
 make termux      # Termux 产物
 make mcp         # 独立 MCP 服务端 → build/pwncamera-mcp
 make lint        # vet + test
+make mobile-check # 移动端格式 + vet + 单测
+make mobile-build # 移动端桌面调试产物
+make check-all    # 桌面 CLI + 移动端全部检查
 ./tests/cli_smoke.sh ./build/pwncamera           # 命令行行为冒烟
 ./tests/mcp_smoke.sh ./build/pwncamera           # MCP 会话冒烟（握手/工具/拦截）
 ```
@@ -511,7 +555,8 @@ Digest 认证（RFC 2617 向量）、通道路径展开与模板抽取、知识�
 （httptest 假设备）。
 `tests/cli_smoke.sh` 与 `tests/mcp_smoke.sh` 分别覆盖命令行与 MCP 会话的端到端行为；
 手机摄像头抓帧另有 MJPEG/JPEG/PNG 抓取端点测试（httptest 假设备），HTML 报告有
-自包含与转义/注入回归测试。
+自包含与转义/注入回归测试。移动端（`make mobile-test`）另有中英文案 key 对照、
+信号定位页与终端命令表单测。
 
 CI：GitHub Actions（`.github/workflows/`）与 GitLab CI（`.gitlab-ci.yml`）跑同一套
 gofmt / vet / `go test -race` / 交叉编译 / 文档站构建；两边都新增 Android APK

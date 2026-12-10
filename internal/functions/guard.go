@@ -17,18 +17,18 @@ import (
 )
 
 // GuardTarget 校验单目标是否在当前授权边界内；越界时写入 blocked 审计记录并返回错误。
-func GuardTarget(command string, action string, target string, destructive bool) error {
+func GuardTarget(command string, action string, Target string, destructive bool) error {
 	policy := storage.ActiveScope()
 	if policy == nil {
 		return nil
 	}
 
-	if err := policy.CheckHost(target); err != nil {
+	if err := policy.CheckHost(Target); err != nil {
 		if storage.AuditSource() != "mcp" {
 			_ = storage.RecordAudit(model.AuditEntry{
 				Command:     command,
 				Action:      action,
-				Target:      target,
+				Target:      Target,
 				Status:      "blocked",
 				Destructive: destructive,
 				Detail:      err.Error(),
@@ -80,7 +80,7 @@ func GuardTargetHosts(command string, action string, hosts []string, label strin
 }
 
 // RecordCommandAudit 在命令执行结束时追加一条 JSONL 审计记录。
-func RecordCommandAudit(command string, action string, target string, destructive bool, started time.Time, runErr error, summary string) {
+func RecordCommandAudit(command string, action string, Target string, destructive bool, started time.Time, runErr error, summary string) {
 	// MCP 模式由 MCP 协议层统一记账，避免单次工具调用重复写入两条记录。
 	if storage.ActiveAuditLogPath() == "" || storage.AuditSource() == "mcp" {
 		return
@@ -111,7 +111,7 @@ func RecordCommandAudit(command string, action string, target string, destructiv
 	_ = storage.RecordAudit(model.AuditEntry{
 		Command:     command,
 		Action:      action,
-		Target:      target,
+		Target:      Target,
 		Status:      status,
 		Destructive: destructive,
 		DurationMs:  elapsedMs,

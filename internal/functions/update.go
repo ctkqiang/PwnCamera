@@ -42,33 +42,33 @@ import (
 //	PWNCAMERA_RELEASE_API=https://ghproxy.example/repos/... pwncamera update
 //
 // 路径后缀固定为 /releases/latest 或 /releases/tags/<tag>。
-const defaultReleaseAPI = "https://api.github.com/repos/ctkqiang/PwnCamera"
+const DefaultReleaseAPI = "https://api.github.com/repos/ctkqiang/PwnCamera"
 
 // releaseAPIBase 返回当前生效的发布 API 基础地址（去掉结尾斜杠）。
-func releaseAPIBase() string {
+func ReleaseAPIBase() string {
 	if override := strings.TrimSpace(os.Getenv("PWNCAMERA_RELEASE_API")); override != "" {
 		return strings.TrimRight(override, "/")
 	}
 
-	return defaultReleaseAPI
+	return DefaultReleaseAPI
 }
 
 // httpTimeout 覆盖下载大文件的整体上限；12MB 左右的二进制在慢网下也够。
 const httpTimeout = 120 * time.Second
 
 // releaseAsset 是发布里的单个资产。
-type releaseAsset struct {
+type ReleaseAsset struct {
 	Name string `json:"name"`
 	URL  string `json:"browser_download_url"`
 	Size int64  `json:"size"`
 }
 
 // release 是发布信息里用到的字段。
-type release struct {
+type Release struct {
 	TagName string         `json:"tag_name"`
 	HTMLURL string         `json:"html_url"`
 	Name    string         `json:"name"`
-	Assets  []releaseAsset `json:"assets"`
+	Assets  []ReleaseAsset `json:"assets"`
 }
 
 // updateOptions 是 update 子命令的运行参数。
@@ -94,7 +94,7 @@ type updateReport struct {
 
 // Update 是 update 子命令的实现。
 func Update(arguments []string) error {
-	options, done, err := parseUpdateOptions(arguments)
+	options, done, err := ParseUpdateOptions(arguments)
 	if err != nil {
 		return err
 	}
@@ -111,15 +111,15 @@ func Update(arguments []string) error {
 		return upgradeViaGo(options)
 	}
 
-	info, err := fetchRelease(options.TargetVersion)
+	Info, err := FetchRelease(options.TargetVersion)
 	if err != nil {
 		return fmt.Errorf("检查更新失败: %w\n提示：离线或代理环境可用 PWNCAMERA_RELEASE_API 指向镜像", err)
 	}
 
-	latest := version.Normalize(info.TagName)
+	latest := version.Normalize(Info.TagName)
 	available := version.Compare(latest, current) > 0
 
-	assetName := assetNameFor(runtime.GOOS, runtime.GOARCH, strings.TrimPrefix(latest, "v"))
+	assetName := AssetNameFor(runtime.GOOS, runtime.GOARCH, strings.TrimPrefix(latest, "v"))
 
 	if options.JSON {
 		report := updateReport{
@@ -127,7 +127,7 @@ func Update(arguments []string) error {
 			Latest:          latest,
 			UpdateAvailable: available,
 			Asset:           assetName,
-			URL:             info.HTMLURL,
+			URL:             Info.HTMLURL,
 			Platform:        runtime.GOOS + "/" + runtime.GOARCH,
 		}
 
@@ -146,7 +146,7 @@ func Update(arguments []string) error {
 		{Key: "当前", Value: current},
 		{Key: "最新", Value: latest},
 		{Key: "平台", Value: runtime.GOOS + "/" + runtime.GOARCH},
-		{Key: "发布页", Value: info.HTMLURL},
+		{Key: "发布页", Value: Info.HTMLURL},
 	}, 2)
 
 	// go install 安装的二进制，换发布包也可以，但继续用 go install 更自然。
@@ -176,11 +176,11 @@ func Update(arguments []string) error {
 		return nil
 	}
 
-	return upgrade(info, latest)
+	return upgrade(Info, latest)
 }
 
 // parseUpdateOptions 解析 update 的参数。
-func parseUpdateOptions(arguments []string) (updateOptions, bool, error) {
+func ParseUpdateOptions(arguments []string) (updateOptions, bool, error) {
 	options := updateOptions{}
 
 	flagSet := NewFlagSet("update")
@@ -217,31 +217,31 @@ func parseUpdateOptions(arguments []string) (updateOptions, bool, error) {
 }
 
 // upgrade 下载并替换当前二进制。
-func upgrade(info *release, tag string) error {
+func upgrade(Info *Release, tag string) error {
 	versionNumber := strings.TrimPrefix(tag, "v")
-	assetName := assetNameFor(runtime.GOOS, runtime.GOARCH, versionNumber)
+	assetName := AssetNameFor(runtime.GOOS, runtime.GOARCH, versionNumber)
 
-	asset, ok := findAsset(info, assetName)
+	asset, ok := FindAsset(Info, assetName)
 	if !ok {
 		// 按命名规则找不到时退化为「同 OS/架构的任意资产」，兼容改名或附加后缀。
-		asset, ok = findAssetByPlatform(info, runtime.GOOS, runtime.GOARCH)
+		asset, ok = FindAssetByPlatform(Info, runtime.GOOS, runtime.GOARCH)
 	}
 
 	if !ok {
 		return fmt.Errorf("发布里没有匹配 %s/%s 的资产（期望 %s）\n可用资产: %s\n可手动下载：%s",
 			runtime.GOOS, runtime.GOARCH, assetName,
-			strings.Join(assetNames(info), ", "), info.HTMLURL)
+			strings.Join(assetNames(Info), ", "), Info.HTMLURL)
 	}
 
 	// 先确认目标目录可写，避免下载完才发现没权限。
-	target, err := executablePath()
+	Target, err := executablePath()
 	if err != nil {
 		return err
 	}
 
-	if err := ensureWritable(filepath.Dir(target)); err != nil {
+	if err := ensureWritable(filepath.Dir(Target)); err != nil {
 		return fmt.Errorf("安装目录不可写：%s\n请用 sudo 重试，或改用 go install %s@latest",
-			filepath.Dir(target), constants.MODULE_PATH)
+			filepath.Dir(Target), constants.MODULE_PATH)
 	}
 
 	utilities.Info("下载 %s（%.1f MB）", asset.Name, float64(asset.Size)/(1024*1024))
@@ -253,7 +253,7 @@ func upgrade(info *release, tag string) error {
 
 	defer func() { _ = os.Remove(archive) }()
 
-	if err := verifyChecksum(info, asset.Name, archive); err != nil {
+	if err := verifyChecksum(Info, asset.Name, archive); err != nil {
 		return fmt.Errorf("校验失败，已中止（未修改任何文件）: %w", err)
 	}
 
@@ -268,7 +268,7 @@ func upgrade(info *release, tag string) error {
 }
 
 // goInstallSpec 生成 go install 的目标路径（纯函数，便于测试）。
-func goInstallSpec(targetVersion string) string {
+func GoInstallSpec(targetVersion string) string {
 	module := constants.MODULE_PATH
 
 	if trimmed := strings.TrimSpace(targetVersion); trimmed != "" {
@@ -294,7 +294,7 @@ func installedViaGo() bool {
 // 好处：复用用户的 Go 工具链与模块代理，不依赖当前平台是否有发布资产；
 // 代价：需要本机装有 Go（能 go install 安装的用户必然满足）。
 func upgradeViaGo(options updateOptions) error {
-	spec := goInstallSpec(options.TargetVersion)
+	spec := GoInstallSpec(options.TargetVersion)
 
 	utilities.Heading("升级", "go install")
 	utilities.Info("执行: go install %s", spec)
@@ -321,9 +321,9 @@ func upgradeViaGo(options updateOptions) error {
 }
 
 // assetNames 返回发布里所有资产名，用于报错提示。
-func assetNames(info *release) []string {
-	names := make([]string, 0, len(info.Assets))
-	for _, asset := range info.Assets {
+func assetNames(Info *Release) []string {
+	names := make([]string, 0, len(Info.Assets))
+	for _, asset := range Info.Assets {
 		names = append(names, asset.Name)
 	}
 
@@ -365,7 +365,7 @@ func ensureWritable(directory string) error {
 //
 // GOARCH=arm 在 Go 里有 GOARM 区分，发布侧统一打成 armv7；
 // Termux 的 GOOS 是 android，因此单独列一档。
-func assetNameFor(goos string, goarch string, version string) string {
+func AssetNameFor(goos string, goarch string, version string) string {
 	arch := goarch
 	if arch == "arm" {
 		arch = "armv7"
@@ -380,10 +380,10 @@ func assetNameFor(goos string, goarch string, version string) string {
 }
 
 // findAsset 精确查找资产。
-func findAsset(info *release, name string) (*releaseAsset, bool) {
-	for index := range info.Assets {
-		if strings.EqualFold(info.Assets[index].Name, name) {
-			return &info.Assets[index], true
+func FindAsset(Info *Release, name string) (*ReleaseAsset, bool) {
+	for index := range Info.Assets {
+		if strings.EqualFold(Info.Assets[index].Name, name) {
+			return &Info.Assets[index], true
 		}
 	}
 
@@ -391,21 +391,21 @@ func findAsset(info *release, name string) (*releaseAsset, bool) {
 }
 
 // findAssetByPlatform 按「名字里同时含 OS 与架构」宽松匹配。
-func findAssetByPlatform(info *release, goos string, goarch string) (*releaseAsset, bool) {
+func FindAssetByPlatform(Info *Release, goos string, goarch string) (*ReleaseAsset, bool) {
 	arch := goarch
 	if arch == "arm" {
 		arch = "armv7"
 	}
 
-	for index := range info.Assets {
-		name := strings.ToLower(info.Assets[index].Name)
+	for index := range Info.Assets {
+		name := strings.ToLower(Info.Assets[index].Name)
 
 		if strings.Contains(name, "_"+goos+"_") && strings.Contains(name, "_"+arch+".") {
-			return &info.Assets[index], true
+			return &Info.Assets[index], true
 		}
 
 		if strings.Contains(name, "_"+goos+"_") && strings.HasSuffix(name, "_"+arch+".tar.gz") {
-			return &info.Assets[index], true
+			return &Info.Assets[index], true
 		}
 	}
 
@@ -457,8 +457,8 @@ func downloadAsset(url string) (string, error) {
 
 // verifyChecksum 用发布里的 checksums 文件校验下载内容。
 // 没有 checksums 资产时跳过（不阻断升级，但会提示）。
-func verifyChecksum(info *release, assetName string, path string) error {
-	checksums, ok := findAsset(info, constants.TOOL_NAME+"_"+strings.TrimPrefix(info.TagName, "v")+"_checksums.txt")
+func verifyChecksum(Info *Release, assetName string, path string) error {
+	checksums, ok := FindAsset(Info, constants.TOOL_NAME+"_"+strings.TrimPrefix(Info.TagName, "v")+"_checksums.txt")
 	if !ok {
 		utilities.Warn("发布里没有 checksums 文件，跳过完整性校验")
 
@@ -641,15 +641,15 @@ func replaceExecutable(newBinary string, version string) error {
 
 	// Windows 不允许覆盖正在运行的 exe：写到同目录 .new，让用户手动替换。
 	if runtime.GOOS == "windows" {
-		target := current + ".new"
+		Target := current + ".new"
 
-		if err := copyFile(newBinary, target); err != nil {
+		if err := copyFile(newBinary, Target); err != nil {
 			return err
 		}
 
-		utilities.Success("新版本已下载：%s", target)
+		utilities.Success("新版本已下载：%s", Target)
 		utilities.Warn("Windows 无法覆盖运行中的程序，请关闭本工具后把 %s 改名为 %s",
-			filepath.Base(target), filepath.Base(current))
+			filepath.Base(Target), filepath.Base(current))
 
 		return nil
 	}
@@ -722,15 +722,15 @@ func fileSHA256(path string) (string, error) {
 }
 
 // fetchRelease 请求 GitHub Releases API；tag 为空取 latest，否则取指定 tag。
-func fetchRelease(tag string) (*release, error) {
+func FetchRelease(tag string) (*Release, error) {
 	return fetchReleaseWithTimeout(tag, 20*time.Second)
 }
 
 // fetchReleaseWithTimeout 与 fetchRelease 相同，但可指定超时（后台检查用更短的）。
-func fetchReleaseWithTimeout(tag string, timeout time.Duration) (*release, error) {
-	endpoint := releaseAPIBase() + "/releases/latest"
+func fetchReleaseWithTimeout(tag string, timeout time.Duration) (*Release, error) {
+	endpoint := ReleaseAPIBase() + "/releases/latest"
 	if tag != "" {
-		endpoint = releaseAPIBase() + "/releases/tags/" + tag
+		endpoint = ReleaseAPIBase() + "/releases/tags/" + tag
 	}
 
 	client := &http.Client{Timeout: timeout}
@@ -766,14 +766,14 @@ func fetchReleaseWithTimeout(tag string, timeout time.Duration) (*release, error
 		return nil, err
 	}
 
-	var info release
-	if err := json.Unmarshal(payload, &info); err != nil {
+	var Info Release
+	if err := json.Unmarshal(payload, &Info); err != nil {
 		return nil, err
 	}
 
-	if info.TagName == "" {
+	if Info.TagName == "" {
 		return nil, errors.New("发布信息里没有 tag")
 	}
 
-	return &info, nil
+	return &Info, nil
 }

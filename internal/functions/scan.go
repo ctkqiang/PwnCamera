@@ -184,9 +184,9 @@ func parseScanOptions(arguments []string) (*model.ScanOptions, bool, error) {
 	}
 
 	// 位置参数是目标。
-	target := positional[0]
+	Target := positional[0]
 
-	validated, validationError := ValidateTarget(target)
+	validated, validationError := ValidateTarget(Target)
 	if validationError != nil {
 		return options, true, validationError
 	}
@@ -286,7 +286,7 @@ type RtspScanResult struct {
 func runScan(options *model.ScanOptions) error {
 	started := time.Now()
 
-	ctx, stop := interruptContext()
+	ctx, stop := InterruptContext()
 	defer stop()
 
 	// 1. 目标解析
@@ -1101,7 +1101,7 @@ func WithExecutionContext(ctx context.Context, fn func() error) error {
 //
 // 用 context 而非 signal.Notify 直接退出：爆破与拉流都需要先清理
 // （停 ffmpeg、关连接），硬退出会留下写了一半的 mp4。
-func interruptContext() (context.Context, context.CancelFunc) {
+func InterruptContext() (context.Context, context.CancelFunc) {
 	executionCtxMu.RLock()
 	parent := executionCtx
 	executionCtxMu.RUnlock()

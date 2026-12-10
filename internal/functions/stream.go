@@ -246,12 +246,12 @@ func HandleRtspStream(ctx context.Context, options *model.ScanOptions, attempt m
 
 // fileSizeMB 返回文件大小（MB），文件不存在时返回 0。
 func fileSizeMB(path string) float64 {
-	info, err := os.Stat(path)
+	Info, err := os.Stat(path)
 	if err != nil {
 		return 0
 	}
 
-	return float64(info.Size()) / (1024 * 1024)
+	return float64(Info.Size()) / (1024 * 1024)
 }
 
 // normalizeRecordName 保证扩展名为 .mp4（用户常忘记写）。

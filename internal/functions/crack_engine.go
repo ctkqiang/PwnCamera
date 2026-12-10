@@ -36,24 +36,24 @@ import (
 // crack 支持的三种模式。
 const (
 	// crackModeDigest 离线破解 RTSP Digest / Basic 挑战。
-	crackModeDigest = "digest"
+	CrackModeDigest = "digest"
 	// crackModeWSSE 离线破解 ONVIF WS-Security PasswordDigest。
-	crackModeWSSE = "wsse"
+	CrackModeWSSE = "wsse"
 	// crackModeWordlist 生成目标相关字典。
-	crackModeWordlist = "wordlist"
+	CrackModeWordlist = "wordlist"
 )
 
 // crackModes 是合法模式集合。
-var crackModes = map[string]bool{
-	crackModeDigest:   true,
-	crackModeWSSE:     true,
-	crackModeWordlist: true,
+var CrackModes = map[string]bool{
+	CrackModeDigest:   true,
+	CrackModeWSSE:     true,
+	CrackModeWordlist: true,
 }
 
 // crackOptions 是 crack 子命令的完整参数集合。
 // 各字段按模式取用：digest 用挑战与摘要，wsse 用 Nonce/Created/Digest，
 // wordlist 用目标与厂商。空字段表示「该模式不需要」，不是「未填」。
-type crackOptions struct {
+type CrackOptions struct {
 	Mode string
 
 	// —— digest 模式 ——
@@ -89,15 +89,15 @@ type crackOptions struct {
 }
 
 // runCrack 按模式分发。
-func runCrack(ctx context.Context, options crackOptions) error {
+func runCrack(ctx context.Context, options CrackOptions) error {
 	switch options.Mode {
-	case crackModeDigest:
+	case CrackModeDigest:
 		return crackDigest(ctx, options)
 
-	case crackModeWSSE:
+	case CrackModeWSSE:
 		return crackWSSE(ctx, options)
 
-	case crackModeWordlist:
+	case CrackModeWordlist:
 		return crackWordlist(ctx, options)
 
 	default:
@@ -110,7 +110,7 @@ func runCrack(ctx context.Context, options crackOptions) error {
 //
 
 // crackDigest 离线破解一条 RTSP Digest / Basic 挑战。
-func crackDigest(ctx context.Context, options crackOptions) error {
+func crackDigest(ctx context.Context, options CrackOptions) error {
 	scheme, params, targetResponse, uri, err := resolveDigestChallenge(ctx, options)
 	if err != nil {
 		return err
@@ -187,7 +187,7 @@ func crackDigestCandidate(scheme string, username string, password string, metho
 //
 // 优先级刻意设计成「Authorization 提供答案侧、Challenge 提供问题侧」：
 // 抓包时两头都会拿到，而 realm/nonce 只有挑战头是权威的。
-func resolveDigestChallenge(ctx context.Context, options crackOptions) (string, map[string]string, string, string, error) {
+func resolveDigestChallenge(ctx context.Context, options CrackOptions) (string, map[string]string, string, string, error) {
 	params := make(map[string]string)
 	scheme := ""
 
@@ -311,7 +311,7 @@ func fetchDigestChallenge(ctx context.Context, rawURL string, timeout time.Durat
 //
 // 摘要 = Base64(SHA1(nonce_raw || created || password))，与用户名无关，
 // 因此只需要遍历口令字典；用户名仅用于展示与后续利用。
-func crackWSSE(ctx context.Context, options crackOptions) error {
+func crackWSSE(ctx context.Context, options CrackOptions) error {
 	nonceText := strings.TrimSpace(options.Nonce)
 	if nonceText == "" {
 		return errors.New("wsse 模式需要 --nonce（抓到的 Base64 Nonce）")
@@ -387,7 +387,7 @@ func crackWSSE(ctx context.Context, options crackOptions) error {
 //
 
 // crackWordlist 生成目标相关字典。
-func crackWordlist(ctx context.Context, options crackOptions) error {
+func crackWordlist(ctx context.Context, options CrackOptions) error {
 	usernames, passwords, notes, err := buildCrackWordlist(ctx, options)
 	if err != nil {
 		return err
@@ -460,7 +460,7 @@ func crackWordlist(ctx context.Context, options crackOptions) error {
 
 // buildCrackWordlist 汇总三类来源：知识库、厂商档案、目标推导。
 // 返回值附带来源说明，便于在输出里解释「候选从哪来」。
-func buildCrackWordlist(ctx context.Context, options crackOptions) ([]string, []string, []string, error) {
+func buildCrackWordlist(ctx context.Context, options CrackOptions) ([]string, []string, []string, error) {
 	notes := make([]string, 0, 6)
 	usernames := make([]string, 0, 128)
 	passwords := make([]string, 0, 128)
@@ -502,7 +502,7 @@ func buildCrackWordlist(ctx context.Context, options crackOptions) ([]string, []
 		}
 	}
 
-	derived := deriveTargetSecrets(options.Target, vendor)
+	derived := DeriveTargetSecrets(options.Target, vendor)
 	if len(derived) > 0 {
 		usernames = append(usernames, derived...)
 		passwords = append(passwords, derived...)
@@ -513,7 +513,7 @@ func buildCrackWordlist(ctx context.Context, options crackOptions) ([]string, []
 }
 
 // resolveCrackVendor 依次从「手工指定 → 横幅文本 → 现场探测」识别厂商。
-func resolveCrackVendor(ctx context.Context, options crackOptions, knowledge model.RtspKnowledgeBase) string {
+func resolveCrackVendor(ctx context.Context, options CrackOptions, knowledge model.RtspKnowledgeBase) string {
 	if vendor := strings.TrimSpace(options.Vendor); vendor != "" {
 		return vendor
 	}
@@ -562,8 +562,8 @@ const constantsCrackPortTimeout = 3
 // 现场规律：设备的主机名段、厂商名常常就是口令本身（cam-301 → cam301、
 // Hikvision → hikvision123）。只做确定性的变形，不引入随机或年份猜测，
 // 保证同一目标每次生成的字典完全一致，便于 diff 与复现。
-func deriveTargetSecrets(target string, vendor string) []string {
-	normalized := common.NormalizeHost(target)
+func DeriveTargetSecrets(Target string, vendor string) []string {
+	normalized := common.NormalizeHost(Target)
 	if strings.TrimSpace(normalized) == "" && strings.TrimSpace(vendor) == "" {
 		return nil
 	}
@@ -620,7 +620,7 @@ func deriveTargetSecrets(target string, vendor string) []string {
 //
 
 // crackPasswordPool 返回口令候选：显式字典优先，否则用知识库 + 目标推导。
-func crackPasswordPool(ctx context.Context, options crackOptions) []string {
+func crackPasswordPool(ctx context.Context, options CrackOptions) []string {
 	if strings.TrimSpace(options.Passwords) != "" {
 		return uniqueStrings(ResolveCredentialValues(options.Passwords))
 	}
@@ -634,7 +634,7 @@ func crackPasswordPool(ctx context.Context, options crackOptions) []string {
 }
 
 // crackUsernamePool 返回用户名候选：显式字典优先，否则用知识库 + 目标推导。
-func crackUsernamePool(ctx context.Context, options crackOptions) []string {
+func crackUsernamePool(ctx context.Context, options CrackOptions) []string {
 	if strings.TrimSpace(options.Usernames) != "" {
 		return uniqueStrings(ResolveCredentialValues(options.Usernames))
 	}

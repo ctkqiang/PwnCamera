@@ -25,11 +25,21 @@ PwnCamera 的移动端伴侣应用：在已授权的 Wi-Fi 网段里发现摄像
   DroidCam / Iriun / EpocCam / Camo / CameraFi、雄迈 / 大华私有端口、mDNS / SSDP / miIO。
 - **设备详情**：查看协议、应用、厂商、面板标题、Server、证据列表与媒体地址；
   可复制地址、复制流地址、浏览器打开、保存 HTTP 流首帧，或一键跳到「终端」页继续排查。
+- **信号定位（Locate）**：桌面 `pwncamera locate` 的移动端页面，复用同一套
+  读取与判定（`functions.ReadWifiNetworks` / `BuildLocateReading`）：
+  - 实时信号条 + `▲ 变热 / ▼ 变冷 / — 持平` 趋势（±3 阈值）；
+  - 「像摄像头」标记（SSID 正则 + 厂商 OUI），`附近信号 / 像摄像头` 统计；
+  - 停止后输出整趟走动的峰值表（前 5 名）；
+  - 读数间隔可选 1 / 2 / 5 秒；
+  - Android / iOS 不向第三方应用开放 Wi-Fi 扫描结果，页面会明确说明，
+    桌面调试构建可直接使用。
 - **技术终端（Terminal）**：面向技术用户的深色等宽控制台：
   - 实时同步「发现」页的扫描阶段、命中服务、广播告警与抓拍日志；
-  - 进程内直接执行 PwnCamera CLI 命令（`help`、`audit`、`onvif`、`rtsp`、`hunt`、`discover`、`crack`、`vendors`、`scope`、`cache`、`man`、`version` 等）并实时流式输出；
+  - 进程内直接执行 PwnCamera CLI 命令（`help`、`audit`、`onvif`、`rtsp`、`hunt`、`locate`、`discover`、`crack`、`diff`、`scope`、`vendors`、`cache`、`man`、`version` 等）并实时流式输出；
   - 内建诊断命令（`net`、`last [--json]`、`target`、`verbose`、`history`、`clear`）与单手快捷命令栏；
-  - 支持 `-v` 详细日志开关、历史翻阅（↑ / ↓）、复制输出、清空与随时中止正在运行的命令。
+  - 支持 `-v` 详细日志开关、历史翻阅（↑ / ↓）、复制输出、清空与随时中止正在运行的命令；
+  - 仅桌面可用的命令会给出明确说明：`mcp`（stdio JSON-RPC 服务端）、`update`（自更新）、
+    `onvif shell`（交互式会话）、`rtsp play`（需要 ffplay）。
 - **偏好设置**：
   - 主题：跟随系统 / 浅色 / 深色，立即生效并持久化；
   - 语言：跟随系统 / English / 简体中文，切换后界面即时重建；
@@ -39,6 +49,23 @@ PwnCamera 的移动端伴侣应用：在已授权的 Wi-Fi 网段里发现摄像
 
 ## 运行 / 构建
 
+所有移动端操作都能从仓库根目录的 `make` 完成：
+
+```bash
+make mobile               # 桌面调试产物：build/pwncamera-mobile
+make mobile-run           # 直接跑移动端界面（桌面调试）
+make mobile-test          # 单元测试（i18n / 定位页 / 终端）
+make mobile-check         # 格式 → vet → 单测
+make mobile-fmt           # go fmt ./...
+make mobile-vet           # go vet ./...
+make mobile-android-env   # 查看检测到的 Android SDK / NDK / JDK / adb
+make mobile-android       # 打包 APK（唯一设备时自动安装并启动）
+make mobile-install       # 安装已有 APK
+make mobile-ios           # iOS 打包
+make mobile-clean         # 清理移动端产物
+make check-all            # 桌面 CLI + 移动端全部检查
+```
+
 ### 桌面调试
 
 ```bash
@@ -46,7 +73,7 @@ cd mobile
 go run .
 ```
 
-桌面窗口只是为了开发调试；真正的目标是移动端。
+桌面窗口只是为了开发调试；真正的目标是移动端。信号定位页在桌面构建上可直接使用。
 
 ### Android
 
@@ -119,6 +146,8 @@ mobile/ (Fyne UI)
    │      ├── internal/network/rtsp
    │      └── internal/storage            (OUI 厂商库)
    │
+   ├── internal/functions ← CLI 同一套实现（终端命令表 + 信号定位读取/判定）
+   │
    └── Fyne v2.8.x（Material 主题、底部导航、持久化偏好）
 ```
 
@@ -130,18 +159,28 @@ mobile/ (Fyne UI)
 - 只扫描本机 Wi-Fi 的当前 `/24`，不扫移动数据网段。
 - 需要 Wi-Fi 未开启 AP / 客户端隔离；隔离网络里手机无法访问摄像头。
 - 只发现**已经暴露在网络上**的服务；不远程开启摄像头。
+- 信号定位页只读系统 Wi-Fi 扫描结果，**不向任何设备发包**；Android / iOS
+  不向第三方应用开放该接口，页面会说明这一限制，桌面调试构建可直接使用。
 - 仅在已授权网段使用。应用内「偏好设置 → 仅限授权使用」有对应提示。
 
 ## 测试
 
 ```bash
 cd mobile
-go test ./...        # i18n key 完整性 / 语言解析 / 偏好映射
+go test ./...        # i18n key 完整性 / 语言解析 / 偏好映射 / 定位页 / 终端
 go vet ./...
 
 cd ..
-go test ./internal/lanscan   # 网段上限、合并、抓帧指纹、端口扫描
+make mobile-check    # 同上，一条命令跑完格式 + vet + 单测
+make check-all       # 桌面 CLI 与移动端全部检查
 ```
+
+移动端用例覆盖：
+
+- 中英文案 key 一一对应且非空（`i18n_test.go`）；
+- 语言解析、主题 / 语言偏好映射、终端命令表与历史；
+- 信号定位页：页签顺序、读数间隔校验、状态行与趋势本地化、
+  峰值表定宽补位、中英两种语言下重建页面（`locate_page_test.go`）。
 
 Android 端到端验证（模拟器 + 宿主 fake IP Webcam）：
 

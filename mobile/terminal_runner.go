@@ -351,6 +351,11 @@ func dispatchCLICommand(command string, args []string, writer io.Writer) error {
 	case "hunt":
 		return functions.Hunt(normalizeMobileHuntArgs(args))
 
+	// locate 是只读的系统 Wi-Fi 扫描：桌面 / Termux 上可用，
+	// Android / iOS 会在 LocateUnavailable 处给出明确说明。
+	case "locate":
+		return functions.Locate(args)
+
 	case "scan":
 		return runMobileScanCLI(args)
 

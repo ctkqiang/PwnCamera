@@ -71,8 +71,8 @@ func Version(arguments []string) error {
 	}
 
 	report := versionReport{
-		Version:      displayVersion(),
-		Organization: organizationName,
+		Version:      DisplayVersion(),
+		Organization: OrganizationName,
 		Source:       version.Source(constants.BuildVersion),
 		Commit:       version.Commit(),
 		BuildTime:    version.BuildTime(),

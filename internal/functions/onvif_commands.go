@@ -54,29 +54,29 @@ func Onvif(arguments []string) error {
 		return errors.New("缺少目标。\n\n" + onvifUsage)
 	}
 
-	target, targetError := ValidateTarget(positional[0])
+	Target, targetError := ValidateTarget(positional[0])
 	if targetError != nil {
 		return targetError
 	}
 
-	options.Target = target
+	options.Target = Target
 
 	destructive := action == "reboot" || action == "reset" || action == "deface" || action == "undeface"
-	if guardErr := GuardTarget("onvif", action, target, destructive); guardErr != nil {
+	if guardErr := GuardTarget("onvif", action, Target, destructive); guardErr != nil {
 		return guardErr
 	}
 
 	started := time.Now()
 	runErr := runOnvifAction(action, options, positional[1:])
-	RecordCommandAudit("onvif", action, target, destructive, started, runErr, "")
+	RecordCommandAudit("onvif", action, Target, destructive, started, runErr, "")
 
 	return runErr
 }
 
 func runOnvifAction(action string, options *model.ScanOptions, extra []string) error {
-	target := options.Target
+	Target := options.Target
 
-	ctx, stop := interruptContext()
+	ctx, stop := InterruptContext()
 	defer stop()
 
 	client, auth, err := connectOnvif(ctx, options)
@@ -87,7 +87,7 @@ func runOnvifAction(action string, options *model.ScanOptions, extra []string) e
 	utilities.Success("ONVIF 已连接: %s（缓存可复用该凭据）", client.String())
 
 	if !options.NoCache {
-		storage.UpsertOnvifSuccess(target, *auth, "", nil)
+		storage.UpsertOnvifSuccess(Target, *auth, "", nil)
 	}
 
 	switch action {

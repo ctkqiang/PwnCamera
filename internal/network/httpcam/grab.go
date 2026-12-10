@@ -119,7 +119,7 @@ func GrabFrame(ctx context.Context, endpoint string, timeout time.Duration) (*Gr
 
 // imageResult 在字节里定位 JPEG/PNG 帧；定位失败返回 nil。
 func imageResult(data []byte, contentType string) *GrabResult {
-	if frame := extractJPEG(data); frame != nil {
+	if frame := ExtractJPEG(data); frame != nil {
 		return &GrabResult{Data: frame, Extension: "jpg", ContentType: contentType}
 	}
 
@@ -133,7 +133,7 @@ func imageResult(data []byte, contentType string) *GrabResult {
 }
 
 // extractJPEG 截取从 SOI（FF D8 FF）到 EOI（FF D9）的完整 JPEG。
-func extractJPEG(data []byte) []byte {
+func ExtractJPEG(data []byte) []byte {
 	start := bytes.Index(data, []byte{0xFF, 0xD8, 0xFF})
 	if start < 0 {
 		return nil

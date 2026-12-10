@@ -257,6 +257,12 @@ func TestTerminalRunnerBuiltinsAndPureGoCLI(t *testing.T) {
 		t.Fatalf("help 应包含终端内建命令说明: out=%q err=%v", out, res.err)
 	}
 
+	// locate 走 CLI 分发；--help 只打印用法，不触发系统 Wi-Fi 扫描
+	out, res = run("locate --help")
+	if res.err != nil || !strings.Contains(out, "--ssid") {
+		t.Fatalf("locate --help 应走 CLI 分发而不是 unknown command: out=%q err=%v", out, res.err)
+	}
+
 	// desktop-only guards
 	for _, guarded := range []string{"mcp", "update", "onvif shell 192.168.1.20", "rtsp play 192.168.1.20"} {
 		out, res = run(guarded)
@@ -323,8 +329,12 @@ func TestTerminalPageBuildsAndSwitchesTabs(t *testing.T) {
 		t.Fatalf("根视图应为 *container.AppTabs，实际 %T", window.Content())
 	}
 
-	if len(tabs.Items) != 3 {
-		t.Fatalf("底部导航应包含 3 个标签（发现 / 终端 / 设置），实际 %d", len(tabs.Items))
+	if len(tabs.Items) != 4 {
+		t.Fatalf("底部导航应包含 4 个标签（发现 / 定位 / 终端 / 设置），实际 %d", len(tabs.Items))
+	}
+
+	if got := tabs.Items[tabIndexLocate].Text; got != state.tr("tab.locate") {
+		t.Errorf("定位页签标题 = %q，期望 %q", got, state.tr("tab.locate"))
 	}
 
 	if state.terminalBuffer.lineCount() == 0 {

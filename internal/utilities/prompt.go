@@ -36,8 +36,8 @@ func Confirm(prompt string, defaultValue bool) (bool, error) {
 	}
 
 	// 读输入期间停掉动画，否则 spinner 会和提示行互相覆盖。
-	pauseForOutput()
-	defer resumeAfterOutput()
+	PauseForOutput()
+	defer ResumeAfterOutput()
 
 	for {
 		hint := "n"
@@ -58,10 +58,10 @@ func Confirm(prompt string, defaultValue bool) (bool, error) {
 			Printf("> %s [y/n] (default: %s): ", prompt, hint)
 		}
 
-		line, err := stdinReader.ReadString('\n')
-		if err != nil && line == "" {
+		line, Err := stdinReader.ReadString('\n')
+		if Err != nil && line == "" {
 			// 非交互 stdin（脚本管道）：按默认值推进，避免卡死。
-			if errors.Is(err, os.ErrClosed) || line == "" {
+			if errors.Is(Err, os.ErrClosed) || line == "" {
 				Println()
 				return defaultValue, nil
 			}
@@ -95,8 +95,8 @@ func Select(title string, items []string, prompt string) (string, error) {
 	}
 
 	// 菜单与选择同样在动态行存在时也要先让位。
-	pauseForOutput()
-	defer resumeAfterOutput()
+	PauseForOutput()
+	defer ResumeAfterOutput()
 
 	Printf("> %s\n", title)
 
@@ -113,8 +113,8 @@ func Select(title string, items []string, prompt string) (string, error) {
 	for {
 		Printf("%s: ", prompt)
 
-		line, err := stdinReader.ReadString('\n')
-		if err != nil && line == "" {
+		line, Err := stdinReader.ReadString('\n')
+		if Err != nil && line == "" {
 			return "", ErrPromptInterrupted
 		}
 
@@ -135,8 +135,8 @@ func SelectChannel(channels []ChannelChoice, prompt string, extraOption string) 
 		return nil, ErrNonInteractive
 	}
 
-	pauseForOutput()
-	defer resumeAfterOutput()
+	PauseForOutput()
+	defer ResumeAfterOutput()
 
 	if len(channels) == 0 {
 		return nil, errors.New("没有可选的通道")
@@ -157,8 +157,8 @@ func SelectChannel(channels []ChannelChoice, prompt string, extraOption string) 
 	for {
 		Printf("> %s: ", prompt)
 
-		line, err := stdinReader.ReadString('\n')
-		if err != nil && line == "" {
+		line, Err := stdinReader.ReadString('\n')
+		if Err != nil && line == "" {
 			return nil, ErrPromptInterrupted
 		}
 
@@ -192,8 +192,8 @@ type ChannelChoice struct {
 func ReadLine(prompt string) (string, error) {
 	Printf("%s", prompt)
 
-	line, err := stdinReader.ReadString('\n')
-	if err != nil && line == "" {
+	line, Err := stdinReader.ReadString('\n')
+	if Err != nil && line == "" {
 		return "", ErrPromptInterrupted
 	}
 

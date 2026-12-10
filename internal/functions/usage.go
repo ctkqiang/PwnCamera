@@ -65,7 +65,7 @@ RTSP
   $ pwncamera scan 192.168.1.10 --record auto
   $ pwncamera scan 192.168.1.10 --skip-onvif --vendor Hikvision -cn /Streaming/Channels/101`
 
-const discoverUsage = `用法: pwncamera discover [iface|all] [选项]
+const DiscoverUsage = `用法: pwncamera discover [iface|all] [选项]
 
 参数
   <iface>                          在指定网卡上发现（如 en0 / eth0 / wlan0）
@@ -234,7 +234,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / audit / onvif / rtsp / discover / hunt / cache / install / mcp
+  scan / audit / onvif / rtsp / discover / hunt / locate / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -362,6 +362,11 @@ mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备�
   --json                            JSON 输出（字段稳定，适合脚本；不能与 --play 同用）
   -v, --verbose                     输出判定依据（含每台主机的开放端口）
 
+判定
+  每台主机按「协议应答 + 摄像头端口 + MAC 厂商」评分并分档：
+  ≥3 疑似摄像头、1-2 需要人工确认、0 正常；「主机判定」表按分值排序，
+  JSON 的 hosts 里带 score / verdict / reasons 字段。
+
 说明
   自动选择默认路由所在的物理网卡（en0 / wlan0 / eth0），不会误选 hotspot
   网桥或 docker0；Termux 双卡优先 Wi-Fi，不扫移动数据（rmnet/ccmni）。
@@ -382,6 +387,41 @@ mDNS / SSDP / miIO 协议发现 → TCP 端口与协议指纹 → 汇总设备�
   $ pwncamera hunt 10.0.0.0/16 --wide --report auto
 
 注意：仅对已授权网段使用；HTTP 指纹只发送 GET 请求，不会提交凭据或修改设备。`
+
+const locateUsage = `用法: pwncamera locate [选项]
+
+边走边看的 Wi-Fi 信号冷热表：只读系统自带的 Wi-Fi 扫描结果，不向任何
+设备发包。把附近接入点按信号强度排开，重点标出「像摄像头」的 SSID 与
+MAC 厂商，并用 ▲ 变热 / ▼ 变冷 提示你正在走近还是走远——信号最强的
+位置，就是设备所在的位置。
+
+判定「像摄像头」（两条独立线索，best-effort）：
+  SSID 形如 HDWIFICAM / IPCAM / wifi_cam / IPC（廉价摄像头配网默认名）
+  BSSID 的 OUI 命中离线摄像头厂商表（改不了 MAC 前缀，但随机化会隐藏）
+
+选项
+  --ssid <名称|BSSID>             只跟踪一个网络（名称子串或 BSSID 完全一致）
+  --interval <秒>                 读数间隔（默认 2，范围 0.5-60）
+  --once                          只读一次就退出（脚本友好）
+  --all                           列出全部附近网络，而不只列像摄像头的
+  --json                          以 JSON 输出（每次读数一行，NDJSON）
+  -v, --verbose                   输出判定依据
+
+平台与限制
+  macOS   system_profiler：只有 SSID 与 dBm，拿不到 BSSID；未开定位权限
+          时 SSID 被系统隐藏为 <redacted>（系统设置 → 隐私与安全性 →
+          定位服务 → 给终端打开定位权限）
+  Linux   nmcli（NetworkManager）：SSID / BSSID / 信号齐全
+  Windows netsh wlan show networks：BSSID 用连字符分隔
+  只能看到「在供流/广播」的网络摄像头；录到 SD 卡、不开 Wi-Fi 的设备
+  无法用这种方式找到。
+
+示例:
+  $ pwncamera locate
+  $ pwncamera locate --ssid HDWIFICAM
+  $ pwncamera locate --interval 1 --all
+  $ pwncamera locate --once --json
+  $ pwncamera locate --json > walk.jsonl`
 
 const auditUsage = `用法: pwncamera audit <目标> [选项]
   pwncamera audit --offline --vendor <厂商> [--model <型号>] [--firmware <版本>]
@@ -519,8 +559,8 @@ const helpUsage = `用法: pwncamera help [command]
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / audit / hunt / discover / onvif / rtsp / crack / diff / scope /
-  vendors / cache / update / man / mcp
+  scan / audit / hunt / locate / discover / onvif / rtsp / crack / diff /
+  scope / vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help
