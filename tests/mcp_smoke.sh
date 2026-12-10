@@ -171,7 +171,15 @@ if [ "$status" -eq 0 ]; then
     status=1
   fi
 
-  if grep -q "请求原文" "$VERBOSE_STDERR"; then
+  # 事件日志固定列布局：HH:MM:SS.mmm pid:<n> [<通道>] <事件>
+  if grep -Eq '^[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} pid:[0-9]+ \[[^]]+\] (START|INIT|NOTIFY|RPC ->|RPC <-|RPC ERR|WARN|DEBUG|EXIT)' "$STDERR"; then
+    printf '  \033[32m✓\033[0m 事件日志为固定列布局（时间 pid 通道 事件）\n'
+  else
+    printf '  \033[31m✗\033[0m 事件日志列布局不符\n'
+    status=1
+  fi
+
+  if grep -q "DEBUG.*frame <- " "$VERBOSE_STDERR"; then
     printf '  \033[32m✓\033[0m -v 输出报文原文\n'
   else
     printf '  \033[31m✗\033[0m -v 未输出报文原文\n'

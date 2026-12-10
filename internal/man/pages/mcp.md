@@ -77,23 +77,36 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
 
 ## 日志
 
-日志只写 stderr（stdout 是 JSON-RPC 通道，多一个字节都会破坏握手）：
+日志只写 stderr（stdout 是 JSON-RPC 通道，多一个字节都会破坏握手）。
 
-| 开关 | 输出 |
+每行固定四段：`HH:MM:SS.mmm pid:<pid> [<通道>] <事件> <结构化字段…>`。
+时间精确到毫秒，便于与客户端日志按时间对齐；通道在 `initialize` 之前是
+`stdio`，握手之后换成客户端名；事件固定 8 列宽，`grep "RPC ERR"` 能直接
+捞出所有失败应答。
+
+| 事件 | 含义 |
 | --- | --- |
-| 默认 | 启动信息（版本 / 工具数 / 资源与提示词 / 协议版本 / pid）+ 每次请求（method / id / 工具名）+ 耗时与输出大小 + 错误 |
-| `-v` / `--verbose` / `PWNCAMERA_MCP_VERBOSE=1` / `logging/setLevel(debug)` | 追加**自动脱敏**后的报文原文、应答原文与工具输出预览（口令与 URL 凭据替换为 `[REDACTED]`） |
+| `START` | 进程启动：版本、传输、协议、工具/资源/提示词规模、日志级别、授权边界、审计日志 |
+| `INIT` | `initialize` 握手：客户端名与版本、协商后的协议版本、framing、客户端 capabilities |
+| `NOTIFY` | 客户端通知（`notifications/initialized`、`notifications/cancelled`） |
+| `RPC ->` | 入站请求；默认只记 `tools/call`（长任务需要「开始」行），`-v` 记录全部 |
+| `RPC <-` | 成功应答：方法、工具名、输出体积、耗时 |
+| `RPC ERR` | 错误应答：错误码、消息、耗时（同时计入 `EXIT` 的 `errors`） |
+| `WARN` | 协议层拒绝：超长帧、批处理数组、非法 JSON、缺少 method |
+| `DEBUG` | 仅 `-v`：脱敏后的报文原文、应答原文、工具输出预览 |
+| `EXIT` | 退出：原因（`eof` / `context canceled` / `read error`）、报文数、错误数、进程总耗时 |
 
 ```text
-[mcp] pwncamera v0.1.31 MCP 服务已启动（stdio / JSON-RPC 2.0）
-[mcp] 工具 19 个 · 资源 4+模板 · 提示词 4 个 · 协议 2025-11-25 / 2025-06-18 / 2025-03-26 / 2024-11-05 · pid 4242
-[mcp] 日志: 默认（请求 / 耗时 / 错误）
-[mcp] -> tools/call id=3 name=scan_target
-[mcp] <- tools/call id=3 1.2s name=scan_target 812 字节
-[mcp] 输入已关闭，服务退出（共处理 8 条报文）
+22:15:41.403 pid:26205 [stdio         ] START    pwncamera v0.1.37 transport=stdio protocol=2025-11-25 tools=19 resources=4 templates=1 prompts=4 log=info scope=none audit=none max_output=512 KB
+22:15:41.404 pid:26205 [stdio         ] WARN     authorized targets only; destructive tools require confirm=true
+22:15:41.410 pid:26206 [opencode      ] INIT     client="opencode 2.5.1" protocol=2025-06-18 framing=ndjson caps=[elicitation,roots]
+22:15:41.411 pid:26206 [opencode      ] RPC ->   id=3 method=tools/call name=scan_target
+22:15:41.412 pid:26206 [opencode      ] RPC <-   id=3 method=tools/call name=scan_target 812 B [1.20s]
+22:15:41.412 pid:26206 [opencode      ] RPC ERR  id="server-discover-probe-1" method=server/discover code=-32601 Method not found: server/discover [0.0ms]
+22:15:41.413 pid:26206 [opencode      ] EXIT     reason=eof messages=4 errors=1 duration=1.4ms
 ```
 
-排障时把客户端配置里的 `args` 改成 `["mcp", "-v"]` 即可拿到完整脱敏报文。
+排障时把客户端配置里的 `args` 改成 `["mcp", "-v"]` 即可拿到 `DEBUG` 行。
 
 ## 工具（19 个）
 

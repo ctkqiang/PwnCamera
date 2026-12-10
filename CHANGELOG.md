@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.17.0] — MCP 事件日志：毫秒时间戳 · pid · 通道 · 固定事件列
+
+### 改进
+
+- MCP 服务端日志改为运维友好的固定列布局，一行四段：
+  `HH:MM:SS.mmm pid:<pid> [<通道>] <事件> <结构化字段…> [耗时]`。时间精确到毫秒，
+  便于与客户端日志按时间对齐；pid 让一个客户端拉起多个服务进程时仍能分辨来源。
+- 事件固定 8 列宽：`START` / `INIT` / `NOTIFY` / `RPC ->` / `RPC <-` / `RPC ERR` /
+  `WARN` / `DEBUG` / `EXIT`。`grep "RPC ERR"` 能直接捞出所有失败应答。
+- 通道列 14 列定宽：`initialize` 之前是 `stdio`，握手之后换成客户端名——
+  多客户端混流时一眼看出是谁在调。
+- `START` 取代原先 6 行 `[mcp]` 启动横幅，一行给出：版本、传输、协议、工具 /
+  资源 / 模板 / 提示词规模、日志级别、授权边界、审计日志、输出上限。
+- `INIT` 记录客户端名与版本、协商后的协议版本、framing 与客户端 capabilities。
+- `RPC <-` / `RPC ERR` 统一带 `method=`、`name=`（工具名）、输出体积与 `[耗时]`；
+  字符串请求 id 保留引号（`id="probe-1"`），与数字 id 区分。
+- `EXIT` 给出退出原因（`eof` / `context canceled` / `read error`）、报文数、
+  错误数与进程总耗时。
+- `-32601` 改用 JSON-RPC 规范文案 `Method not found: <method>`。
+- `pwncamera mcp --help`、手册页 `mcp`、README（中英）同步日志格式说明。
+
+### 测试
+
+- 新增 `TestLogLineFormat`：正则逐行校验「时间 pid 通道 事件」列布局、通道补位、
+  字符串 id 引号与 `[耗时]` 结尾；
+- `TestLoggingObservability` / `TestVerboseLogging` / 取消通知断言迁移到新格式；
+- `tests/mcp_smoke.sh` 增加事件日志列布局检查。
+
 ## [0.16.0] — 移动端信号定位页、全命令终端与中英双语文档
 
 ### 新增

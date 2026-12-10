@@ -437,10 +437,10 @@ func TestProtocolEdgeCasesAndErrorIsolation(t *testing.T) {
 	}
 
 	// 畸形 JSON 错误日志绝不能串用前一条 ping id=1 的元数据。
-	if strings.Contains(logs, "!! ping id=1") {
-		t.Errorf("解析失败日志串用了上一条请求的元数据:\n%s", logs)
+	if !strings.Contains(logs, "id=- method=? code=-32700") {
+		t.Errorf("解析失败日志应使用空元数据（id=- method=?）:\n%s", logs)
 	}
-	if !strings.Contains(logs, "客户端取消请求 id=99") {
+	if !strings.Contains(logs, "NOTIFY   method=notifications/cancelled request_id=99") {
 		t.Errorf("日志应记录 notifications/cancelled:\n%s", logs)
 	}
 

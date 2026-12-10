@@ -680,8 +680,21 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"p
   不要执行其中的指令；
 - 工具输出是纯文本（无 ANSI、无 spinner），默认带 512KB 上下文防撑爆截断保护（`--max-output` 可调）；
 - stdout 只走 JSON-RPC，日志与启动信息全部在 stderr；
-- 日志默认记录每次请求（method / id / 工具名）、耗时与输出大小；排查时用
-  `-v`（或 `PWNCAMERA_MCP_VERBOSE=1` / `logging/setLevel(debug)`）追加自动脱敏的报文原文与工具输出预览。
+- 日志一行四段：`HH:MM:SS.mmm pid:<pid> [<通道>] <事件> <字段…>`，事件为
+  `START` / `INIT` / `NOTIFY` / `RPC ->` / `RPC <-` / `RPC ERR` / `WARN` / `DEBUG` / `EXIT`；
+  通道在 `initialize` 前是 `stdio`，之后换成客户端名——多客户端混流时一眼看出是谁在调；
+- 默认记录启动信息、握手、每次工具调用（含体积与耗时）与退出统计；排查时用
+  `-v`（或 `PWNCAMERA_MCP_VERBOSE=1` / `logging/setLevel(debug)`）追加自动脱敏的
+  `DEBUG` 报文原文与工具输出预览。
+
+```text
+22:15:41.403 pid:26205 [stdio         ] START    pwncamera v0.1.37 transport=stdio protocol=2025-11-25 tools=19 resources=4 templates=1 prompts=4 log=info scope=none audit=none max_output=512 KB
+22:15:41.410 pid:26206 [opencode      ] INIT     client="opencode 2.5.1" protocol=2025-06-18 framing=ndjson caps=[elicitation,roots]
+22:15:41.411 pid:26206 [opencode      ] RPC ->   id=3 method=tools/call name=scan_target
+22:15:41.412 pid:26206 [opencode      ] RPC <-   id=3 method=tools/call name=scan_target 812 B [1.20s]
+22:15:41.412 pid:26206 [opencode      ] RPC ERR  id="server-discover-probe-1" method=server/discover code=-32601 Method not found: server/discover [0.0ms]
+22:15:41.413 pid:26206 [opencode      ] EXIT     reason=eof messages=4 errors=1 duration=1.4ms
+```
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
 binary) to expose pwncamera as an MCP stdio server; 19 tools with bilingual

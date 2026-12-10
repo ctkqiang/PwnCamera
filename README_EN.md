@@ -719,9 +719,22 @@ Conventions:
 - Tool output is plain text (no ANSI, no spinner) with a 512 KB context-overflow guard by default
   (`--max-output` adjusts it);
 - stdout carries JSON-RPC only — logs and startup messages all go to stderr;
-- Logging records every request (method / id / tool name), its duration and output size by default; use `-v`
-  (or `PWNCAMERA_MCP_VERBOSE=1` / `logging/setLevel(debug)`) to add auto-redacted message dumps and tool-output
-  previews.
+- Every log line has four fixed parts: `HH:MM:SS.mmm pid:<pid> [<channel>] <event> <fields…>`, with events
+  `START` / `INIT` / `NOTIFY` / `RPC ->` / `RPC <-` / `RPC ERR` / `WARN` / `DEBUG` / `EXIT`. The channel is
+  `stdio` before `initialize` and the client name afterwards, so several clients in one stream stay
+  distinguishable;
+- By default it records startup, the handshake, every tool call (size and duration) and an exit summary; use
+  `-v` (or `PWNCAMERA_MCP_VERBOSE=1` / `logging/setLevel(debug)`) to add auto-redacted `DEBUG` frames and
+  tool-output previews.
+
+```text
+22:15:41.403 pid:26205 [stdio         ] START    pwncamera v0.1.37 transport=stdio protocol=2025-11-25 tools=19 resources=4 templates=1 prompts=4 log=info scope=none audit=none max_output=512 KB
+22:15:41.410 pid:26206 [opencode      ] INIT     client="opencode 2.5.1" protocol=2025-06-18 framing=ndjson caps=[elicitation,roots]
+22:15:41.411 pid:26206 [opencode      ] RPC ->   id=3 method=tools/call name=scan_target
+22:15:41.412 pid:26206 [opencode      ] RPC <-   id=3 method=tools/call name=scan_target 812 B [1.20s]
+22:15:41.412 pid:26206 [opencode      ] RPC ERR  id="server-discover-probe-1" method=server/discover code=-32601 Method not found: server/discover [0.0ms]
+22:15:41.413 pid:26206 [opencode      ] EXIT     reason=eof messages=4 errors=1 duration=1.4ms
+```
 
 English: run `pwncamera mcp` (or build `./cmd/mcp` — `make mcp` — as a separate
 binary) to expose pwncamera as an MCP stdio server; 19 tools with bilingual

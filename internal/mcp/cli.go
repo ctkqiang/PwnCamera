@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ctkqiang/pwncamera/internal/constants"
 	"github.com/ctkqiang/pwncamera/internal/storage"
 	"github.com/ctkqiang/pwncamera/internal/utilities"
 )
@@ -20,9 +19,14 @@ const cliUsage = `用法 / Usage:
   pwncamera mcp --help                 显示本帮助
 
 日志与护栏 / Logging & Guardrails:
-  默认    启动信息 + 每次请求（method / id / 工具名）+ 耗时与输出大小 + 错误
+  格式    HH:MM:SS.mmm pid:<pid> [<通道>] <事件> <结构化字段…>
+          事件：START / INIT / NOTIFY / RPC -> / RPC <- / RPC ERR / WARN / DEBUG / EXIT
+          通道在 initialize 之前是 stdio，握手之后换成客户端名
+          示例：19:13:44.511 pid:2245 [opencode      ] RPC <-   id=1 method=tools/list 19 tools (17.2 KB) [0.1ms]
+  默认    START（版本/规模/边界）+ INIT 握手 + RPC ->/<-/ERR（每次工具调用与应答）
+          + EXIT（退出原因、报文数、错误数、总耗时）
   详细    -v / --verbose、PWNCAMERA_MCP_VERBOSE=1，或客户端调用 logging/setLevel(debug)
-          额外输出脱敏后的报文原文、应答原文与工具输出预览
+          额外输出 DEBUG 行：脱敏后的报文原文、应答原文与工具输出预览
   边界    --scope <规则>、PWNCAMERA_SCOPE 或 ~/.pwncamera/scope.yaml
           任何越界目标在发起网络请求前都会被硬拦截
   审计    --audit-log <路径|auto> 或 PWNCAMERA_AUDIT_LOG
@@ -123,36 +127,8 @@ func Run(arguments []string) error {
 		storage.SetActiveAuditLogPath(storage.ResolveAuditLogPath(auditLog))
 	}
 
-	// 启动信息是排障的第一落点：版本、工具规模、协议版本、pid 一次说清。
-	// 客户端日志窗口里能看到 pid，才能在进程列表里对上号。
-	logMode := "默认（请求 / 耗时 / 错误）"
-	if verbose {
-		logMode = "详细（含脱敏报文原文与工具输出预览）"
-	}
-
-	scopeSummary := "未启用（可通过 --scope / PWNCAMERA_SCOPE / scope.yaml 限制目标范围）"
-	if policy := storage.ActiveScope(); policy != nil {
-		scopeSummary = fmt.Sprintf("%s（来源：%s）", policy.Summary(), policy.Source)
-	}
-
-	auditSummary := "未启用"
-	if path := storage.ActiveAuditLogPath(); path != "" {
-		auditSummary = path
-	}
-
-	fmt.Fprintf(os.Stderr, "[mcp] pwncamera %s MCP 服务已启动（stdio / JSON-RPC 2.0）\n",
-		constants.EffectiveVersion())
-	fmt.Fprintf(os.Stderr, "[mcp] 工具 %d 个 · 资源 4+模板 · 提示词 %d 个 · 协议 %s · pid %d\n",
-		len(registeredToolNames()), len(buildPrompts()), strings.Join(supportedProtocolVersions, " / "), os.Getpid())
-	fmt.Fprintf(os.Stderr, "[mcp] 日志: %s\n", logMode)
-	fmt.Fprintf(os.Stderr, "[mcp] 授权边界: %s\n", scopeSummary)
-	fmt.Fprintf(os.Stderr, "[mcp] 审计日志: %s\n", auditSummary)
-	fmt.Fprintf(os.Stderr, "[mcp] 仅限已授权目标；危险动作需 confirm=true\n")
-
-	if !verbose {
-		fmt.Fprintf(os.Stderr, "[mcp] 排障：-v / --verbose 或 PWNCAMERA_MCP_VERBOSE=1 输出逐条报文\n")
-	}
-
+	// 启动信息由 ServeWithOptions 统一输出 START 行：所有入口
+	//（`pwncamera mcp` / 独立 cmd/mcp / 嵌入式调用）格式一致。
 	return ServeWithOptions(os.Stdin, os.Stdout, os.Stderr, Options{
 		Verbose:        verbose,
 		MaxOutputBytes: maxOutputBytes,

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	. "github.com/ctkqiang/pwncamera/internal/mcp"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -281,28 +282,26 @@ func TestLoggingObservability(t *testing.T) {
 	}
 
 	for _, fragment := range []string{
-		"-> initialize id=1",
-		"<- initialize id=1",
-		"握手完成 protocol=2025-06-18",
-		"客户端: claude-desktop 1.0",
-		".. notifications/initialized（通知，不回复）",
-		"-> tools/list id=2",
-		"<- tools/list id=2",
-		"个工具",
-		"-> tools/call id=3 name=pwncamera_version",
-		"<- tools/call id=3",
-		"name=pwncamera_version",
-		"!! tools/call id=4",
+		"START    pwncamera",
+		"transport=stdio",
+		"tools=",
+		`INIT     client="claude-desktop 1.0" protocol=2025-06-18 framing=ndjson`,
+		"NOTIFY   method=notifications/initialized",
+		"RPC <-   id=2 method=tools/list",
+		"tools (",
+		"RPC ->   id=3 method=tools/call name=pwncamera_version",
+		"RPC <-   id=3 method=tools/call name=pwncamera_version",
+		"RPC ERR  id=4 method=tools/call name=no_such_tool code=-32602",
 		"未知工具: no_such_tool",
-		"共处理 5 条报文",
+		"EXIT     reason=eof messages=5 errors=1",
 	} {
 		if !strings.Contains(logs, fragment) {
 			t.Errorf("日志缺少 %q，实际日志:\n%s", fragment, logs)
 		}
 	}
 
-	if strings.Contains(logs, "请求原文") {
-		t.Errorf("默认模式不应输出报文原文")
+	if strings.Contains(logs, "DEBUG") {
+		t.Errorf("默认模式不应输出 DEBUG 行:\n%s", logs)
 	}
 }
 
@@ -319,11 +318,68 @@ func TestVerboseLogging(t *testing.T) {
 
 	for _, fragment := range []string{
 		"工具清单: ",
-		"请求原文: ",
-		"工具输出预览: ",
+		"DEBUG    frame <- ",
+		"DEBUG    tool output preview: ",
 	} {
 		if !strings.Contains(logs, fragment) {
 			t.Errorf("详细日志缺少 %q，实际日志:\n%s", fragment, logs)
+		}
+	}
+}
+
+// TestLogLineFormat 钉住事件日志的固定列布局：
+//
+//	HH:MM:SS.mmm pid:<pid> [<通道>] <事件> <字段…> [耗时]
+//
+// 列宽一旦漂移，运维侧的 grep / 采集规则就会失效，所以这里按正则逐行校验。
+func TestLogLineFormat(t *testing.T) {
+	requests := []string{
+		requestLine(1, "initialize", map[string]any{
+			"protocolVersion": "2025-06-18",
+			"clientInfo":      map[string]any{"name": "opencode", "version": "2.5.1"},
+		}),
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		requestLine(2, "tools/list", nil),
+		`{"jsonrpc":"2.0","id":"probe-1","method":"server/discover"}`,
+	}
+
+	_, logs := runSessionWithOptions(t, requests, Options{})
+
+	linePattern := regexp.MustCompile(
+		`^\d{2}:\d{2}:\d{2}\.\d{3} pid:\d+ \[[^\]]{1,14}\]\s+(START|INIT|NOTIFY|RPC ->|RPC <-|RPC ERR|WARN|DEBUG|EXIT)\s+`)
+
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+
+		if !linePattern.MatchString(line) {
+			t.Errorf("日志行不符合固定列布局: %q", line)
+		}
+	}
+
+	// 通道列按 14 列补位，握手后换成客户端名。
+	if !strings.Contains(logs, "[opencode      ]") {
+		t.Errorf("通道列未按 14 列补位:\n%s", logs)
+	}
+
+	// 字符串 id 保留引号，与数字 id 区分。
+	if !strings.Contains(logs, `id="probe-1" method=server/discover code=-32601 Method not found: server/discover`) {
+		t.Errorf("字符串 id 或 -32601 文案不符:\n%s", logs)
+	}
+
+	// 请求/错误应答以 [耗时] 结尾；入站 RPC -> 行不带耗时。
+	durationSuffix := regexp.MustCompile(`\[(\d+\.\dms|\d+\.\d+s|\d+\.\dm)\]$`)
+
+	for _, line := range strings.Split(strings.TrimSpace(logs), "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.Contains(line, "RPC <-") && !strings.Contains(line, "RPC ERR") {
+			continue
+		}
+
+		if !durationSuffix.MatchString(line) {
+			t.Errorf("RPC 应答行应以 [耗时] 结尾: %q", line)
 		}
 	}
 }

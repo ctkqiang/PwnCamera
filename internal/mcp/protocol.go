@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -120,7 +121,7 @@ type requestMeta struct {
 type server struct {
 	input  *bufio.Reader
 	output *bufio.Writer
-	logger io.Writer
+	log    *eventLog
 
 	writeMu sync.Mutex
 
@@ -128,6 +129,7 @@ type server struct {
 	logLevel       string
 	maxOutputBytes int
 	messages       int
+	errors         int
 	current        requestMeta
 
 	tools       map[string]Tool
@@ -202,7 +204,7 @@ func ServeContext(ctx context.Context, input io.Reader, output io.Writer, logger
 	instance := &server{
 		input:          bufio.NewReaderSize(input, 1<<20),
 		output:         bufio.NewWriterSize(output, 1<<20),
-		logger:         logger,
+		log:            newEventLog(logger, logStdioChannel),
 		verbose:        options.Verbose,
 		logLevel:       logLevel,
 		maxOutputBytes: maxOutputBytes,
@@ -210,11 +212,50 @@ func ServeContext(ctx context.Context, input io.Reader, output io.Writer, logger
 		prompts:        buildPrompts(),
 	}
 
+	instance.logStart()
+
 	if instance.isVerbose() {
 		instance.logVerbose("工具清单: %s", strings.Join(instance.toolNames(), ", "))
 	}
 
 	return instance.loop(ctx)
+}
+
+// logStart 输出 START 行：版本、传输、规模与边界一次说清。
+//
+// 排障时第一眼看的就是这一行——它能回答「起的是哪个二进制、暴露了多少
+// 工具、有没有授权边界、审计日志落在哪」。
+func (s *server) logStart() {
+	scope := "none"
+	if policy := storage.ActiveScope(); policy != nil {
+		scope = policy.Summary()
+	}
+
+	audit := "none"
+	if path := storage.ActiveAuditLogPath(); path != "" {
+		audit = path
+	}
+
+	logMode := "info"
+	if s.isVerbose() {
+		logMode = "debug"
+	}
+
+	s.log.emit(logStart,
+		"pwncamera %s transport=stdio protocol=%s tools=%d resources=%d templates=%d prompts=%d log=%s scope=%s audit=%s max_output=%s",
+		serverVersion(),
+		supportedProtocolVersions[0],
+		len(s.tools),
+		len(s.resourceList()),
+		len(s.resourceTemplateList()),
+		len(s.prompts),
+		logMode,
+		logValue(scope),
+		logValue(audit),
+		logSize(s.maxOutputBytes),
+	)
+
+	s.log.emit(logWarn, "authorized targets only; destructive tools require confirm=true")
 }
 
 func (s *server) isVerbose() bool {
@@ -228,7 +269,7 @@ func (s *server) isVerbose() bool {
 func (s *server) loop(ctx context.Context) error {
 	for {
 		if ctx != nil && ctx.Err() != nil {
-			s.logf("上下文已取消，服务退出（共处理 %d 条报文）", s.messages)
+			s.logExit("context canceled")
 			return nil
 		}
 
@@ -243,15 +284,22 @@ func (s *server) loop(ctx context.Context) error {
 		}
 
 		if errors.Is(Err, io.EOF) {
-			s.logf("输入已关闭，服务退出（共处理 %d 条报文）", s.messages)
+			s.logExit("eof")
 			return nil
 		}
 
 		if Err != nil {
-			s.logf("!! 读取 stdin 失败: %v", Err)
+			s.logExit("read error")
+			s.log.emit(logWarn, "read stdin failed: %v", Err)
 			return Err
 		}
 	}
+}
+
+// logExit 输出 EXIT 行：原因、报文数、错误数与进程总耗时。
+func (s *server) logExit(reason string) {
+	s.log.emit(logExit, "reason=%s messages=%d errors=%d duration=%s",
+		reason, s.messages, s.errors, logDuration(s.log.elapse()))
 }
 
 // handleLine 处理一条报文。
@@ -262,29 +310,29 @@ func (s *server) handleLine(line []byte) error {
 
 	// 超长行直接拒绝：避免被畸形输入拖死内存。
 	if len(line) > 8<<20 {
-		s.logf("!! 拒绝超长报文: %d 字节（上限 8MB）", len(line))
+		s.log.emit(logWarn, "reject oversized frame bytes=%d limit=%d", len(line), 8<<20)
 		return s.writeError(nil, CodeInvalidRequest, "报文超过 8MB 上限", nil)
 	}
 
 	// MCP 2025-06-18 起移除 JSON-RPC 批处理数组；遇到数组给出明确错误而非 Go 类型解析报错。
 	if len(line) > 0 && line[0] == '[' {
-		s.logf("!! 拒绝批量 JSON-RPC 数组报文")
+		s.log.emit(logWarn, "reject batch array (single frame per line required)")
 		return s.writeError(nil, CodeInvalidRequest, "MCP stdio 传输不支持 JSON-RPC 批处理数组，请逐行发送单条报文", nil)
 	}
 
 	var incoming request
 	if Err := json.Unmarshal(line, &incoming); Err != nil {
-		s.logf("!! 报文解析失败: %v", Err)
+		s.log.emit(logWarn, "parse error err=%q", TruncateLog(Err.Error(), 160))
 		return s.writeError(nil, CodeParseError, "JSON 解析失败: "+Err.Error(), nil)
 	}
 
 	if incoming.JSONRPC != "2.0" {
-		s.logf("!! 拒绝非 JSON-RPC 2.0 报文: %s", TruncateLog(string(line), 160))
+		s.log.emit(logWarn, "reject non jsonrpc=2.0 frame=%q", TruncateLog(string(line), 160))
 		return s.writeError(incoming.ID, CodeInvalidRequest, "只支持 JSON-RPC 2.0", nil)
 	}
 
 	if strings.TrimSpace(incoming.Method) == "" {
-		s.logf("!! 拒绝缺少 method 的报文")
+		s.log.emit(logWarn, "reject frame without method")
 		return s.writeError(incoming.ID, CodeInvalidRequest, "请求缺少 method 字段", nil)
 	}
 
@@ -301,22 +349,43 @@ func (s *server) handleLine(line []byte) error {
 	return s.dispatch(incoming)
 }
 
-// logIncoming 输出入站报文摘要；详细模式下再附脱敏后的报文原文。
+// logIncoming 输出入站请求行。
+//
+// 默认只为 tools/call 记一行：工具可能跑几分钟，没有「开始」行的话日志会
+// 一直停在上一条应答上；握手与列表类方法只在 -v 下逐条记录，避免默认日志
+// 变成双倍行数。通知走 NOTIFY（见 logNotify）。
 func (s *server) logIncoming(incoming request, line []byte) {
-	suffix := ""
-	if s.current.Tool != "" {
-		suffix = " name=" + s.current.Tool
+	if incoming.isNotification() {
+		// 取消通知由 handleCancelledNotification 记录更完整的字段。
+		if incoming.Method != "notifications/cancelled" {
+			s.logNotify(incoming)
+		}
+
+		return
 	}
 
-	if incoming.isNotification() {
-		s.logf(".. %s%s（通知，不回复）", incoming.Method, suffix)
-	} else {
-		s.logf("-> %s id=%s%s", incoming.Method, s.current.id, suffix)
+	if s.isVerbose() || incoming.Method == "tools/call" {
+		fields := fmt.Sprintf("id=%s method=%s", s.current.id, incoming.Method)
+		if s.current.Tool != "" {
+			fields += " name=" + s.current.Tool
+		}
+
+		s.log.emit(logInbound, "%s", fields)
 	}
 
 	if s.isVerbose() {
-		s.logVerbose("   请求原文: %s", TruncateLog(redactSensitiveLine(line), 1500))
+		s.logVerbose("frame <- %s", TruncateLog(redactSensitiveLine(line), 1500))
 	}
+}
+
+// logNotify 记录一条客户端通知。
+func (s *server) logNotify(incoming request) {
+	fields := "method=" + incoming.Method
+	if s.current.Tool != "" {
+		fields += " name=" + s.current.Tool
+	}
+
+	s.log.emit(logNotify, "%s", fields)
 }
 
 // dispatch 按方法名分派。
@@ -373,7 +442,7 @@ func (s *server) dispatch(incoming request) error {
 			return nil
 		}
 
-		return s.writeError(incoming.ID, CodeMethodNotFound, "不支持的方法: "+incoming.Method, nil)
+		return s.writeError(incoming.ID, CodeMethodNotFound, "Method not found: "+incoming.Method, nil)
 	}
 }
 
@@ -389,11 +458,13 @@ func (s *server) handleCancelledNotification(incoming request) {
 	}
 
 	reqID := formatRequestID(Params.RequestID)
+
+	fields := "method=notifications/cancelled request_id=" + reqID
 	if reason := strings.TrimSpace(Params.Reason); reason != "" {
-		s.logf(".. 客户端取消请求 id=%s（原因：%s）", reqID, TruncateLog(reason, 160))
-	} else {
-		s.logf(".. 客户端取消请求 id=%s", reqID)
+		fields += fmt.Sprintf(" reason=%q", TruncateLog(reason, 160))
 	}
+
+	s.log.emit(logNotify, "%s", fields)
 }
 
 // handleLoggingSetLevel 实现 MCP logging/setLevel 方法。
@@ -441,18 +512,28 @@ func (s *server) handleInitialize(incoming request) error {
 			Name    string `json:"name"`
 			Version string `json:"version"`
 		} `json:"clientInfo"`
+		Capabilities json.RawMessage `json:"capabilities"`
 	}
 
 	if len(incoming.Params) > 0 {
 		_ = json.Unmarshal(incoming.Params, &Params)
 	}
 
-	if Params.ClientInfo.Name != "" {
-		s.clientInfo = Params.ClientInfo.Name
-		s.logf("客户端: %s %s", Params.ClientInfo.Name, Params.ClientInfo.Version)
+	version := negotiateProtocolVersion(Params.ProtocolVersion)
+
+	clientLabel := strings.TrimSpace(Params.ClientInfo.Name)
+	if clientVersion := strings.TrimSpace(Params.ClientInfo.Version); clientVersion != "" {
+		clientLabel = strings.TrimSpace(clientLabel + " " + clientVersion)
 	}
 
-	version := negotiateProtocolVersion(Params.ProtocolVersion)
+	if name := strings.TrimSpace(Params.ClientInfo.Name); name != "" {
+		s.clientInfo = name
+		// 握手后日志通道改成客户端名：多客户端混流时一眼看出是谁在调。
+		s.log.setChannel(name)
+	}
+
+	s.log.emit(logInit, "client=%q protocol=%s framing=ndjson caps=[%s]",
+		clientLabel, version, strings.Join(initializeCapabilities(Params.Capabilities), ","))
 
 	result := map[string]any{
 		"protocolVersion": version,
@@ -485,6 +566,28 @@ func negotiateProtocolVersion(requested string) string {
 	}
 
 	return supportedProtocolVersions[0]
+}
+
+// initializeCapabilities 取出客户端 capabilities 的键名（排序），
+// 日志里只关心「开了哪些能力」，不展开具体参数。
+func initializeCapabilities(raw json.RawMessage) []string {
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil
+	}
+
+	var capabilities map[string]json.RawMessage
+	if Err := json.Unmarshal(raw, &capabilities); Err != nil {
+		return nil
+	}
+
+	names := make([]string, 0, len(capabilities))
+	for name := range capabilities {
+		names = append(names, name)
+	}
+
+	sort.Strings(names)
+
+	return names
 }
 
 // handleToolCall 解析参数并执行工具。
@@ -549,25 +652,27 @@ func (s *server) handleToolCall(incoming request) error {
 	}
 
 	// 工具行单独记录：客户端排障时最想看的就是「调了哪个工具、跑了多久、多大输出」。
-	elapsed := utilities.FormatDuration(s.elapsed())
+	elapsed := s.elapsed()
 
 	if callErr != nil {
-		s.logf("<- tools/call id=%s %s name=%s 失败: %s",
-			s.current.id, elapsed, toolName, TruncateLog(callErr.Error(), 200))
+		s.errors++
+		s.log.emit(logError, "id=%s method=tools/call name=%s isError=true msg=%q %s",
+			s.current.id, toolName, TruncateLog(callErr.Error(), 200), logDurationBracket(elapsed))
 	} else {
 		extra := ""
 		if len(toolRes.extraContent) > 0 {
-			extra = fmt.Sprintf(" +%d 附件", len(toolRes.extraContent))
+			extra = fmt.Sprintf(" +%d attachments", len(toolRes.extraContent))
 		}
 		if truncated {
-			extra += "（已截断）"
+			extra += " truncated=true"
 		}
-		s.logf("<- tools/call id=%s %s name=%s %d 字节%s",
-			s.current.id, elapsed, toolName, len(Text), extra)
+
+		s.log.emit(logResponse, "id=%s method=tools/call name=%s %s%s %s",
+			s.current.id, toolName, logSize(len(Text)), extra, logDurationBracket(elapsed))
 	}
 
 	if s.isVerbose() {
-		s.logVerbose("   工具输出预览: %s", TruncateLog(strings.ReplaceAll(Text, "\n", " | "), 600))
+		s.logVerbose("tool output preview: %s", TruncateLog(strings.ReplaceAll(Text, "\n", " | "), 600))
 	}
 
 	content := make([]any, 0, 1+len(toolRes.extraContent))
@@ -653,16 +758,18 @@ func (s *server) writeError(id json.RawMessage, code int, message string, data a
 		requestID = "-"
 	}
 
-	elapsed := utilities.FormatDuration(s.elapsed())
-	if s.elapsed() == 0 {
-		elapsed = "-"
+	s.errors++
+
+	subject := "id=" + requestID + " method=" + method
+	if s.current.Tool != "" {
+		subject += " name=" + s.current.Tool
 	}
 
-	s.logf("!! %s id=%s %s 错误 %d: %s",
-		method, requestID, elapsed, code, TruncateLog(message, 300))
+	s.log.emit(logError, "%s code=%d %s %s",
+		subject, code, TruncateLog(message, 300), logDurationBracket(s.elapsed()))
 
 	if s.isVerbose() {
-		s.logVerbose("   错误数据: %s", TruncateLog(toJSON(data), 600))
+		s.logVerbose("error data: %s", TruncateLog(toJSON(data), 600))
 	}
 
 	return nil
@@ -689,15 +796,6 @@ func (s *server) write(payload Response) error {
 	return s.output.Flush()
 }
 
-// logf 只往 stderr 写：stdout 是协议通道，任何多余字节都会破坏握手。
-func (s *server) logf(format string, args ...any) {
-	if s.logger == nil {
-		return
-	}
-
-	fmt.Fprintf(s.logger, "[mcp] "+format+"\n", args...)
-}
-
 // elapsed 返回当前报文的耗时；解析失败的报文没有开始时间，按 0 处理。
 func (s *server) elapsed() time.Duration {
 	if s.current.started.IsZero() {
@@ -707,9 +805,13 @@ func (s *server) elapsed() time.Duration {
 	return time.Since(s.current.started)
 }
 
-// logResult 输出成功应答摘要；tools/call 的细节已经在 handler 里输出，这里跳过。
+// logResult 输出成功应答摘要。
+//
+// initialize 由 INIT 行记录、tools/call 在 handler 里带工具名与体积记录，
+// 这里跳过它们，避免同一次调用出现两行。
 func (s *server) logResult(result any) {
-	if s.current.method == "tools/call" {
+	switch s.current.method {
+	case "initialize", "tools/call":
 		return
 	}
 
@@ -718,66 +820,64 @@ func (s *server) logResult(result any) {
 		method = "?"
 	}
 
-	s.logf("<- %s id=%s %s %s",
-		method, s.current.id, utilities.FormatDuration(s.elapsed()),
-		summarizeResult(method, result))
+	s.log.emit(logResponse, "id=%s method=%s %s %s",
+		s.current.id, method, summarizeResult(method, result), logDurationBracket(s.elapsed()))
 
 	if s.isVerbose() {
-		s.logVerbose("   应答原文: %s", TruncateLog(toJSON(result), 1500))
+		s.logVerbose("frame -> %s", TruncateLog(toJSON(result), 1500))
 	}
 }
 
-// summarizeResult 给不同方法生成一句人话摘要。
+// summarizeResult 给不同方法生成一句中文摘要，并在末尾附上应答体积。
 func summarizeResult(method string, result any) string {
+	size := logSize(len(toJSON(result)))
+
 	document, ok := result.(map[string]any)
 	if !ok {
-		return fmt.Sprintf("%d 字节", len(toJSON(result)))
+		return "(" + size + ")"
 	}
 
 	switch method {
-	case "initialize":
-		version, _ := document["protocolVersion"].(string)
-		return "握手完成 protocol=" + version
-
 	case "tools/list":
 		if tools, ok := document["tools"].([]any); ok {
-			return fmt.Sprintf("%d 个工具", len(tools))
+			return fmt.Sprintf("%d tools (%s)", len(tools), size)
 		}
 
 	case "resources/list":
 		if resources, ok := document["resources"].([]any); ok {
-			return fmt.Sprintf("%d 个资源", len(resources))
+			return fmt.Sprintf("%d resources (%s)", len(resources), size)
 		}
 
 	case "resources/templates/list":
 		if templates, ok := document["resourceTemplates"].([]any); ok {
-			return fmt.Sprintf("%d 个资源模板", len(templates))
+			return fmt.Sprintf("%d templates (%s)", len(templates), size)
 		}
 
 	case "resources/read":
 		if contents, ok := document["contents"].([]any); ok {
-			return fmt.Sprintf("%d 段内容", len(contents))
+			return fmt.Sprintf("%d contents (%s)", len(contents), size)
 		}
 
 	case "prompts/list":
 		if prompts, ok := document["prompts"].([]any); ok {
-			return fmt.Sprintf("%d 个提示词模板", len(prompts))
+			return fmt.Sprintf("%d prompts (%s)", len(prompts), size)
 		}
 
 	case "prompts/get":
-		return "已生成提示词"
+		return fmt.Sprintf("prompt generated (%s)", size)
 
 	case "logging/setLevel":
 		if level, ok := document["level"].(string); ok {
-			return "日志级别=" + level
+			return fmt.Sprintf("level=%s (%s)", level, size)
 		}
-		return "已更新日志级别"
+
+		return fmt.Sprintf("level updated (%s)", size)
 
 	case "ping":
 		return "pong"
 	}
 
-	return fmt.Sprintf("%d 字节", len(toJSON(result)))
+	return "(" + size + ")"
 }
 
 // logVerbose 只在详细模式输出：报文原文、输出预览这类可能很长的内容。
@@ -786,17 +886,24 @@ func (s *server) logVerbose(format string, args ...any) {
 		return
 	}
 
-	s.logf(format, args...)
+	s.log.emit(logDebug, format, args...)
 }
 
-// formatRequestID 把 JSON-RPC 的 id 渲染成日志字段（去掉 JSON 字符串的引号）。
+// formatRequestID 把 JSON-RPC 的 id 渲染成日志字段。
+//
+// 数字 id 原样输出（id=1）；字符串 id 保留引号（id="probe-1"），
+// 这样日志里一眼能区分「客户端给的是字符串还是序号」。
 func formatRequestID(id json.RawMessage) string {
 	trimmed := strings.TrimSpace(string(id))
 	if trimmed == "" || trimmed == "null" {
 		return "-"
 	}
 
-	return strings.Trim(trimmed, "\"")
+	if strings.HasPrefix(trimmed, `"`) {
+		return trimmed
+	}
+
+	return trimmed
 }
 
 // requestToolName 从 tools/call 的 params 里取出工具名，供入站日志使用。
