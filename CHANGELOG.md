@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.19.0] — 文档：`pwncamera web` 实时看板与公开摄像头
+
+### 文档
+
+- **README（中文）** 新增「公开摄像头实时看板（web）」整节：默认地址
+  `http://127.0.0.1:8080`、快速开始、全部开关表（`--addr` / `--refresh` /
+  `-q` / `--limit` / `--available-only` / `--has-video` …）、页面内容说明、
+  5 个 HTTP 端点、设计取舍（默认只监听本机、非开放代理、短 TTL 缓存、
+  慢源 pending 软截止、离线可用）；「快速开始」补充 `pwncamera web sg`；
+  换端口示例覆盖 `--addr 0.0.0.0:880`（已放行端口）。
+- **README_EN.md** 同步新增 “Live public-camera dashboard (web)” 整节与快速开始示例。
+- **文档站（Vue）**：
+  - 新增 `WebSection.vue`（`#web`，导航「Web 看板」）：本地地址卡片、快速开始、
+    HTTP 端点表、五条设计取舍与安全提示；
+  - `content.ts` 新增 `webEndpoints` / `webQuickStart` / `webNotes`，功能卡片补
+    「浏览器实时看板」，命令参考新增 `feeds / tui`（公开摄像头数据源）与
+    `web`（本地实时看板）两组，页脚加入看板入口；
+  - 章节编号顺延（原理 06、输出 07、平台 08、常见问题 09）。
+
 ## [0.18.0] — `pwncamera web`：Gin 本地 Web 看板（公开摄像头实时浏览）
 
 ### 新增

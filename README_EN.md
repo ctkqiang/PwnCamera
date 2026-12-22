@@ -210,6 +210,7 @@ pwncamera scan 192.168.1.10            # full assessment: ONVIF → enumeration 
 pwncamera scan 192.168.1.10 --record auto   # record as soon as a stream is found
 pwncamera onvif info 192.168.1.10 -ou admin -op admin
 pwncamera rtsp channels 192.168.1.10 --multi-channel
+pwncamera web sg                       # live browser dashboard for public cameras (→ http://127.0.0.1:8080)
 ```
 
 `pwncamera 192.168.1.10` is shorthand for `pwncamera scan 192.168.1.10`.
@@ -351,6 +352,78 @@ Global guardrail flags (available on every subcommand and on `mcp`):
 
 An empty string is a valid credential (anonymous access); omitting the flag entirely means empty passwords are
 never attempted.
+
+---
+
+## Live public-camera dashboard (web)
+
+`pwncamera web` starts a local HTTP server built on [Gin](https://github.com/gin-gonic/gin) and renders the five
+public sources from `pwncamera feeds` (Singapore LTA / Hong Kong Transport Dept / Finland Digitraffic / London
+TfL JamCams / OpenStreetMap Overpass) as a browser dashboard that refreshes itself — the terminal table from
+`feeds list`, turned into a page that re-fetches the list and reloads snapshots every 5 seconds.
+
+```bash
+pwncamera web                 # all sources → open http://127.0.0.1:8080
+pwncamera web sg              # Singapore LTA only (listens on 127.0.0.1:8080)
+pwncamera web uk --has-video  # London TfL cameras with MP4 streams
+pwncamera web all --addr 0.0.0.0:8080 --refresh 3   # expose on the LAN (warns at startup)
+pwncamera web sg --addr 0.0.0.0:880                 # use another port (e.g. an already-opened 880)
+```
+
+After launch the terminal only prints a few lines; the page lives in the browser:
+
+```text
+│ pwncamera web 公开摄像头实时看板 · Singapore · LTA / Data.gov.sg（sg）
+[*] 打开浏览器: http://127.0.0.1:8080
+[*] 数据源: Singapore · LTA / Data.gov.sg（sg） · 每 5s 刷新 · 快照经本机代理拉取 · Ctrl-C 停止
+```
+
+| Flag | Description |
+| --- | --- |
+| `--addr <host:port>` | Listen address, default `127.0.0.1:8080`; `0.0.0.0:8080` exposes it on the LAN (warning printed), `--addr 0.0.0.0:880` changes the port |
+| `--refresh <sec>` | Browser refresh interval, default 5, range 1–300 |
+| `-q, --query <keyword>` | Filter by ID / name / road / district / tag |
+| `--limit <N>` | Max cameras shown per source (default 60; `0` = unlimited) |
+| `--available-only` / `--has-video` | Only available cameras / only cameras with a video stream |
+| `--api-key` / `--format` / `--bbox` / `--lat` / `--lon` / `--radius` / `--endpoint` / `--timeout` | Same meaning as in `pwncamera feeds` |
+| `-v, --verbose` | Verbose request reasoning (Gin debug logs go to stderr) |
+
+What the page shows:
+
+- Top status pill (refreshing / updated at HH:MM:SS · elapsed) and "shown N · snapshots M" counters;
+- Controls: source dropdown, keyword search (`/` focuses), available-only, refresh interval
+  (2 / 5 / 10 / 30 / 60 s), pause/resume;
+- Cards: snapshot thumbnail (click opens the full image in a new tab), name, `#ID`, district / road,
+  coordinates, available / offline, JPEG / MP4, source badge and update time;
+- Per-source errors (upstream limits, Overpass timeouts) are listed in a banner without blocking other sources.
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /` | Single-page dashboard: all CSS/JS inline, no external CDN |
+| `GET /api/sources` | Source catalog (ID / region / provider / category / endpoint) |
+| `GET /api/cameras?provider=all&q=&available=1&video=1&limit=` | Live list: one block per source (with `error` / `warnings` / `elapsed_ms` / `pending`) |
+| `GET /api/snapshot/:provider/:id` | Snapshot proxy: resolves the image by source + camera ID from the registry table |
+| `GET /healthz` | Liveness probe: `{"ok":true,"refresh_ms":5000}` |
+
+Design choices:
+
+- **Localhost by default**: `127.0.0.1:8080` is all you need to open a browser. Binding `0.0.0.0` prints a
+  warning — the dashboard has no auth, so exposing it on a LAN means anyone nearby can watch. When you do need
+  other devices to reach it on a network you control, opt in explicitly with `--addr 0.0.0.0:8080` (or an
+  already-opened port such as `--addr 0.0.0.0:880`).
+- **Not an open proxy**: the snapshot endpoint only accepts a `provider + id` that actually exists in the
+  registered sources; the real URL is looked up server-side, so the page cannot request arbitrary addresses
+  (SSRF-safe).
+- **One upstream hit per window**: list and snapshots are cached for a short TTL (half the refresh interval),
+  so several open tabs still hit the upstream once.
+- **Slow sources don't block the page**: OSM Overpass commonly takes 10–25 s; once the soft deadline passes
+  (default `min(refresh, 5s)`) that source is returned with `"pending": true`, keeps fetching in the
+  background, and fills in on the next refresh tick.
+- **Works offline**: no external scripts, fonts or CDNs — without network the layout and controls still work,
+  only new snapshots stop arriving.
+
+`pwncamera feeds` / `pwncamera tui` and `pwncamera web` share the same data sources: `feeds` is for scripts
+(`--json` / `--geojson`), `tui` for the terminal (see `man tui`), `web` for the browser (see `man web`).
 
 ---
 

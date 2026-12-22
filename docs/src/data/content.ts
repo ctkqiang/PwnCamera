@@ -96,6 +96,7 @@ export const navItems: NavItem[] = [
   { id: 'install', label: '安装' },
   { id: 'start', label: '快速开始' },
   { id: 'commands', label: '命令' },
+  { id: 'web', label: 'Web 看板' },
   { id: 'mcp', label: 'MCP' },
   { id: 'internals', label: '原理' },
   { id: 'output', label: '输出' },
@@ -177,6 +178,11 @@ export const features: Feature[] = [
     icon: '↻',
     title: '自更新与校验',
     body: '按当前系统与架构匹配发布包，下载后校验 sha256 再原子替换；Windows 写 .new 由用户替换，避免覆盖运行中的程序。',
+  },
+  {
+    icon: '▣',
+    title: '浏览器实时看板',
+    body: 'pwncamera web 用 Gin 起本地服务（默认 127.0.0.1:8080），把 feeds 的 5 个公开交通/气象摄像头源渲染成自动刷新的页面：每 5 秒重拉清单、重载快照，支持过滤、暂停与逐源报错；快照经本机代理、不接受任意 URL。',
   },
   {
     icon: '⧉',
@@ -365,6 +371,77 @@ export const commandGroups: CommandGroup[] = [
       { command: 'version', desc: '版本、平台与数据目录' },
       { command: 'help [command]', desc: '总览或单命令用法' },
     ],
+  },
+  {
+    id: 'feeds',
+    title: 'feeds / tui · 公开摄像头数据源',
+    note: '5 个公开交通/气象摄像头源与 OSM 监控点位注册表（SG / HK / FI / UK / OSM）',
+    rows: [
+      { command: 'feeds sources', desc: '列出 5 个内置公开数据源与端点' },
+      { command: 'feeds list <sg|hk|fi|uk|osm>', desc: '拉取并过滤指定数据源的摄像头清单' },
+      { command: 'feeds show <provider> <id>', desc: '查看单台摄像头元数据与媒体地址' },
+      { command: 'feeds grab <provider> <id> --out auto', desc: '下载单帧快照到 ~/.pwncamera/snapshots/' },
+      { command: 'feeds <provider> --json / --geojson', desc: '结构化输出 / RFC 7946 GeoJSON' },
+      { command: 'tui [sg|hk|fi|uk|osm]', desc: '终端内交互式浏览器（内联快照预览、保存与导出）' },
+    ],
+  },
+  {
+    id: 'web',
+    title: 'web · 本地实时看板（Gin）',
+    note: '浏览器里实时浏览公开摄像头：默认 http://127.0.0.1:8080，每 5 秒刷新',
+    rows: [
+      { command: 'web [sg|hk|fi|uk|osm|all]', desc: '启动本地 Web 看板（默认只监听 127.0.0.1:8080）' },
+      { command: '--addr <host:port>', desc: '监听地址；0.0.0.0:8080 暴露到局域网（启动告警），如 --addr 0.0.0.0:880' },
+      { command: '--refresh <sec>', desc: '浏览器刷新间隔（默认 5，范围 1–300）' },
+      { command: '-q, --query <关键词>', desc: '按 ID / 名称 / 道路 / 区域 / 标签过滤' },
+      { command: '--limit <N>', desc: '每个数据源最多展示条数（默认 60，0 不限）' },
+      { command: '--available-only / --has-video', desc: '仅可用摄像头 / 仅带视频流的摄像头' },
+      { command: '--api-key / --format / --bbox / --lat / --lon / --radius / --endpoint / --timeout', desc: '与 feeds 同义' },
+      { command: '-v, --verbose', desc: '输出详细请求依据（Gin 调试日志写 stderr）' },
+    ],
+  },
+]
+
+export interface WebEndpointRow {
+  method: string
+  path: string
+  desc: string
+}
+
+export const webEndpoints: WebEndpointRow[] = [
+  { method: 'GET', path: '/', desc: '单页看板：样式与脚本全部内联，不拉任何外部 CDN' },
+  { method: 'GET', path: '/api/sources', desc: '数据源目录（ID / 地区 / 提供方 / 分类 / 端点）' },
+  { method: 'GET', path: '/api/cameras?provider=all&q=&available=1&video=1&limit=', desc: '实时清单：每个数据源一块，含 error / warnings / elapsed_ms / pending' },
+  { method: 'GET', path: '/api/snapshot/:provider/:id', desc: '快照代理：按「数据源 + 摄像头 ID」查表取图，不接受任意 URL' },
+  { method: 'GET', path: '/healthz', desc: '存活探针：{"ok":true,"refresh_ms":5000}' },
+]
+
+export const webQuickStart = `pwncamera web                 # 全部数据源 → 打开 http://127.0.0.1:8080
+pwncamera web sg              # 只看新加坡 LTA（监听 127.0.0.1:8080）
+pwncamera web uk --has-video  # 伦敦 TfL 带 MP4 流的点位
+pwncamera web all --addr 0.0.0.0:8080 --refresh 3   # 让局域网可访问（会告警）
+pwncamera web sg --addr 0.0.0.0:880                 # 改用其它端口（如已放行的 880）`
+
+export const webNotes: { title: string; body: string }[] = [
+  {
+    title: '默认只监听本机',
+    body: '127.0.0.1:8080 已经够「开个浏览器看」。改成 0.0.0.0 时终端会告警——看板没有鉴权，暴露到局域网等于谁都能看；确需其他设备访问时用 --addr 0.0.0.0:8080（或已放行的端口，如 --addr 0.0.0.0:880）显式开启。',
+  },
+  {
+    title: '不是开放代理',
+    body: '快照端点只接受已注册数据源里真实存在的 provider + id，真实 URL 由服务端查表得到，页面无法指定任意地址，天然挡掉 SSRF。',
+  },
+  {
+    title: '缓存只回源一次',
+    body: '清单与快照都带短 TTL（刷新间隔的一半），多开几个标签页也只打一次上游。',
+  },
+  {
+    title: '慢源不拖累整页',
+    body: 'OSM Overpass 常见 10–25 秒：超过软截止时间（默认 min(刷新间隔, 5s)）的源先返回 pending，后台继续拉取，下一个刷新周期自动补齐。',
+  },
+  {
+    title: '离线可用',
+    body: '页面不引用任何外部脚本 / 字体 / CDN，断网时样式与交互照常，只是没有新快照。',
   },
 ]
 
@@ -616,6 +693,7 @@ export const footer = {
         { label: '安装', href: '#install' },
         { label: '快速开始', href: '#start' },
         { label: '命令参考', href: '#commands' },
+        { label: 'Web 看板', href: '#web' },
         { label: 'MCP 接入', href: '#mcp' },
         { label: '内部机制', href: '#internals' },
       ],

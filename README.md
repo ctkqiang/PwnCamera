@@ -202,6 +202,7 @@ pwncamera scan 192.168.1.10            # 完整评估：ONVIF → 枚举 → RTS
 pwncamera scan 192.168.1.10 --record auto   # 找到流后直接录像
 pwncamera onvif info 192.168.1.10 -ou admin -op admin
 pwncamera rtsp channels 192.168.1.10 --multi-channel
+pwncamera web sg                       # 浏览器实时看板：公开摄像头（→ http://127.0.0.1:8080）
 ```
 
 `pwncamera 192.168.1.10` 等价于 `pwncamera scan 192.168.1.10`。
@@ -320,6 +321,72 @@ pwncamera crack wordlist --target cam-301 --probe --out cam301.txt
 
 - `--scope <规则>`（或 `PWNCAMERA_SCOPE` / `~/.pwncamera/scope.yaml`）：限定允许访问的 IP / CIDR / 主机名（`!` 前缀排除），越界目标在发起网络请求前硬拦截；
 - `--audit-log <路径|auto>`（或 `PWNCAMERA_AUDIT_LOG`）：将每次目标访问、越界拦截与破坏性动作追加写入 JSONL 审计日志（不记录明文口令）。
+
+---
+
+## 公开摄像头实时看板（web）
+
+`pwncamera web` 用 [Gin](https://github.com/gin-gonic/gin) 起一个本地 HTTP 服务，
+把 `pwncamera feeds` 的 5 个公开数据源（新加坡 LTA / 香港运输署 / 芬兰 Digitraffic /
+伦敦 TfL JamCams / OpenStreetMap Overpass）渲染成浏览器里自动刷新的看板——
+终端里 `feeds list` 的那张表，到了浏览器里变成每 5 秒重拉清单、重载快照的实时页面。
+
+```bash
+pwncamera web                 # 全部数据源 → 打开 http://127.0.0.1:8080
+pwncamera web sg              # 只看新加坡 LTA（监听 127.0.0.1:8080）
+pwncamera web uk --has-video  # 伦敦 TfL 带 MP4 流的点位
+pwncamera web all --addr 0.0.0.0:8080 --refresh 3   # 让局域网可访问（启动时会告警）
+pwncamera web sg --addr 0.0.0.0:880                 # 改用其它端口（如已放行的 880）
+```
+
+启动后终端只留几行，页面在浏览器里：
+
+```text
+│ pwncamera web 公开摄像头实时看板 · Singapore · LTA / Data.gov.sg（sg）
+[*] 打开浏览器: http://127.0.0.1:8080
+[*] 数据源: Singapore · LTA / Data.gov.sg（sg） · 每 5s 刷新 · 快照经本机代理拉取 · Ctrl-C 停止
+```
+
+| 开关 | 说明 |
+| --- | --- |
+| `--addr <主机:端口>` | 监听地址，默认 `127.0.0.1:8080`；用 `0.0.0.0:8080` 暴露到局域网（会告警），换端口写 `--addr 0.0.0.0:880` |
+| `--refresh <秒>` | 浏览器刷新间隔，默认 5，范围 1–300 |
+| `-q, --query <关键词>` | 按 ID / 名称 / 道路 / 区域 / 标签过滤 |
+| `--limit <N>` | 每个数据源最多展示条数（默认 60；`0` 表示不限） |
+| `--available-only` / `--has-video` | 仅保留可用摄像头 / 带视频流的摄像头 |
+| `--api-key` / `--format` / `--bbox` / `--lat` / `--lon` / `--radius` / `--endpoint` / `--timeout` | 与 `pwncamera feeds` 同义 |
+| `-v, --verbose` | 输出详细请求依据（Gin 调试日志写 stderr） |
+
+页面内容：
+
+- 顶部状态胶囊：刷新中 / 更新于 HH:MM:SS · 耗时；统计「展示 N · 快照 M」；
+- 控制条：数据源下拉、关键词搜索（`/` 聚焦）、仅可用、刷新间隔（2 / 5 / 10 / 30 / 60 秒）、暂停/继续；
+- 卡片：快照缩略图（点击新标签打开原图）、名称、`#ID`、地区 / 道路、坐标、
+  可用 / 离线、JPEG / MP4、数据源徽标与更新时间；
+- 数据源报错（上游限流、Overpass 超时）以横幅分条提示，不影响其他源继续刷新。
+
+| 端点 | 说明 |
+| --- | --- |
+| `GET /` | 单页看板：样式与脚本全部内联，不拉任何外部 CDN |
+| `GET /api/sources` | 数据源目录（ID / 地区 / 提供方 / 分类 / 端点） |
+| `GET /api/cameras?provider=all&q=&available=1&video=1&limit=` | 实时清单：每个数据源一块（含 `error` / `warnings` / `elapsed_ms` / `pending`） |
+| `GET /api/snapshot/:provider/:id` | 快照代理：按「数据源 + 摄像头 ID」从已注册源取图，返回原图字节 |
+| `GET /healthz` | 存活探针：`{"ok":true,"refresh_ms":5000}` |
+
+几条设计取舍：
+
+- **默认只监听本机**：`127.0.0.1:8080` 已经够「开个浏览器看」；改成 `0.0.0.0` 时终端会告警——
+  看板没有鉴权，暴露到局域网等于谁都能看。需要让别的设备访问时，确认网络是你自己的，
+  并用 `--addr 0.0.0.0:8080`（或你已放行的端口，如 `--addr 0.0.0.0:880`）显式开启。
+- **不是开放代理**：快照端点只接受已注册数据源里真实存在的 `provider + id`，
+  真实 URL 由服务端查表得到，页面无法指定任意地址（挡掉 SSRF）。
+- **缓存只回源一次**：清单与快照都带短 TTL（刷新间隔的一半），多开几个标签页也只打一次上游。
+- **慢源不拖累整页**：OSM Overpass 常见 10–25 秒；超过软截止时间（默认 min(刷新间隔, 5s)）
+  的源先返回 `"pending": true`，后台继续拉，下一个刷新周期自动补齐。
+- **离线可用**：页面不引用任何外部脚本 / 字体 / CDN，断网时样式与交互照常，只是没有新快照。
+
+`pwncamera feeds` / `pwncamera tui` 与 `web` 是同一套数据源：`feeds` 适合脚本（`--json` / `--geojson`），
+`tui` 在终端里看（见 `man tui`），`web` 在浏览器里看（见 `man web`）。
 
 ### scan 主要开关
 

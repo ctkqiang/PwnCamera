@@ -11,6 +11,7 @@ import NavBar from './components/NavBar.vue'
 import OutputSection from './components/OutputSection.vue'
 import PlatformsSection from './components/PlatformsSection.vue'
 import QuickStartSection from './components/QuickStartSection.vue'
+import WebSection from './components/WebSection.vue'
 </script>
 
 <template>
@@ -24,6 +25,7 @@ import QuickStartSection from './components/QuickStartSection.vue'
       <QuickStartSection />
       <CommandsSection />
       <McpSection />
+      <WebSection />
       <InternalsSection />
       <OutputSection />
       <PlatformsSection />
