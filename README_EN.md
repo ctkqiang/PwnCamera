@@ -256,6 +256,7 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `discover [iface\|all]` | ONVIF discovery (15 seconds by default; `--sweep` falls back to TCP scanning) |
 | `feeds [sources\|list\|show\|grab\|tui]` | Public open-data traffic/weather cameras & OSM surveillance registry (Singapore / Hong Kong / Finland / UK London / Global OSM) |
 | `tui [sg\|hk\|fi\|uk\|osm]` | Interactive terminal UI (TUI): switch sources, search, inline ANSI/ASCII snapshot preview, grab & GeoJSON export |
+| `web [sg\|hk\|fi\|uk\|osm\|all]` | Local Gin web dashboard: a browser view that polls public camera lists and proxies snapshots in real time (`127.0.0.1:8080` by default) |
 | `scan <target> [options]` | Full assessment: ONVIF auth → enumeration → RTSP auth → channels → streaming (`--audit` adds posture assessment) |
 | `audit <target> [options]` | Passive security posture assessment and known-CVE fingerprint matching (`--offline` and `--json` supported) |
 

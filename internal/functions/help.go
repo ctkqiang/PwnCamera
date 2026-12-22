@@ -66,6 +66,7 @@ var HelpGroups = []helpGroup{
 			{Signature: "discover [iface|all]", Summary: "持续发现 ONVIF 设备，CTRL-C 停止", Usage: DiscoverUsage},
 			{Signature: "feeds [sources|list|show|grab|tui]", Summary: "公开交通/气象摄像头源与 OSM 监控点位注册表（SG/HK/FI/UK/OSM）", Usage: feedsUsage},
 			{Signature: "tui [sg|hk|fi|uk|osm]", Summary: "交互式终端界面：浏览公开源、搜索、预览与保存快照", Usage: tuiUsage},
+			{Signature: "web [sg|hk|fi|uk|osm|all]", Summary: "Gin 本地 Web 看板：浏览器里实时轮询公开摄像头清单与快照", Usage: webUsage},
 			{Signature: "scan <target> [flags]", Summary: "完整评估：认证 → 枚举 → 拉流", Usage: scanUsage},
 			{Signature: "audit <target> [flags]", Summary: "被动安全态势评估与已知 CVE 指纹匹配", Usage: auditUsage},
 		},
@@ -136,6 +137,7 @@ var examples = [][2]string{
 	{"pwncamera locate", "拿着笔记本走一圈：Wi-Fi 信号冷热定位摄像头"},
 	{"pwncamera feeds list sg --limit 10", "拉取新加坡 LTA 公开交通摄像头快照清单"},
 	{"pwncamera tui uk", "进入 TUI 交互式浏览伦敦 TfL JamCams"},
+	{"pwncamera web sg", "浏览器实时看板：新加坡 LTA 交通摄像头（默认 127.0.0.1:8080）"},
 	{"pwncamera discover en0", "只发现 ONVIF 设备"},
 	{"pwncamera scan 192.168.1.10 -v", "完整评估（-v 输出每一步的判定理由）"},
 	{"pwncamera onvif info 192.168.1.10 -ou admin -op admin", "已知账号时直接读设备画像"},
@@ -459,6 +461,7 @@ func TopicUsage(topic string) (string, bool) {
 		"locate":   locateUsage,
 		"feeds":    feedsUsage,
 		"tui":      tuiUsage,
+		"web":      webUsage,
 		"install":  installUsage,
 		"discover": DiscoverUsage,
 		"onvif":    onvifUsage,
@@ -479,7 +482,7 @@ func TopicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "audit", "hunt", "locate", "discover", "feeds", "tui", "onvif", "rtsp", "crack", "diff", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "audit", "hunt", "locate", "discover", "feeds", "tui", "web", "onvif", "rtsp", "crack", "diff", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

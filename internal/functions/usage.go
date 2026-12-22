@@ -234,7 +234,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / audit / onvif / rtsp / discover / hunt / locate / feeds / tui / cache / install / mcp
+  scan / audit / onvif / rtsp / discover / hunt / locate / feeds / tui / web / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -628,13 +628,59 @@ JSON/GeoJSON 导出。
   $ pwncamera tui sg
   $ pwncamera tui osm --bbox 1.275,103.840,1.298,103.868`
 
+const webUsage = `用法: pwncamera web [数据源|all] [选项]
+
+用 Gin 起一个本地 Web 看板，在浏览器里实时浏览公开交通/气象摄像头
+（新加坡 LTA / 香港运输署 / 芬兰 Digitraffic / 伦敦 TfL JamCams / OSM Overpass）。
+页面每个刷新周期重新拉取清单、重新代理快照，相当于把 ` + "`pwncamera feeds`" + ` 的表搬进浏览器。
+
+数据源
+  all（默认）                      同时展示 5 个公开数据源
+  sg | hk | fi | uk | osm          只看一个数据源
+
+选项
+  --addr <主机:端口>               监听地址（默认 127.0.0.1:8080，只监听本机）
+  --refresh <秒>                   浏览器刷新间隔（默认 5，范围 1-300）
+  -q, --query <关键词>             按 ID / 名称 / 道路 / 区域 / 标签过滤
+  --limit <N>                      每个数据源最多展示条数（默认 60；0 表示不限）
+  --available-only                 仅保留在线/可用摄像头
+  --has-video                      仅保留带视频流（如 TfL MP4）的摄像头
+  --api-key <key>                  可选 API Key（sg: x-api-key；uk: app_key）
+  --format <auto|xml|csv>          香港运输署清单格式（默认 auto）
+  --bbox <s,w,n,e>                 OSM Overpass 地理边界框
+  --lat <纬> --lon <经>            OSM Overpass 按中心点 + 半径查询
+  --radius <米>                    OSM Overpass 半径（默认 1000，上限 25000）
+  --endpoint <url>                 自定义端点 URL（镜像或测试用）
+  --timeout <秒>                   HTTP 超时（默认 20，范围 1-120）
+  -v, --verbose                    输出详细请求依据
+
+端点
+  GET /                            单页看板（内联样式/脚本，无外部 CDN）
+  GET /api/sources                 数据源目录
+  GET /api/cameras?provider=sg&q=  实时清单（浏览器每 --refresh 秒轮询）
+  GET /api/snapshot/:provider/:id  快照代理（只按数据源 + ID 取，非任意 URL）
+  GET /healthz                     存活探针
+
+说明
+  - 默认只监听 127.0.0.1；改成 0.0.0.0 会把看板暴露给局域网，启动时会告警；
+  - 快照 URL 由服务端从已注册数据源查得，页面不传任意地址，避免被当成开放代理；
+  - 快照与清单都带短 TTL 缓存，多个标签页同时开着只回源一次；
+  - 慢数据源（典型是 OSM Overpass）超过软截止时间会先返回 pending，
+    后台继续拉取，下一个刷新周期自动补齐，不拖住其他数据源。
+
+示例:
+  $ pwncamera web
+  $ pwncamera web sg
+  $ pwncamera web all --addr 0.0.0.0:8080 --refresh 3
+  $ pwncamera web uk --has-video --query Westminster`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / audit / hunt / locate / discover / feeds / tui / onvif / rtsp /
+  scan / audit / hunt / locate / discover / feeds / tui / web / onvif / rtsp /
   crack / diff / scope / vendors / cache / update / man / mcp
 
 示例:

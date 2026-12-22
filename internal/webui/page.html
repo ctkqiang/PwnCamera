@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>pwncamera · 公开摄像头实时看板</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #121821;
+    --panel-2: #0e141c;
+    --line: #1f2a37;
+    --text: #e6edf3;
+    --muted: #8b98a5;
+    --green: #3fb950;
+    --red: #f85149;
+    --amber: #d29922;
+    --blue: #58a6ff;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", Roboto, Helvetica, Arial, sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: rgba(11, 15, 20, 0.92);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+    padding: 14px 20px 10px;
+  }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-right: auto;
+  }
+  .brand h1 {
+    font-size: 17px;
+    margin: 0;
+    letter-spacing: 0.2px;
+  }
+  .brand h1 span { color: var(--green); }
+  .brand small { color: var(--muted); }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 4px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--panel);
+    color: var(--muted);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex: 0 0 auto;
+  }
+  .pill.ok .dot { background: var(--green); box-shadow: 0 0 0 3px rgba(63, 185, 80, 0.18); }
+  .pill.err .dot { background: var(--red); box-shadow: 0 0 0 3px rgba(248, 81, 73, 0.18); }
+  .pill.load .dot { background: var(--amber); animation: pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity: 0.35; } }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 12px;
+  }
+  .controls label { color: var(--muted); font-size: 12px; }
+  select, input[type="search"], button {
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 7px 10px;
+    font: inherit;
+    outline: none;
+  }
+  select:focus, input[type="search"]:focus, button:focus-visible {
+    border-color: var(--blue);
+  }
+  input[type="search"] { min-width: 220px; flex: 1 1 220px; max-width: 360px; }
+  button { cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  .check { display: inline-flex; align-items: center; gap: 6px; color: var(--text); font-size: 13px; }
+
+  main { padding: 16px 20px 28px; flex: 1 1 auto; }
+
+  .banner {
+    border: 1px solid rgba(210, 153, 34, 0.4);
+    background: rgba(210, 153, 34, 0.08);
+    color: #f0d58a;
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .banner.error {
+    border-color: rgba(248, 81, 73, 0.45);
+    background: rgba(248, 81, 73, 0.08);
+    color: #ffb4ae;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 14px;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    min-height: 100%;
+  }
+  .shot {
+    display: block;
+    position: relative;
+    aspect-ratio: 16 / 9;
+    background: var(--panel-2);
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .shot img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .shot.missing::before { content: "无快照"; }
+  .shot.missing img { display: none; }
+
+  .meta { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .meta h3 {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .meta .sub { color: var(--muted); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .meta .coords { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+  .badge {
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    color: var(--muted);
+  }
+  .badge.ok { color: var(--green); border-color: rgba(63, 185, 80, 0.45); }
+  .badge.off { color: var(--red); border-color: rgba(248, 81, 73, 0.45); }
+  .badge.provider { color: var(--blue); border-color: rgba(88, 166, 255, 0.4); }
+  .badge.meta { color: var(--amber); border-color: rgba(210, 153, 34, 0.45); }
+
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 60px 20px;
+    border: 1px dashed var(--line);
+    border-radius: var(--radius);
+  }
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 12px 20px;
+    color: var(--muted);
+    font-size: 12px;
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+  a { color: var(--blue); }
+  @media (max-width: 640px) {
+    header { padding: 12px 14px 8px; }
+    main { padding: 12px 14px 22px; }
+    .grid { grid-template-columns: 1fr; }
+    input[type="search"] { max-width: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="top">
+    <div class="brand">
+      <h1>pwncamera<span>·</span>实时看板</h1>
+      <small id="scopeTitle">{{.Title}}</small>
+    </div>
+    <span id="status" class="pill load"><span class="dot"></span><span id="statusText">正在加载…</span></span>
+    <span class="pill" id="statsPill">展示 <strong id="statTotal">0</strong> · 快照 <strong id="statLive">0</strong></span>
+  </div>
+  <div class="controls">
+    <label for="providerSel">数据源</label>
+    <select id="providerSel" aria-label="数据源"></select>
+    <input id="searchInput" type="search" placeholder="按 ID / 名称 / 道路过滤…" aria-label="过滤">
+    <label class="check"><input id="availCheck" type="checkbox"> 仅可用</label>
+    <label for="intervalSel">刷新</label>
+    <select id="intervalSel" aria-label="刷新间隔">
+      <option value="2000">2 秒</option>
+      <option value="5000">5 秒</option>
+      <option value="10000">10 秒</option>
+      <option value="30000">30 秒</option>
+      <option value="60000">60 秒</option>
+    </select>
+    <button id="pauseBtn" type="button">暂停</button>
+  </div>
+</header>
+
+<main>
+  <div id="banner" class="banner" hidden></div>
+  <section id="grid" class="grid" aria-live="polite"></section>
+  <div id="empty" class="empty" hidden>没有符合条件的摄像头。</div>
+</main>
+
+<footer>
+  <span>公开数据源（LTA / Data.gov.sg · 香港运输署 · Digitraffic · TfL · OpenStreetMap）</span>
+  <span>快照经本机 <code>/api/snapshot</code> 代理拉取，不直连外部图片</span>
+  <span>仅限已授权用途</span>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  var CFG = { refreshMs: {{.RefreshMS}}, provider: {{.Provider}}, limit: {{.Limit}} };
+
+  var state = {
+    provider: CFG.provider || "all",
+    query: "",
+    available: false,
+    refreshMs: CFG.refreshMs || 5000,
+    paused: false,
+    timer: null,
+    seq: 0
+  };
+
+  var els = {
+    status: document.getElementById("status"),
+    statusText: document.getElementById("statusText"),
+    statTotal: document.getElementById("statTotal"),
+    statLive: document.getElementById("statLive"),
+    providerSel: document.getElementById("providerSel"),
+    searchInput: document.getElementById("searchInput"),
+    availCheck: document.getElementById("availCheck"),
+    intervalSel: document.getElementById("intervalSel"),
+    pauseBtn: document.getElementById("pauseBtn"),
+    grid: document.getElementById("grid"),
+    banner: document.getElementById("banner"),
+    empty: document.getElementById("empty"),
+    scopeTitle: document.getElementById("scopeTitle")
+  };
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function setStatus(kind, text) {
+    els.status.className = "pill " + kind;
+    els.statusText.textContent = text;
+  }
+
+  function fmtClock(value) {
+    if (!value) return "—";
+    var date = new Date(value);
+    if (isNaN(date.getTime())) return String(value);
+    return date.toLocaleTimeString("zh-CN", { hour12: false });
+  }
+
+  function schedule() {
+    if (state.timer) clearTimeout(state.timer);
+    if (state.paused) return;
+    state.timer = setTimeout(refresh, state.refreshMs);
+  }
+
+  function loadSources() {
+    return fetch("/api/sources").then(function (res) { return res.json(); }).then(function (data) {
+      var select = els.providerSel;
+      select.innerHTML = "";
+      var all = el("option", null, "全部数据源");
+      all.value = "all";
+      select.appendChild(all);
+      (data.providers || []).forEach(function (p) {
+        var option = el("option", null, p.region + " · " + p.provider);
+        option.value = p.id;
+        select.appendChild(option);
+      });
+      select.value = state.provider;
+      if (select.value !== state.provider) {
+        select.value = "all";
+        state.provider = "all";
+      }
+    });
+  }
+
+  function refresh() {
+    if (state.paused) return;
+    var seq = ++state.seq;
+    var params = new URLSearchParams();
+    params.set("provider", state.provider);
+    if (state.query) params.set("q", state.query);
+    if (state.available) params.set("available", "1");
+
+    setStatus("load", "刷新中…");
+
+    fetch("/api/cameras?" + params.toString())
+      .then(function (res) {
+        if (!res.ok) return res.json().then(function (body) {
+          throw new Error((body && body.error) || ("HTTP " + res.status));
+        });
+        return res.json();
+      })
+      .then(function (data) {
+        if (seq !== state.seq) return;
+        render(data);
+        setStatus("ok", "更新于 " + fmtClock(data.at) + " · " + data.elapsed_ms + "ms");
+      })
+      .catch(function (err) {
+        if (seq !== state.seq) return;
+        setStatus("err", "拉取失败");
+        showBanner("error", "拉取失败: " + err.message);
+      })
+      .finally(function () {
+        if (seq === state.seq) schedule();
+      });
+  }
+
+  function showBanner(kind, text) {
+    if (!text) {
+      els.banner.hidden = true;
+      els.banner.textContent = "";
+      return;
+    }
+    els.banner.hidden = false;
+    els.banner.className = "banner" + (kind === "error" ? " error" : "");
+    els.banner.textContent = text;
+  }
+
+  function render(data) {
+    var stamp = Date.now();
+    var grid = els.grid;
+    grid.innerHTML = "";
+
+    var notes = [];
+    var total = 0;
+    var live = 0;
+
+    (data.providers || []).forEach(function (provider) {
+      if (provider.pending) {
+        notes.push("[" + provider.id + "] 首次拉取中，稍后自动刷新…");
+        return;
+      }
+      if (provider.error) {
+        notes.push("[" + provider.id + "] " + provider.error);
+        return;
+      }
+      (provider.warnings || []).forEach(function (warning) {
+        notes.push("[" + provider.id + "] " + warning);
+      });
+      (provider.cameras || []).forEach(function (cam) {
+        total++;
+        if (cam.snapshot_url) live++;
+        grid.appendChild(buildCard(cam, provider, stamp));
+      });
+    });
+
+    els.statTotal.textContent = String(total);
+    els.statLive.textContent = String(live);
+    els.empty.hidden = total !== 0;
+    showBanner("warn", notes.join("\n"));
+
+    if (state.provider === "all") {
+      els.scopeTitle.textContent = "全部数据源";
+    }
+  }
+
+  function buildCard(cam, provider, stamp) {
+    var card = el("article", "card");
+
+    var href = cam.snapshot_path ? (cam.snapshot_path + "?t=" + stamp) : "";
+    var shot = el(href ? "a" : "div", "shot");
+    if (href) {
+      shot.href = href;
+      shot.target = "_blank";
+      shot.rel = "noopener";
+    }
+
+    if (cam.snapshot_path) {
+      var img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.alt = cam.name || cam.id;
+      img.src = href;
+      img.addEventListener("error", function () {
+        shot.classList.add("missing");
+        shot.textContent = "";
+      });
+      shot.appendChild(img);
+    } else {
+      shot.classList.add("missing");
+    }
+    card.appendChild(shot);
+
+    var meta = el("div", "meta");
+    meta.appendChild(el("h3", null, cam.name || cam.id));
+
+    var sub = el("div", "sub");
+    sub.appendChild(el("span", null, "#" + cam.id));
+    if (cam.region) sub.appendChild(el("span", null, cam.region));
+    if (cam.road) sub.appendChild(el("span", null, cam.road));
+    meta.appendChild(sub);
+
+    if (cam.has_coords) {
+      meta.appendChild(el("div", "coords", cam.latitude.toFixed(5) + ", " + cam.longitude.toFixed(5)));
+    }
+
+    var badges = el("div", "badges");
+    var statusBadge = el("span", "badge " + (cam.available ? "ok" : "off"), cam.available ? "可用" : "离线");
+    badges.appendChild(statusBadge);
+    if (cam.metadata_only) {
+      badges.appendChild(el("span", "badge meta", "仅元数据"));
+    } else {
+      var media = [];
+      if (cam.snapshot_url) media.push("JPEG");
+      if (cam.video_url) media.push("MP4");
+      if (media.length) badges.appendChild(el("span", "badge", media.join("+")));
+    }
+    badges.appendChild(el("span", "badge provider", provider.id.toUpperCase()));
+    meta.appendChild(badges);
+
+    if (cam.updated_at) {
+      meta.appendChild(el("div", "coords", "更新于 " + cam.updated_at));
+    }
+
+    card.appendChild(meta);
+    return card;
+  }
+
+  // ---- 事件绑定 ----
+  els.providerSel.addEventListener("change", function () {
+    state.provider = els.providerSel.value || "all";
+    refresh();
+  });
+
+  var searchTimer = null;
+  els.searchInput.addEventListener("input", function () {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(function () {
+      state.query = els.searchInput.value.trim();
+      refresh();
+    }, 250);
+  });
+
+  els.availCheck.addEventListener("change", function () {
+    state.available = els.availCheck.checked;
+    refresh();
+  });
+
+  var options = Array.prototype.slice.call(els.intervalSel.options);
+  var hasCurrent = options.some(function (o) { return Number(o.value) === state.refreshMs; });
+  if (!hasCurrent) {
+    var custom = el("option", null, Math.round(state.refreshMs / 1000) + " 秒");
+    custom.value = String(state.refreshMs);
+    els.intervalSel.insertBefore(custom, els.intervalSel.firstChild);
+  }
+  els.intervalSel.value = String(state.refreshMs);
+  els.intervalSel.addEventListener("change", function () {
+    state.refreshMs = Number(els.intervalSel.value) || 5000;
+    refresh();
+  });
+
+  els.pauseBtn.addEventListener("click", function () {
+    state.paused = !state.paused;
+    els.pauseBtn.textContent = state.paused ? "继续" : "暂停";
+    if (state.paused) {
+      if (state.timer) clearTimeout(state.timer);
+      setStatus("load", "已暂停");
+    } else {
+      refresh();
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "/" && document.activeElement !== els.searchInput) {
+      event.preventDefault();
+      els.searchInput.focus();
+    }
+  });
+
+  document.addEventListener("visibilitychange", function () {
+    if (!document.hidden && !state.paused) refresh();
+  });
+
+  loadSources().catch(function () { /* 目录加载失败也继续拉清单 */ }).finally(function () {
+    refresh();
+  });
+})();
+</script>
+</body>
+</html>

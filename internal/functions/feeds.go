@@ -417,6 +417,7 @@ func runFeedsList(ctx context.Context, opts FeedsOptions) error {
 			utilities.Info("抓拍首条示例: pwncamera feeds grab %s %s --out auto", result.Provider.ID, first.ID)
 		}
 		utilities.Info("交互式浏览器: pwncamera tui %s", result.Provider.ID)
+		utilities.Info("浏览器实时看板: pwncamera web %s", result.Provider.ID)
 	}
 
 	return nil

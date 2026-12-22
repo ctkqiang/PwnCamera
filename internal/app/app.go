@@ -31,6 +31,7 @@ var commandHandlers = map[string]utilities.CommandFunction{
 	"discover": functions.Discover,
 	"feeds":    functions.Feeds,
 	"tui":      functions.TUI,
+	"web":      functions.Web,
 	"onvif":    functions.Onvif,
 	"rtsp":     functions.Rtsp,
 	"crack":    functions.Crack,

@@ -247,6 +247,7 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `discover [网卡\|all]` | 发现 ONVIF 设备（默认 15 秒；`--sweep` 走 TCP 扫描兜底） |
 | `feeds [sources\|list\|show\|grab\|tui]` | 公开交通/气象摄像头数据源与 OSM 监控点位注册表（新加坡 / 香港 / 芬兰 / 英国伦敦 / 全球 OSM） |
 | `tui [sg\|hk\|fi\|uk\|osm]` | 交互式终端界面（TUI）：切源、搜索、终端内联快照预览、保存快照与 GeoJSON 导出 |
+| `web [sg\|hk\|fi\|uk\|osm\|all]` | Gin 本地 Web 看板：浏览器里实时轮询公开摄像头清单与快照（默认只监听 `127.0.0.1:8080`） |
 | `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流（`--audit` 附带态势评估） |
 | `audit <目标> [选项]` | 被动安全态势评估与已知 CVE 指纹匹配（支持 `--offline` 与 `--json`） |
 

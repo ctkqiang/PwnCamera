@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.18.0] — `pwncamera web`：Gin 本地 Web 看板（公开摄像头实时浏览）
+
+### 新增
+
+- **`pwncamera web [数据源|all]`**：用 Gin 起本地 HTTP 服务，把 `feeds` 的
+  5 个公开数据源（SG / HK / FI / UK / OSM）渲染成浏览器里自动刷新的看板，
+  默认监听 `127.0.0.1:8080`、每 5 秒刷新。
+- 页面（`GET /`）：单文件内联样式与脚本、无外部 CDN；顶部状态胶囊
+  （刷新中 / 更新于 HH:MM:SS · 耗时）、展示/快照统计；数据源下拉、关键词
+  过滤（`/` 聚焦）、仅可用、刷新间隔（2/5/10/30/60s）、暂停/继续；
+  卡片含快照缩略图（点击开原图）、名称、`#ID`、地区/道路、坐标、可用/离线、
+  媒体类型与数据源徽标；上游报错按数据源分条提示。
+- 接口：`GET /api/cameras`（`provider/q/available/video/limit`，每个数据源
+  一块，带 `error`/`warnings`/`elapsed_ms`）、`GET /api/sources`、
+  `GET /api/snapshot/:provider/:id`、`GET /healthz`。
+- **快照代理**：只按「已注册数据源 + 摄像头 ID」查表取图，页面不能指定任意
+  URL（挡掉 SSRF）；清单与快照都带短 TTL 缓存（刷新间隔的一半），多个标签页
+  同时开着只回源一次。
+- 选项：`--addr`（默认只监听本机，改成 `0.0.0.0` 启动时告警）、`--refresh`
+  （1–300 秒）、`-q/--query`、`--limit`（默认每个源 60，`0` 不限）、
+  `--available-only`、`--has-video`、`--api-key`、`--format`、`--bbox`、
+  `--lat/--lon`、`--radius`、`--endpoint`、`--timeout`、`-v`。
+- `feeds` 清单输出新增「浏览器实时看板: pwncamera web <id>」提示；
+  `help` / `feeds --help` 风格一致，新增手册页 `man web`。
+- 依赖：引入 `github.com/gin-gonic/gin`。
+
+### 测试
+
+- `tests/webui_test.go`：首页模板与无外部 CDN、`/api/cameras` 过滤
+  （q / available / limit）、`snapshot_path`、未知数据源 400、快照代理
+  字节与 Content-Type、TTL 缓存只回源一次、未知摄像头/伪造 URL 404、
+  `/api/sources`、`/healthz`、`ParseWebOptions` 全量校验；
+- `tests/cli_smoke.sh` 新增 7 项 `web` 冒烟（帮助、非法刷新间隔、未知数据源、
+  多余位置参数、`help web`、`man web`）。
+
 ## [0.17.0] — MCP 事件日志：毫秒时间戳 · pid · 通道 · 固定事件列
 
 ### 改进

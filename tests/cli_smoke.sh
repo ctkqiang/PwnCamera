@@ -94,6 +94,13 @@ check "feeds 未知数据源报错" "未知的 feeds" "$BIN" feeds nosuchsource
 check "tui 帮助包含快捷键" "快捷键" "$BIN" tui --help
 check "man feeds 输出手册" "Digitraffic" "$BIN" man feeds
 check "man tui 输出手册" "半块字符画" "$BIN" man tui
+check "web 帮助包含 --addr" "--addr" "$BIN" web --help
+check "web 帮助包含 --refresh" "--refresh" "$BIN" web --help
+check "web 非法刷新间隔" "--refresh 必须在" "$BIN" web --refresh 0
+check "web 未知数据源报错" "未知的公开数据源" "$BIN" web nosuchsource
+check "web 拒绝多余位置参数" "只接受一个可选数据源参数" "$BIN" web sg hk
+check "help web 输出用法" "Gin" "$BIN" help web
+check "man web 输出手册" "api/snapshot" "$BIN" man web
 check "未知子命令" "未知函数" "$BIN" nosuch
 check "help 未知主题" "没有" "$BIN" help nosuch
 
