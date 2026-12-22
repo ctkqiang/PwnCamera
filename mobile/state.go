@@ -22,8 +22,9 @@ const (
 
 	tabIndexDiscover    = 0
 	tabIndexLocate      = 1
-	tabIndexTerminal    = 2
-	tabIndexPreferences = 3
+	tabIndexFeeds       = 2
+	tabIndexTerminal    = 3
+	tabIndexPreferences = 4
 
 	maxTerminalHistory = 100
 )
@@ -46,6 +47,9 @@ type appState struct {
 
 	// locate 是「信号定位」页的跨重建状态（语言切换会重建界面）。
 	locate locateState
+
+	// feeds 是「公共源」页的跨重建状态。
+	feeds feedsState
 
 	terminalBuffer  *terminalBuffer
 	terminalView    *terminalView
@@ -77,6 +81,7 @@ func newAppState(fyneApp fyne.App) *appState {
 	state.language = resolveLanguage(state.langPref, systemLanguage())
 	state.initTerminalBanner()
 	state.initLocateState()
+	state.initFeedsState()
 
 	return state
 }
@@ -109,6 +114,7 @@ func (state *appState) buildContent() fyne.CanvasObject {
 	tabs := container.NewAppTabs(
 		container.NewTabItemWithIcon(state.tr("tab.discover"), theme.SearchIcon(), state.buildScanPage()),
 		container.NewTabItemWithIcon(state.tr("tab.locate"), theme.VisibilityIcon(), state.buildLocatePage()),
+		container.NewTabItemWithIcon(state.tr("tab.feeds"), theme.MediaPhotoIcon(), state.buildFeedsPage()),
 		container.NewTabItemWithIcon(state.tr("tab.terminal"), theme.ComputerIcon(), state.buildTerminalPage()),
 		container.NewTabItemWithIcon(state.tr("tab.preferences"), theme.SettingsIcon(), state.buildPreferencesPage()),
 	)

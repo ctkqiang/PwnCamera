@@ -329,12 +329,16 @@ func TestTerminalPageBuildsAndSwitchesTabs(t *testing.T) {
 		t.Fatalf("根视图应为 *container.AppTabs，实际 %T", window.Content())
 	}
 
-	if len(tabs.Items) != 4 {
-		t.Fatalf("底部导航应包含 4 个标签（发现 / 定位 / 终端 / 设置），实际 %d", len(tabs.Items))
+	if len(tabs.Items) != 5 {
+		t.Fatalf("底部导航应包含 5 个标签（发现 / 定位 / 公共源 / 终端 / 设置），实际 %d", len(tabs.Items))
 	}
 
 	if got := tabs.Items[tabIndexLocate].Text; got != state.tr("tab.locate") {
 		t.Errorf("定位页签标题 = %q，期望 %q", got, state.tr("tab.locate"))
+	}
+
+	if got := tabs.Items[tabIndexFeeds].Text; got != state.tr("tab.feeds") {
+		t.Errorf("公共源页签标题 = %q，期望 %q", got, state.tr("tab.feeds"))
 	}
 
 	if state.terminalBuffer.lineCount() == 0 {

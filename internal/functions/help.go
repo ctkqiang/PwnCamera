@@ -64,6 +64,8 @@ var HelpGroups = []helpGroup{
 			{Signature: "hunt [iface|CIDR|all]", Summary: "狩猎局域网：ONVIF/RTSP/HTTP/WebRTC 摄像头", Usage: huntUsage},
 			{Signature: "locate", Summary: "边走边看：Wi-Fi 信号冷热定位摄像头", Usage: locateUsage},
 			{Signature: "discover [iface|all]", Summary: "持续发现 ONVIF 设备，CTRL-C 停止", Usage: DiscoverUsage},
+			{Signature: "feeds [sources|list|show|grab|tui]", Summary: "公开交通/气象摄像头源与 OSM 监控点位注册表（SG/HK/FI/UK/OSM）", Usage: feedsUsage},
+			{Signature: "tui [sg|hk|fi|uk|osm]", Summary: "交互式终端界面：浏览公开源、搜索、预览与保存快照", Usage: tuiUsage},
 			{Signature: "scan <target> [flags]", Summary: "完整评估：认证 → 枚举 → 拉流", Usage: scanUsage},
 			{Signature: "audit <target> [flags]", Summary: "被动安全态势评估与已知 CVE 指纹匹配", Usage: auditUsage},
 		},
@@ -132,6 +134,8 @@ var HelpGroups = []helpGroup{
 var examples = [][2]string{
 	{"pwncamera hunt en0", "狩猎网段：ONVIF/RTSP/HTTP/WebRTC 摄像头"},
 	{"pwncamera locate", "拿着笔记本走一圈：Wi-Fi 信号冷热定位摄像头"},
+	{"pwncamera feeds list sg --limit 10", "拉取新加坡 LTA 公开交通摄像头快照清单"},
+	{"pwncamera tui uk", "进入 TUI 交互式浏览伦敦 TfL JamCams"},
 	{"pwncamera discover en0", "只发现 ONVIF 设备"},
 	{"pwncamera scan 192.168.1.10 -v", "完整评估（-v 输出每一步的判定理由）"},
 	{"pwncamera onvif info 192.168.1.10 -ou admin -op admin", "已知账号时直接读设备画像"},
@@ -453,6 +457,8 @@ func TopicUsage(topic string) (string, bool) {
 		"audit":    auditUsage,
 		"hunt":     huntUsage,
 		"locate":   locateUsage,
+		"feeds":    feedsUsage,
+		"tui":      tuiUsage,
 		"install":  installUsage,
 		"discover": DiscoverUsage,
 		"onvif":    onvifUsage,
@@ -473,7 +479,7 @@ func TopicUsage(topic string) (string, bool) {
 
 // HelpTopics 返回可查询帮助的命令名。
 func HelpTopics() []string {
-	topics := []string{"scan", "audit", "hunt", "locate", "discover", "onvif", "rtsp", "crack", "diff", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
+	topics := []string{"scan", "audit", "hunt", "locate", "discover", "feeds", "tui", "onvif", "rtsp", "crack", "diff", "scope", "vendors", "cache", "update", "man", "install", "mcp", "help"}
 	sort.Strings(topics)
 
 	return topics

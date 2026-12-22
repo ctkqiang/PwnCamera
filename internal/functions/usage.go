@@ -234,7 +234,7 @@ const manUsage = `用法: pwncamera man [page]
   [页面]                           页面名；省略时列出全部页面
 
 可用页面:
-  scan / audit / onvif / rtsp / discover / hunt / locate / cache / install / mcp
+  scan / audit / onvif / rtsp / discover / hunt / locate / feeds / tui / cache / install / mcp
 
 示例:
   $ pwncamera man
@@ -553,15 +553,90 @@ const scopeUsage = `用法: pwncamera scope <动作> [参数]
   $ pwncamera scope log --limit 20
   $ pwncamera scan 192.168.1.10 --scope 192.168.1.0/24 --audit-log auto`
 
+const feedsUsage = `用法: pwncamera feeds [动作] [数据源] [选项]
+  pwncamera feeds <sg|hk|fi|uk|osm> [选项]
+
+只读访问全球 5 个公开开放数据摄像头与监控点位数据源（无需扫描私网）：
+  sg   Singapore          LTA / Data.gov.sg             JSON + JPEG snapshot
+  hk   Hong Kong          Transport Dept / DATA.GOV.HK  XML / CSV + JPEG snapshot
+  fi   Finland            Fintraffic Digitraffic        REST JSON + snapshot
+  uk   UK (London)        TfL JamCams                   JSON + JPEG / MP4
+  osm  Global (Metadata)  OpenStreetMap Overpass        Overpass JSON / GeoJSON
+
+动作
+  sources                          列出全部 5 个内置公开数据源与端点（默认）
+  list <provider>                  拉取并过滤指定数据源的摄像头/点位列表
+  show <provider> <camera-id>      查看单台摄像头的完整元数据与媒体地址
+  grab <provider> <camera-id>      下载单帧快照到 ~/.pwncamera/snapshots/
+  tui [provider]                   启动交互式终端 TUI 浏览器
+
+选项
+  -q, --query <关键词>             按 ID / 名称 / 道路 / 区域 / 标签过滤
+  --limit <N>                      最多展示条数（表格默认 50；0 表示不限）
+  --available-only                 仅保留在线/可用摄像头
+  --has-video                      仅保留带视频流（如 TfL MP4）的摄像头
+  --api-key <key>                  可选 API Key（sg: x-api-key；uk: app_key）
+  --format <auto|xml|csv>          香港运输署清单格式（默认 auto，XML 失败自动回退 CSV）
+  --bbox <s,w,n,e>                 OSM Overpass 地理边界框（默认伦敦市中心小范围）
+  --lat <纬> --lon <经>            OSM Overpass 按中心点 + 半径查询
+  --radius <米>                    OSM Overpass 半径（默认 1000，上限 25000）
+  --direct                         香港源 grab 直接按 Key 拼 https://tdcctv.data.one.gov.hk/<KEY>.JPG
+  --endpoint <url>                 自定义端点 URL（镜像或测试用）
+  --timeout <秒>                   HTTP 超时（默认 20，范围 1-120）
+  --json                           以结构化 JSON 输出
+  --geojson                        以 RFC 7946 GeoJSON FeatureCollection 输出
+  --out <文件|auto>                grab 指定图片路径；list/show 指定导出文件路径
+  -v, --verbose                    输出详细请求依据
+
+示例:
+  $ pwncamera feeds
+  $ pwncamera feeds list sg --limit 20
+  $ pwncamera feeds hk --format csv --query Central
+  $ pwncamera feeds fi --query Helsinki --geojson --out helsinki.geojson
+  $ pwncamera feeds uk --has-video --limit 15
+  $ pwncamera feeds osm --bbox 51.500,-0.145,51.520,-0.115 --geojson
+  $ pwncamera feeds grab hk BC101F --direct --out auto
+  $ pwncamera feeds tui uk`
+
+const tuiUsage = `用法: pwncamera tui [sg|hk|fi|uk|osm] [选项]
+
+启动全屏交互式终端界面（TUI），在终端内直接切换 5 个公开摄像头数据源
+（新加坡 LTA / 香港运输署 / 芬兰 Digitraffic / 伦敦 TfL JamCams / OSM Overpass），
+支持关键词搜索、OSM 边界框与城市预设切换、纯 Go 终端内联快照预览、快照保存与
+JSON/GeoJSON 导出。
+
+选项
+  --query, -q <关键词>             启动后默认套用的过滤词
+  --bbox <s,w,n,e>                 OSM Overpass 初始地理边界框
+  --api-key <key>                  可选 API Key
+  --timeout <秒>                   HTTP 超时（默认 20）
+
+快捷键
+  1..5 / Tab / Shift+Tab           切换数据源（SG / HK / FI / UK / OSM）
+  ↑ ↓ / j k / PgUp PgDn            移动光标
+  /                                输入搜索关键词（c / Esc 清空）
+  r                                刷新当前数据源
+  p                                在终端内联渲染当前摄像头快照预览
+  g                                保存当前摄像头快照到 ~/.pwncamera/snapshots/
+  e                                导出当前列表为 JSON / GeoJSON
+  b / n                            编辑 OSM 边界框 / 循环切换城市预设
+  Enter / i                        窄屏下切换详情视图
+  ? / q                            帮助面板 / 退出
+
+示例:
+  $ pwncamera tui
+  $ pwncamera tui sg
+  $ pwncamera tui osm --bbox 1.275,103.840,1.298,103.868`
+
 const helpUsage = `用法: pwncamera help [command]
 
 参数
   [命令]                           命令名；省略时显示分组总览
 
 可用命令:
-  scan / audit / hunt / locate / discover / onvif / rtsp / crack / diff /
-  scope / vendors / cache / update / man / mcp
+  scan / audit / hunt / locate / discover / feeds / tui / onvif / rtsp /
+  crack / diff / scope / vendors / cache / update / man / mcp
 
 示例:
   $ pwncamera help
-  $ pwncamera help onvif`
+  $ pwncamera help feeds`

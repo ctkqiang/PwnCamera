@@ -10,13 +10,14 @@ import (
 	fyneTest "fyne.io/fyne/v2/test"
 )
 
-// TestLocateTabOrder 保证底部导航顺序：发现 → 定位 → 终端 → 设置。
+// TestLocateTabOrder 保证底部导航顺序：发现 → 定位 → 公共源 → 终端 → 设置。
 func TestLocateTabOrder(t *testing.T) {
 	if !(tabIndexDiscover < tabIndexLocate &&
-		tabIndexLocate < tabIndexTerminal &&
+		tabIndexLocate < tabIndexFeeds &&
+		tabIndexFeeds < tabIndexTerminal &&
 		tabIndexTerminal < tabIndexPreferences) {
-		t.Fatalf("页签索引顺序错误: discover=%d locate=%d terminal=%d preferences=%d",
-			tabIndexDiscover, tabIndexLocate, tabIndexTerminal, tabIndexPreferences)
+		t.Fatalf("页签索引顺序错误: discover=%d locate=%d feeds=%d terminal=%d preferences=%d",
+			tabIndexDiscover, tabIndexLocate, tabIndexFeeds, tabIndexTerminal, tabIndexPreferences)
 	}
 
 	if tabIndexLocate != 1 {

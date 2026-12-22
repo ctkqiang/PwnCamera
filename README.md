@@ -126,7 +126,10 @@ miIO 发现逻辑，在手机上扫描当前 Wi-Fi 的 `/24` 网段：
 - **信号定位页**：边走边看的 Wi-Fi 冷热表（复用桌面 `locate` 的读取与判定逻辑），
   实时信号条、`▲ 变热 / ▼ 变冷` 趋势、收尾峰值表；移动系统不向第三方应用开放
   Wi-Fi 扫描结果，这一页在 Android / iOS 上会给出明确说明，桌面调试可直接使用；
-- **技术终端**：与桌面 CLI 同一套命令（`help` / `hunt` / `locate` / `onvif` / `rtsp` /
+- **公共源页**：一键拉取全球 5 个公开交通/气象摄像头数据源与 OpenStreetMap
+  Overpass 监控点位注册表（新加坡 LTA、香港运输署、芬兰 Digitraffic、伦敦 TfL JamCams、
+  全球 OSM `man_made=surveillance`），支持关键词过滤、OSM 边界框/城市预设、在线快照预览与保存；
+- **技术终端**：与桌面 CLI 同一套命令（`help` / `hunt` / `locate` / `feeds` / `onvif` / `rtsp` /
   `scan` / `audit` / `crack` / `diff` / `scope` / `cache` / `man` …），`mcp` 与
   `update` 会说明为何只在桌面端运行；
 - 手机摄像头应用（IP Webcam / DroidCam / Iriun / EpocCam / Camo / CameraFi）单独标记；
@@ -242,6 +245,8 @@ pwncamera rtsp channels 192.168.1.10 --multi-channel
 | `hunt [网卡\|CIDR\|all]` | 局域网狩猎：ONVIF / RTSP / HTTP(S) / MJPEG / WebRTC / 手机 App（附主机评分判定） |
 | `locate [选项]` | 边走边看：只读系统 Wi-Fi 扫描，信号冷热定位摄像头在哪面墙 |
 | `discover [网卡\|all]` | 发现 ONVIF 设备（默认 15 秒；`--sweep` 走 TCP 扫描兜底） |
+| `feeds [sources\|list\|show\|grab\|tui]` | 公开交通/气象摄像头数据源与 OSM 监控点位注册表（新加坡 / 香港 / 芬兰 / 英国伦敦 / 全球 OSM） |
+| `tui [sg\|hk\|fi\|uk\|osm]` | 交互式终端界面（TUI）：切源、搜索、终端内联快照预览、保存快照与 GeoJSON 导出 |
 | `scan <目标> [选项]` | 完整评估：ONVIF 认证 → 枚举 → RTSP 认证 → 通道 → 拉流（`--audit` 附带态势评估） |
 | `audit <目标> [选项]` | 被动安全态势评估与已知 CVE 指纹匹配（支持 `--offline` 与 `--json`） |
 

@@ -224,6 +224,15 @@ func runTerminalCommand(ctx context.Context, state *appState, rawLine string, wr
 	case "update":
 		fmt.Fprintln(writer, "[!] Self-update is disabled in the mobile app; install updates via APK/TestFlight.")
 		return terminalExecResult{elapsed: time.Since(started)}
+
+	case "tui":
+		fmt.Fprintln(writer, "[!] Full-screen terminal TUI is for desktop/Termux TTY; use the native 'Feeds' tab in the mobile app.")
+		return terminalExecResult{elapsed: time.Since(started)}
+	}
+
+	if command == "feeds" && len(rest) > 0 && strings.EqualFold(rest[0], "tui") {
+		fmt.Fprintln(writer, "[!] Full-screen 'feeds tui' requires a desktop TTY; use the native 'Feeds' tab or run 'feeds list <sg|hk|fi|uk|osm>'.")
+		return terminalExecResult{elapsed: time.Since(started)}
 	}
 
 	if command == "onvif" && len(rest) > 0 && strings.EqualFold(rest[0], "shell") {
@@ -355,6 +364,9 @@ func dispatchCLICommand(command string, args []string, writer io.Writer) error {
 	// Android / iOS 会在 LocateUnavailable 处给出明确说明。
 	case "locate":
 		return functions.Locate(args)
+
+	case "feeds":
+		return functions.Feeds(args)
 
 	case "scan":
 		return runMobileScanCLI(args)

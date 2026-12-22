@@ -87,6 +87,13 @@ check "locate 负间隔" "--interval 必须在" "$BIN" locate --interval -1
 check "locate 拒绝位置参数" "不接受位置参数" "$BIN" locate some-network
 check "help locate 输出用法" "冷热表" "$BIN" help locate
 check "man locate 输出手册" "峰值信号" "$BIN" man locate
+check "feeds 默认列出公开数据源" "Data.gov.sg" "$BIN" feeds
+check "feeds sources 输出 OSM" "Overpass" "$BIN" feeds sources
+check "feeds 帮助包含 --geojson" "--geojson" "$BIN" feeds --help
+check "feeds 未知数据源报错" "未知的 feeds" "$BIN" feeds nosuchsource
+check "tui 帮助包含快捷键" "快捷键" "$BIN" tui --help
+check "man feeds 输出手册" "Digitraffic" "$BIN" man feeds
+check "man tui 输出手册" "半块字符画" "$BIN" man tui
 check "未知子命令" "未知函数" "$BIN" nosuch
 check "help 未知主题" "没有" "$BIN" help nosuch
 
